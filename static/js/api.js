@@ -144,6 +144,7 @@ export const api = {
   // Offres / candidatures
   candidatures:      ()        => get("/api/candidatures"),
   distance:          ()        => get("/api/distance"),   // rayon et points de départ du profil (D220)
+  ficheOffre:        (id)      => get(`/api/offre/fiche?id=${encodeURIComponent(id)}`),   // D225
   recherche:         (max)     => post("/api/recherche", { max_offres: max }),
   statutPipelines:   ()        => get("/api/statut_pipelines"),
   analyseAttente:    (max, toute = false) => post("/api/analyse", toute ? { toute_la_file: true } : { max_analyses: max }),

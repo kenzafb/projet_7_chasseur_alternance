@@ -1,0 +1,89 @@
+# Compétences et outils cherchés dans les offres et le profil (fiche de l'offre, D225).
+# Une ligne : compétence ; synonymes séparés par « | » ; famille
+# Comparaison sans accents ni casse, mot entier, au pluriel en s. Construit à
+# partir des 137 offres du banc (audit_exports/banc_reference.json : lignes
+# « Compétence : » de France Travail, mots des descriptions) et des profils.
+# ── Développement ──
+Python ; python3 | django | flask | fastapi | sqlalchemy | pytest ; développement
+JavaScript ; javascript | js | typescript | node.js | nodejs | node | react | angular | vue.js | vuejs ; développement
+HTML/CSS ; html | html5 | css | css3 | intégration web | intégrateur web ; développement
+PHP ; php | symfony | laravel | wordpress ; développement
+Java ; java | spring | spring boot | jee ; développement
+C/C++ ; c++ | langage c | c/c++ | embarqué ; développement
+C# / .NET ; c# | .net | dotnet | asp.net ; développement
+Développement web ; développement web | développeur web | site web | sites web | full-stack | fullstack | front-end | frontend | back-end | backend ; développement
+API REST ; api rest | api | apis | webservices | web services ; développement
+Tests ; tests automatisés | tests unitaires | test unitaire | procédures de tests | recette | qa | assurance qualité logicielle ; développement
+Git ; git | github | gitlab | versioning ; développement
+Algorithmique ; algorithmique | algorithmes | programmation ; développement
+Mobile ; android | ios | kotlin | swift | flutter | application mobile ; développement
+Bases de données ; sql | mysql | postgresql | postgres | sqlite | mariadb | oracle | mongodb | base de données | bases de données ; données
+Data et BI ; power bi | powerbi | tableau | data analyst | business intelligence | bi | reporting | dashboard | tableaux de bord | kpi ; données
+Intelligence artificielle ; intelligence artificielle | ia | ia générative | llm | machine learning | deep learning | ollama | prompt engineering | data science ; données
+# ── Systèmes, réseaux, sécurité ──
+Linux ; linux | debian | ubuntu | fedora | arch linux | red hat | centos | unix ; systèmes
+Windows ; windows | windows server | powershell | active directory | microsoft 365 | office 365 ; systèmes
+Administration système ; administration système | administration systèmes | administration de serveurs | serveurs linux | serveur linux | administrateur système | sysadmin | systèmes d'exploitation | exploitation informatique ; systèmes
+Réseaux ; réseau | réseaux | tcp/ip | dns | dhcp | vlan | routage | switch | cisco | architecture réseau | lan | wan | wifi ; systèmes
+Scripts et automatisation ; bash | shell | script | scripts | scripting | automatisation | ansible ; systèmes
+Virtualisation ; virtualisation | vmware | virtualbox | proxmox | hyper-v | machines virtuelles ; systèmes
+Conteneurs ; docker | docker-compose | kubernetes | conteneurs | conteneurisation ; systèmes
+DevOps ; devops | ci/cd | intégration continue | jenkins | terraform | pipeline ; systèmes
+Cloud ; cloud | aws | azure | gcp | google cloud ; systèmes
+Supervision ; supervision | monitoring | zabbix | nagios | grafana | prometheus ; systèmes
+Cybersécurité ; cybersécurité | sécurité informatique | sécurité des systèmes | pentest | intrusion | soc | rgpd | sécurité réseau ; sécurité
+Support informatique ; maintenance applicative | support informatique | support utilisateurs | helpdesk | hotline | assistance technique | assistance utilisateurs | technicien support | parc informatique | maintenance informatique ; support
+SSH ; ssh ; systèmes
+# ── Gestion de projet, méthodes ──
+Gestion de projet ; gestion de projet | chef de projet | chefferie de projet | pilotage de projet | planning ; gestion
+Méthodes agiles ; agile | scrum | kanban | jira ; gestion
+Cahier des charges ; cahier des charges | spécifications | recueil des besoins | analyser les besoins ; gestion
+Documentation technique ; documentation technique | documenter | rédiger la documentation | procédures techniques ; gestion
+Veille technologique ; veille technique | veille technologique ; gestion
+# ── Bureautique ──
+Bureautique ; pack office | microsoft office | word | excel | powerpoint | outlook | google docs | google workspace | bureautique ; bureautique
+Canva ; canva ; bureautique
+# ── Administratif, gestion ──
+Saisie de données ; saisie | saisie de données | opérateur de saisie | vidéocodage | encodage ; administratif
+Classement et archivage ; classer des documents | classement | archivage | gestion documentaire ; administratif
+Accueil ; accueil | accueillir | orienter | renseigner | standard | standardiste | réception | hôte d'accueil | hôtesse d'accueil | agent d'accueil ; accueil
+Secrétariat ; secrétariat | assistanat | assistant administratif | assistante administrative | gestion administrative | dossier administratif ; administratif
+Comptabilité ; comptabilité | comptable | facturation | factures | codifier une facture | logiciels comptables | sage | cegid | rapprochement bancaire ; gestion
+Immobilier ; immobilier | gestion locative | copropriété | transaction immobilière | mandats | bail ; administratif
+# ── Relation client, vente ──
+Relation client ; relation client | service client | relation clientèle | conseiller client | fidéliser | demande client ; vente
+Vente ; vente | vendeur | vendeuse | techniques de vente | conseil client | conseiller les clients | prospection ; vente
+Encaissement ; encaissement | caisse | tenue de caisse | encaisser | hôte de caisse | hôtesse de caisse ; vente
+Mise en rayon ; mise en rayon | réassort | réassortir | rayons | merchandising | facing | espace de vente ; vente
+Billetterie ; billetterie | contrôle des billets ; accueil
+# ── Logistique, manutention ──
+Manutention ; manutention | manutentionnaire | charger | décharger | port de charges | gestes et postures ; logistique
+Préparation de commandes ; préparation de commandes | préparateur de commandes | picking | colis | expéditions | conditionner | conditionnement ; logistique
+Gestion des stocks ; stocks | gestion des stocks | inventaire | entreposer | magasinier | réception de marchandises | approvisionnement ; logistique
+Cariste ; cariste | chariot élévateur | caces | transpalette | engin de manutention ; logistique
+Lecture de codes-barres ; codes-barres | scanner | lecture optique ; logistique
+# ── Sécurité, surveillance ──
+Surveillance ; surveillance | gardiennage | agent de sécurité | ssiap | rondes | télésurveillance | contrôle d'accès ; sécurité des biens
+# ── Entretien, propreté ──
+Entretien des locaux ; entretien des locaux | nettoyage | nettoyer | ménage | propreté | agent d'entretien | agent de propreté | bionettoyage ; entretien
+# ── Restauration, hôtellerie ──
+Cuisine ; cuisine | cuisinier | commis de cuisine | préparation des repas | restauration collective | haccp ; restauration
+Service en salle ; service en salle | serveur en salle | serveur de restaurant | serveuse | chef de rang | barman | barista | plonge | plongeur ; restauration
+# ── Conduite, livraison ──
+Conduite ; permis b | conduite de véhicule | chauffeur | livreur | livraison | tournées | véhicule utilitaire ; conduite
+# ── Social, éducation, santé ──
+Accompagnement social ; accompagnement social | accompagnement des jeunes | accompagnement personnalisé | insertion professionnelle | aesh | accompagnant | accompagnante | animer un atelier | animateur | bafa ; social
+Petite enfance ; petite enfance | garde d'enfants | baby-sitting | crèche | atsem ; social
+Soins ; aide-soignant | soins | infirmier | aide à domicile | auxiliaire de vie ; santé
+Recherche clinique ; études cliniques | recherche clinique | données cliniques ; santé
+# ── Bâtiment, technique ──
+Électricité ; électricité | électricien | installations électriques | habilitation électrique ; technique
+Menuiserie et métallerie ; menuiserie | menuisier | métallier | métallerie | soudure | serrurerie ; technique
+Maçonnerie ; maçonnerie | maçon | btp | chantier ; technique
+Maintenance technique ; dépannage | panne | réparer | réparation | maintenance des équipements | maintenance du bâtiment ; technique
+# ── Qualités ──
+Travail en équipe ; esprit d'équipe | travail en équipe | travailler en équipe ; qualités
+Autonomie ; autonomie | autonome ; qualités
+Rigueur ; rigueur | rigoureux | rigoureuse | précision ; qualités
+Organisation ; sens de l'organisation | organisé | organisée | polyvalence | polyvalent ; qualités
+Anglais ; anglais | english | bilingue ; langues

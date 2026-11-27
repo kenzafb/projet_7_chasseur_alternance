@@ -48,6 +48,7 @@ shared/                 Règles sans IA et outils communs
   anti_invention.py       Paragraphe de lettre : entreprises, outils et compétences absents du profil (D221)
   typographie.py          Typographie française de la lettre, du paragraphe et du mail (D222)
   sources_offres.py, quotas.py  Mode, lieu écrit, doublons, sites interdits ; appels comptés par jour
+  fiche_offre.py          Fiche de l'offre sans IA : compétences trouvées et manquantes, missions, note (D225)
   marques.py              Étiquettes des offres (niveau différent, organisme de formation, description longue)
   metiers_informatique.py  Stage : code métier ROME hors informatique (D203)
   referentiels/           Données versionnées : correspondance NAF, domaines interdits, métiers de conduite...

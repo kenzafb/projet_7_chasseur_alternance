@@ -1254,3 +1254,22 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Mesure** (`scripts/mesurer_ats.py --user 1 --lire-pages --api`, lecture seule, lancée le 27/11 : base ouverte en lecture seule, .env non lu) : 5 000 entreprises en base, 68 au site vérifié ; 0 logiciel reconnu aux adresses déjà enregistrées ; lecture polie de la page carrières (sinon de l'accueil) des 68 : 2 logiciels trouvés, tous deux SmartRecruiters (Sopra Steria, sur cs-soprasteria.com ; Everience). Offres en Île-de-France qu'on en tire, avant les règles Python : Sopra Steria, 1 019 offres publiées en France, 45 stages, 1 job (CDI à temps partiel, « Part-time »), 0 alternance ; Everience, 281 publiées, 0 stage, 0 job, 1 alternance. Premier essai corrigé : les 100 premières offres seulement (8 stages) avant la pagination ; un mot isolé du texte (« étudiants ») suffisait à faire un job, d'où la règle resserrée.
 - Tests : `tests/test_ats.py` (19, fausses API des six logiciels).
 
+### D225. Fiche de l'offre sans IA : affichée ; la note et le jugement ne changent pas (à décider)
+- **Fiche** (`shared/fiche_offre.py`), d'après le titre, le texte complet et les champs structurés : compétences et outils demandés (`shared/referentiels/competences.txt`, 70 compétences « compétence ; synonymes ; famille », construites d'après les lignes « Compétence : » et les mots des 137 offres du banc et d'après les profils) ; trouvées, manquantes et en plus par rapport au profil (compétences, expérience, projets, formation, ce qu'il vise) ; missions principales (verbes d'action à l'infinitif, au futur ou à la 2e personne, et leur objet, 8 mots au plus) ; éléments déjà lus par Python (code ROME, niveau, durée et début en stage, expérience exigée, type de contrat, distance) ; poste à éviter (compétence du titre nommée dans ce que le profil veut éviter : note 1).
+- **Note de 0 à 10** : 3 + 7 × couverture des compétences métier demandées × confiance (compétences métier reconnues / 8, 1 au plus) ; sans compétence métier reconnue : 3. Réglée sur la moitié réglage seulement (`scripts/banc_ia/regler_fiche.py`, 69 offres, grille de 264 réglages : pondération couverture et familles, décalage, nombre pour pleine confiance) : catégorie exacte 39,1 %, écart moyen 0,75 rang ; les familles n'apportent rien (poids 0).
+- **Mesure sur la moitié test** (68 offres jamais regardées pour le réglage : 50 job, 13 stage, 5 alternance ; `banc_test_profils_a_jour.json`, `ministral-3:3b`, réglages IA par défaut sans lire le .env, 1 essai, température 0 ; `scripts/banc_ia/comparer_variantes.py`) :
+
+  | | A. v2 actuelle | B. note de la fiche seule | C. v2 + fiche au jugement |
+  |---|---|---|---|
+  | Éligibilité juste | 85,3 % (7 faux éligibles, 3 faux inéligibles) | 67,6 % (19, 3) | 85,3 % (7, 3) |
+  | Catégorie exacte | 52,9 % | 38,2 % | 54,4 % |
+  | Écart moyen | 0,60 rang | 0,76 rang | 0,59 rang |
+  | À deux rangs ou plus | 7 | 9 | 7 |
+  | Temps moyen par offre | 25,5 s | 0,06 s | 25,8 s |
+
+  - B contre A : 39 offres changent, 14 plus proches de l'annotation, 22 plus loin. Sans extraction par l'IA, les règles Python seules laissent passer 12 inéligibles de plus.
+  - C contre A : 6 offres changent (5 job, 1 stage) : 3 plus proches (Hors sujet -> Moyen, Moyen -> Faible, Moyen -> Hors sujet, tous trois comme l'annotation), 2 plus loin (Moyen -> Hors sujet deux fois, annotées Moyen), 1 sans gain (stage : Moyen -> Hors sujet, annotée Faible). Une offre exacte de plus sur 68 et un seul essai : l'écart n'est pas mesurable avec ce banc.
+- **Défaut inchangé** : l'application garde la v2 sans fiche (`offres/analyse.py` n'appelle pas la fiche, testé) ; la variante C n'existe que par `analyser_offre_v2(avec_fiche=True)` et `banc_analyse.py --version v2_fiche`, la B par `--version fiche`. Décision à prendre.
+- **Affichage** : le volet d'une offre montre la fiche (compétences demandées que tu as, que ton profil ne cite pas, missions principales), calculée à l'ouverture (`/api/offre/fiche`), avec la mention « Préparée sans IA, par les mots de l'annonce : elle peut se tromper ».
+- Tests : `tests/test_fiche_offre.py` (11).
+

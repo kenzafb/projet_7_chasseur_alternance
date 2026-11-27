@@ -95,6 +95,18 @@ def api_candidatures(user: User = Depends(utilisateur_requis), mode: str = Depen
     return offres
 
 
+@router.get("/api/offre/fiche")
+def api_offre_fiche(id: str, user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
+    """Fiche de l'offre préparée sans IA (D225) : compétences trouvées et
+    manquantes, missions, éléments lus. Calculée à la demande, rien n'est écrit."""
+    from shared.fiche_offre import fiche
+    offre = lire_candidature(user.id, id, mode=mode)
+    if not offre:
+        return JSONResponse({"erreur": "Offre introuvable"}, status_code=404)
+    f = fiche(offre, lire_profil(user.id, mode=mode), mode)
+    return {"competences": f["competences"], "missions": f["missions"], "a_eviter": f["a_eviter"]}
+
+
 @router.get("/api/distance")
 def api_distance(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
     """Réglages de distance du profil du mode (D220) : rayon proposé et

@@ -210,6 +210,7 @@ function rendreVolet() {
       <section><h3 class="volet__h3">Ce qui colle</h3>${liste(colle, "Rien de particulier.", "colle")}</section>
       <section><h3 class="volet__h3">Ce qui coince</h3>${liste(coince, "Rien de particulier.", "coince")}</section>
     </div>`}
+    <section class="volet__fiche" data-fiche aria-live="polite"></section>
     ${resume.trim() ? `<section><h3 class="volet__h3">L'offre en bref</h3><p class="volet__resume">${esc(resume)}</p></section>` : ""}
     <p class="volet__liens">
       ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">Lire l'annonce complète<span class="visuellement-cache"> (nouvel onglet)</span></a>` : ""}
@@ -229,6 +230,28 @@ function rendreVolet() {
     </div>
     ${!IA_ACTIVE && !o.lettre ? '<p class="volet__note">IA désactivée : tu écriras toi-même le paragraphe personnalisé.</p>' : ""}
     ${!nonNotee && IA_ACTIVE ? '<p class="volet__secondaire"><button type="button" class="lien-bouton" data-act="analyser">Faire noter à nouveau cette offre</button></p>' : ""}`;
+  rendreFiche(o.id);
+}
+
+/* Fiche de l'offre préparée sans IA (D225) : compétences trouvées et
+   manquantes, missions ; demandée à l'ouverture du volet, gardée en mémoire */
+const fiches = new Map();
+function lignesFiche(f) {
+  const c = f.competences || {};
+  const liste = (titre, items, genre) => items?.length
+    ? `<div><h4 class="volet__h4">${titre}</h4><ul class="volet__points volet__points--${genre}">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+  const corps = liste("Compétences demandées que tu as", c.trouvees, "colle")
+    + liste("Compétences demandées que ton profil ne cite pas", c.manquantes, "coince")
+    + liste("Missions principales", f.missions, "mission");
+  return corps ? `<h3 class="volet__h3">Fiche de l'offre</h3><p class="volet__note">Préparée sans IA, par les mots de l'annonce : elle peut se tromper.</p><div class="volet__colonnes">${corps}</div>` : "";
+}
+async function rendreFiche(id) {
+  const zone = document.querySelector("[data-fiche]");
+  if (!zone) return;
+  if (!fiches.has(id)) {
+    try { fiches.set(id, await api.ficheOffre(id)); } catch (_) { return; }
+  }
+  if (choisie === id) zone.innerHTML = lignesFiche(fiches.get(id));
 }
 
 function rendre() {
