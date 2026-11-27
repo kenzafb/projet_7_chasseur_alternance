@@ -42,6 +42,7 @@ import time
 import requests
 
 from database.entreprises_db import ajouter_entreprises, completer_codes_naf, noter_source
+from shared import geo
 from shared.config import DEPTS_IDF
 from shared.criteres import normaliser_recherche
 from shared.domaines import domaines_du_profil
@@ -354,6 +355,9 @@ def extraire_infos(etab):
         "ville":          ville,
         "code_postal":    code_postal,
         "departement":    departement,
+        # Lieu pour la distance (D220) : centre de la commune de l'établissement
+        "code_commune":   str(adresse.get("codeCommuneEtablissement") or ""),
+        "geo":            geo.lieu_entreprise(adresse.get("codeCommuneEtablissement"), code_postal, departement),
         "site_web":       None,
         "taille":         taille,
         "categorie":      ul.get("categorieEntreprise", ""),

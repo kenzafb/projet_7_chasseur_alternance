@@ -627,6 +627,14 @@ async function appliquerModeProfil() {
 }
 
 /* Un champ est-il dans une section visible (pas masquée par le mode) ? */
+/* Adresse reconnue par le service d'adresses, sous chaque champ (D220) */
+function afficherPointsDepart(points) {
+  document.querySelectorAll("[data-point-depart]").forEach(el => {
+    const p = points[el.dataset.pointDepart];
+    el.textContent = p && p.libelle ? `Adresse reconnue : ${p.libelle}` : "";
+  });
+}
+
 function _champVisible(el) {
   const section = el.closest("[data-mode-section]");
   if (!section) return true;                 // hors section mode = toujours visible
@@ -670,6 +678,7 @@ export const Profil = {
         el.value = val ?? "";
       }
     });
+    afficherPointsDepart(rech.points_depart || {});
     const domainesSel = Array.isArray(rech.domaines) ? rech.domaines : [];
     await rendreDomaines(domainesSel, DOMAINES_DU_MODE[mode] || DOMAINES_DU_MODE.alternance,
                          rech.domaines_indifferent === true);
@@ -768,7 +777,8 @@ export const Profil = {
       if (ok) {
         _reference = JSON.stringify(data);
         CopieProfil.masquerGarde();
-        api.profil().then(p => { afficherNiveau(p.niveau_profil); afficherManquesIA(p.manques_ia); }, () => {});
+        api.profil().then(p => { afficherNiveau(p.niveau_profil); afficherManquesIA(p.manques_ia);
+          afficherPointsDepart(p.recherche?.points_depart || {}); }, () => {});
         afficherCompletude();
       }
       return ok;

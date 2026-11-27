@@ -84,7 +84,25 @@ def api_logs(user: User = Depends(utilisateur_requis)):
 
 @router.get("/api/candidatures")
 def api_candidatures(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
-    return lire_candidatures(user.id, mode=mode)
+    """Offres du mode, chacune avec sa distance au plus proche des points de
+    départ du profil (D220), None sans point ou sans lieu."""
+    from shared.geo import distances, points_du_profil
+    points = points_du_profil(lire_profil(user.id, mode=mode))
+    offres = lire_candidatures(user.id, mode=mode)
+    for o in offres:
+        o["distance"] = distances(o.pop("lieu_geo", None), points) if points else None
+        o.pop("lieu_geo", None)
+    return offres
+
+
+@router.get("/api/distance")
+def api_distance(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
+    """Réglages de distance du profil du mode (D220) : rayon proposé et
+    points de départ reconnus."""
+    from shared.geo import points_du_profil, rayon_du_profil
+    profil = lire_profil(user.id, mode=mode)
+    return {"rayon_km": rayon_du_profil(profil),
+            "points": {nom: p.get("libelle", "") for nom, p in points_du_profil(profil).items()}}
 
 
 # ─── France Travail + La Bonne Alternance ────────────────────────────────────

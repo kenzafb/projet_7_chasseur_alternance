@@ -442,6 +442,8 @@
 .volet__retour { align-self: flex-start; }
 .volet [data-volet-contenu] { display: flex; flex-direction: column; gap: 18px; }
 .volet__qui { color: var(--texte-2); font-size: 14px; }
+.volet__distance { color: var(--texte-2); font-size: 13px; margin-top: 2px; }
+.filtre__aide { flex-basis: 100%; font-size: 13px; color: var(--texte-2); margin: 0; }
 .volet__titre { margin-top: -12px; font-size: 26px; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; }
 .volet__titre:focus { outline: none; }
 .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 16px; border-radius: var(--r-carte); }

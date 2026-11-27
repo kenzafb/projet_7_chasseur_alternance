@@ -5,7 +5,7 @@
 ## 1. En bref
 - Application web FastAPI multi-utilisateurs : `venv/bin/uvicorn main:app --port 5002`. Pages Jinja et modules JavaScript, sans framework.
 - Trois modes par utilisateur : alternance, job et stage. Chaque mode a son profil, ses offres, ses entreprises et son suivi.
-- Base SQLite par SQLAlchemy 2, schéma tenu par Alembic (migrations 0001 à 0018). Les données hors dépôt sont dans `DATA_DIR` (défaut `data/`).
+- Base SQLite par SQLAlchemy 2, schéma tenu par Alembic (migrations 0001 à 0020). Les données hors dépôt sont dans `DATA_DIR` (défaut `data/`).
 - IA locale par Ollama (`ministral-3:3b` pour l'analyse et les emails, `ministral-3:8b` pour la lettre) ; un serveur compatible OpenAI est possible (`IA_API`).
 
 ## 2. Arborescence
@@ -41,11 +41,12 @@ shared/                 Règles sans IA et outils communs
   exigences.py            Permis, expérience, certifications, diplôme d'État lus dans les champs structurés (D169)
   validation_emails.py    Tri des adresses : règles d'abord, l'IA seulement pour les douteuses
   naf.py, domaines.py     Domaines du profil -> codes NAF Sirene ; origine d'une entreprise (D190)
+  geo.py, geocodage.py    Distance au domicile et à l'école (D220) ; adresses situées par l'API Adresse
   marques.py              Étiquettes des offres (niveau différent, organisme de formation, description longue)
   metiers_informatique.py  Stage : code métier ROME hors informatique (D203)
   referentiels/           Données versionnées : correspondance NAF, domaines interdits, métiers de conduite...
 templates/, static/     Pages Jinja (partials par page) ; JS en modules ES, un par page ; CSS en trois fichiers
-alembic/                Migrations 0001 à 0018
+alembic/                Migrations 0001 à 0020
 scripts/                Outils lancés à la main, jamais par l'application
   audit_*.py, mesurer_*.py  Mesures de la phase 15 et 16 (lecture seule, sorties dans audit_exports/)
   banc_ia/                Bancs de l'IA (analyse, emails, lettre), voir_texte_ia.py

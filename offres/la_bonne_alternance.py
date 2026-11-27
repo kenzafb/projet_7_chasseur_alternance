@@ -42,6 +42,7 @@ import requests
 
 from database.dates import instant_depuis_api
 from offres import parametres_lba as P
+from shared import geo
 from shared.liens import lien_http
 from shared.marques import NIVEAU_DIFFERENT, ORGANISME_FORMATION, ajouter_marque
 from shared.config import (DEPTS_IDF, DEPTS_PETITE_COURONNE, LBA_CENTRES, LBA_RAYON_MIN_KM, LBA_REQUETES_MAX,
@@ -134,6 +135,8 @@ def _normaliser_offre_lba(offre: dict) -> dict | None:
         "description":  (_description(offer, titre)
                          + (f"\n{LIGNE_SITE}{site}" if (site := lien_http(workplace.get("website"))) else "")
                          + "".join(f"\n{x}" for x in lignes_experience(offer.get("access_conditions")))),
+        # Lieu pour la distance (D220) : geopoint de LBA, sinon code postal de l'adresse
+        **geo.colonnes(geo.lieu_geopoint(P.lire(offre, P.CHAMP_GEOPOINT)) or geo.lieu_depuis_texte(adresse)),
         "date_trouvee": instant_depuis_api((offer.get("publication") or {}).get("creation")),
         "score":        0,
         "lettre":       "",
@@ -197,6 +200,8 @@ def normaliser_entreprise(brut: dict) -> dict | None:
         "candidature_id":  str(champs["candidature_id"] or ""),
         "candidature_url": str(champs["candidature_url"] or ""),
         "identifiant":     str(champs["identifiant"] or ""),
+        # Lieu pour la distance (D220)
+        "geo":             geo.lieu_geopoint(P.lire(brut, P.CHAMP_GEOPOINT)) or geo.lieu_depuis_texte(adresse),
     }
 
 

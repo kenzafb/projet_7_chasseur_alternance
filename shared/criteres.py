@@ -40,6 +40,7 @@ from shared.config import DEPTS_IDF
 from shared.domaines import normaliser_domaines
 from shared.eligibilite import NIVEAUX_MAX_OFFRE
 from shared.exigences import SUGGESTIONS_CERTIFICATIONS
+from shared.geo import RAYONS_KM
 from shared.modes import get_mode
 from shared.tailles import CLES_TAILLES, TAILLES
 
@@ -112,6 +113,20 @@ def normaliser_recherche(recherche) -> dict:
         del out["niveau_max_offre"]
     if "experience_domaines" in out:
         out["experience_domaines"] = domaines_experience.normaliser(out["experience_domaines"])
+    # Distance (D220) : rayon proposé, adresses saisies ; points_depart est
+    # écrit par shared/geocodage.py (sauvegarder_profil), jamais par le formulaire
+    if "rayon_km" in out:
+        try:
+            rayon = int(str(out["rayon_km"]).strip())
+        except (TypeError, ValueError):
+            rayon = None
+        if rayon in RAYONS_KM:
+            out["rayon_km"] = rayon
+        else:
+            del out["rayon_km"]
+    for cle in ("adresse_domicile", "adresse_ecole"):
+        if cle in out:
+            out[cle] = " ".join(str(out[cle] or "").split())[:200]
     if "certifications" in out:
         vues, certifs = set(), []
         for c in out["certifications"] if isinstance(out["certifications"], (list, tuple)) else []:

@@ -223,6 +223,16 @@ def ia_reflexion() -> bool:
 # France Travail : code région INSEE de l'Île-de-France
 FT_REGION = "11"
 
+# Service d'adresses (D220) : points de départ du profil situés à
+# l'enregistrement. api-adresse.data.gouv.fr relaie vers la Géoplateforme de
+# l'IGN (data.geopf.fr/geocodage), même format ; GEOCODAGE_URL le remplace.
+GEOCODAGE_URL_DEFAUT = "https://api-adresse.data.gouv.fr/search/"
+
+
+def geocodage_url() -> str:
+    return os.getenv("GEOCODAGE_URL", "").strip() or GEOCODAGE_URL_DEFAUT
+
+
 # Départements IDF (filtre des offres FT et LBA, calcul de la zone)
 DEPTS_IDF             = {"75", "77", "78", "91", "92", "93", "94", "95"}
 DEPTS_PETITE_COURONNE = {"92", "93", "94"}

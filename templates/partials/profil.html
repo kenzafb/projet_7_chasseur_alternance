@@ -388,6 +388,39 @@
             <!-- tailles, départements, secteurs : injectés par profil.js -->
           </div>
         </div>
+
+        <!-- Distance (D220) : points de départ et rayon, propres au mode -->
+        <div class="profil-bloc" data-mode-section="commun">
+          <span class="field__label">Distance</span>
+          <p class="field__hint">Pour afficher la distance de chaque offre et de chaque entreprise, et les trier par proximité. Chaque adresse est située une seule fois, quand tu l'enregistres, par le service d'adresses de l'État (api-adresse.data.gouv.fr). Ça ne change pas quelles offres sont gardées.</p>
+          <div class="profil-grid">
+            <label class="field">
+              <span class="field__label">Ton adresse <span class="field__facultatif">(facultatif)</span></span>
+              <input class="field__input" type="text" data-rech="adresse_domicile" maxlength="200"
+                placeholder="Ex. 12 rue de la Paix, 75002 Paris" autocomplete="street-address">
+              <span class="field__hint" data-point-depart="domicile"></span>
+            </label>
+            <label class="field">
+              <span class="field__label">Adresse de ton école <span class="field__facultatif">(facultatif)</span></span>
+              <input class="field__input" type="text" data-rech="adresse_ecole" maxlength="200"
+                placeholder="Ex. IUT, 143 avenue de Versailles, 75016 Paris">
+              <span class="field__hint" data-point-depart="ecole"></span>
+            </label>
+            <label class="field">
+              <span class="field__label">Rayon proposé</span>
+              <span class="field__hint">Choix par défaut du filtre « Moins de N km » des offres et des entreprises.</span>
+              <select class="field__input" data-rech="rayon_km">
+                <option value="">Aucun</option>
+                <option value="5">5 km</option>
+                <option value="10">10 km</option>
+                <option value="15">15 km</option>
+                <option value="20">20 km</option>
+                <option value="30">30 km</option>
+                <option value="50">50 km</option>
+              </select>
+            </label>
+          </div>
+        </div>
       </section>
 
       <!-- ═══ 5. Tes documents ═══ -->
