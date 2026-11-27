@@ -1,0 +1,122 @@
+# Termes cherchés en minuscules dans le paragraphe de lettre (D221) : outils,
+# langages, logiciels, compétences techniques. Un terme écrit avec une
+# majuscule, un chiffre ou un signe (C++, Node.js, SQL) est repéré même s'il
+# n'est pas ici. Un terme par ligne, sans accent requis ; « # » : commentaire.
+# Langages
+python
+java
+javascript
+typescript
+php
+ruby
+rust
+golang
+kotlin
+swift
+scala
+perl
+bash
+shell
+powershell
+html
+css
+sql
+nosql
+c++
+c#
+vba
+matlab
+# Frameworks, bibliothèques
+react
+angular
+vue
+vue.js
+node
+node.js
+django
+flask
+fastapi
+symfony
+laravel
+spring
+express
+jquery
+bootstrap
+tailwind
+pandas
+numpy
+tensorflow
+pytorch
+flutter
+# Bases de données
+mysql
+postgresql
+postgres
+mongodb
+sqlite
+oracle
+redis
+mariadb
+elasticsearch
+# Systèmes, réseau, cloud, DevOps
+linux
+windows
+unix
+debian
+ubuntu
+docker
+kubernetes
+ansible
+terraform
+jenkins
+gitlab
+github
+git
+aws
+azure
+gcp
+cisco
+vmware
+proxmox
+nginx
+apache
+active directory
+tcp/ip
+devops
+cybersécurité
+cybersecurite
+pentest
+# Données, IA
+power bi
+powerbi
+tableau
+excel
+machine learning
+deep learning
+intelligence artificielle
+data science
+big data
+# Bureautique, gestion
+word
+powerpoint
+outlook
+sap
+salesforce
+hubspot
+jira
+trello
+notion
+figma
+photoshop
+illustrator
+wordpress
+shopify
+sage
+cegid
+# Méthodes
+agile
+scrum
+kanban
+uml
+merise
+itil

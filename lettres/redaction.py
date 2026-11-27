@@ -297,24 +297,57 @@ def nombre_de_mots(texte: str) -> int:
     return len((texte or "").split())
 
 
+class ParagrapheRefuse(ErreurUtilisateur):
+    """Paragraphe qui cite, même au second essai, une entreprise, un outil,
+    un langage ou une compétence absents du profil (D221)."""
+
+    def __init__(self, trouvees: list[dict]):
+        from shared.anti_invention import message_refus
+        self.trouvees = trouvees
+        super().__init__(message_refus(trouvees))
+
+
+def consigne_sans_invention(trouvees: list[dict]) -> str:
+    """Ajout au prompt du second essai : termes à ne plus citer (D221)."""
+    termes = ", ".join(f"« {t['terme']} »" for t in trouvees)
+    return (f"\n\nIMPORTANT : ta réponse précédente citait {termes}, que le profil ne contient pas. N'emploie "
+            "aucun de ces mots, ni aucune entreprise, aucun outil, aucun langage ou aucune compétence absents "
+            "du profil. Tu peux parler des missions de l'offre sans dire que la personne les maîtrise déjà.")
+
+
 def rediger_paragraphe_verifie(offre, profil, mode="alternance", modele=None, essais=2,
-                               lettre_type=None) -> tuple[str, str]:
-    """(paragraphe nettoyé, avertissement). Plus de MOTS_MAX mots : redemandé
-    une fois ; encore trop long, gardé avec un avertissement. Profil
-    incomplet ou lettre type sans {paragraphe} : erreur 400 AVANT tout
+                               lettre_type=None, controle=True) -> tuple[str, str]:
+    """(paragraphe nettoyé, avertissement). Deux rédactions au plus :
+      - le paragraphe cite une entreprise, un outil, un langage ou une
+        compétence absents du profil (shared/anti_invention.py, D221) :
+        redemandé une fois, avec ces termes interdits ; encore inventé :
+        ParagrapheRefuse (400), rien n'est proposé ;
+      - plus de MOTS_MAX mots : redemandé une fois ; encore trop long, gardé
+        avec un avertissement (D109).
+    Profil incomplet ou lettre type sans {paragraphe} : erreur 400 AVANT tout
     appel à l'IA (lettre_type donnée : pas de contrôle du profil, pour le
-    script de vérification). Les erreurs de l'IA remontent."""
+    script de vérification). controle=False : pas de contrôle des
+    inventions (scripts qui comparent la sortie brute des modèles). Les
+    erreurs de l'IA remontent."""
+    from shared.anti_invention import inventions
     if lettre_type is None:
         exiger_profil(profil, CHAMPS_IDENTITE)
         lettre_type = exiger_lettre_type(profil)
     messages = construire_messages_paragraphe(offre, profil, mode, lettre_type)
-    texte = ""
-    for _ in range(2):
+    texte, trouvees = "", []
+    for essai in range(2):
         reponse = appeler_structure(messages, ParagrapheIA, usage="lettre", modele=modele, essais=essais,
                                     temperature=0.6)
         texte = nettoyer_paragraphe(reponse.paragraphe) or reponse.paragraphe
+        trouvees = inventions(texte, profil, offre, lettre_type) if controle else []
+        if trouvees:
+            messages = messages[:-1] + [{**messages[-1], "content": messages[-1]["content"]
+                                         + consigne_sans_invention(trouvees)}]
+            continue
         if nombre_de_mots(texte) <= MOTS_MAX:
             return texte, ""
+    if trouvees:
+        raise ParagrapheRefuse(trouvees)
     return texte, (f"Paragraphe long ({nombre_de_mots(texte)} mots, {MOTS_MAX} au plus attendus) : "
                    "raccourcis-le avant de l'insérer, ou régénère-le.")
 

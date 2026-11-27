@@ -156,6 +156,7 @@ def comparer_lettres(o: dict, modeles: list[str], sortie=print, tirage=None) -> 
     from lettres.redaction import (LettreTypeInvalide, exiger_lettre_type, lettre_par_defaut,
                                            nombre_de_mots, rediger_paragraphe_verifie)
     from shared import ia
+    from shared.anti_invention import inventions
     from shared.ia import ErreurIA, ErreurIABloquante
 
     sortie(f"\nOffre [{o['mode']}, utilisateur {o['user_id']}] {o['offre']['id']} : {o['offre']['titre'][:70]}")
@@ -171,10 +172,15 @@ def comparer_lettres(o: dict, modeles: list[str], sortie=print, tirage=None) -> 
         try:
             ia.verifier_demarrage(modele)
             debut = time.monotonic()
+            # Sortie brute du modèle (sans second essai anti-invention) ; ce que le
+            # contrôle de l'application aurait relevé est dit à côté (D221)
             texte, avertissement = rediger_paragraphe_verifie(o["offre"], o["profil"], o["mode"], modele, essais=1,
-                                                              lettre_type=lettre_type)
+                                                              lettre_type=lettre_type, controle=False)
+            trouvees = inventions(texte, o["profil"], o["offre"], lettre_type)
             # Nombre de mots et dépassement : visibles à l'aveugle, ils ne révèlent pas le modèle
-            note = f"({nombre_de_mots(texte)} mots{', trop long même après un second essai' if avertissement else ''})"
+            note = f"({nombre_de_mots(texte)} mots{', trop long même après un second essai' if avertissement else ''}"
+            note += (f" ; cite {', '.join(t['terme'] for t in trouvees)}, absent du profil : redemandé dans "
+                     "l'application)" if trouvees else ")")
             textes[modele] = (f"{texte}\n{note}", _secondes(debut))
         except ErreurIABloquante as e:
             sortie(f"  ❌ {modele} : {e}")
