@@ -157,7 +157,7 @@ def test_remplir_et_balise_vide():
 
 def test_objet_et_trame_par_defaut_du_stage():
     objet, corps = envoyeur.objet_et_corps(PROFIL_STAGE, "stage")
-    assert objet == "Candidature spontanée : stage du 4 janvier 2027 au 25 juin 2027"
+    assert objet == typographier("Candidature spontanée : stage du 4 janvier 2027 au 25 juin 2027")
     assert "stage conventionné de 25 semaines, du 4 janvier 2027 au 25 juin 2027" in corps
     assert corps.rstrip().endswith("Alice Martin\n0600000000\nalice@exemple.fr")
     assert "{" not in objet + corps
@@ -192,7 +192,7 @@ def test_envoi_du_stage_avec_les_balises(stagiaire, smtp_simule):
     assert envoyeur.main(uid, limite=5, mode="stage")["envoyes"] == 1
     (_, _, to, message), = smtp_simule.messages
     assert to == ["rh@acme.fr"]
-    assert message["Subject"] == "Candidature spontanée : stage du 4 janvier 2027 au 25 juin 2027"
+    assert message["Subject"] == typographier("Candidature spontanée : stage du 4 janvier 2027 au 25 juin 2027")
     assert _corps(message).startswith("Bonjour,\nLicence 3 informatique à Université Paris Cité, 25 semaines.\n"
                                       "https://alice.exemple.fr")
     assert len(lire_entreprises(uid, "stage")) == 1 and lire_entreprises(uid, "stage")[0]["mail_envoye"]
@@ -253,6 +253,7 @@ def test_migration_0012(tmp_path):
 
 # ─── Offres France Travail du mode stage (D74) ────────────────────────────────
 from tests.test_france_travail import api  # noqa: E402,F401  (fixture)
+from shared.typographie import typographier  # textes attendus en typographie française (D222)
 
 
 def test_criteres_france_travail_du_stage():

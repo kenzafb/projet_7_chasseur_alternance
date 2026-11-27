@@ -43,6 +43,7 @@ shared/                 Règles sans IA et outils communs
   naf.py, domaines.py     Domaines du profil -> codes NAF Sirene ; origine d'une entreprise (D190)
   geo.py, geocodage.py    Distance au domicile et à l'école (D220) ; adresses situées par l'API Adresse
   anti_invention.py       Paragraphe de lettre : entreprises, outils et compétences absents du profil (D221)
+  typographie.py          Typographie française de la lettre, du paragraphe et du mail (D222)
   marques.py              Étiquettes des offres (niveau différent, organisme de formation, description longue)
   metiers_informatique.py  Stage : code métier ROME hors informatique (D203)
   referentiels/           Données versionnées : correspondance NAF, domaines interdits, métiers de conduite...

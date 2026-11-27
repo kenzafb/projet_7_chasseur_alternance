@@ -4,6 +4,7 @@ accolade), paragraphe par l'IA puis assemblage en Python, enregistré."""
 import pytest
 
 from database.candidatures_db import ajouter_candidature
+from shared.typographie import typographier  # textes attendus en typographie française (D222)
 
 PROFIL_COMPLET = {"prenom": "Ada", "nom": "Lovelace", "email": "ada@test.fr",
                   "lettre_type": "{contact_entreprise}\nLe {date}\nObjet : {poste}\n{paragraphe}\nCordialement."}
@@ -88,7 +89,7 @@ def test_paragraphe_modifie_puis_insere_et_enregistre(ada, ia):
     assert lire_candidature(uid, "OFFRE-1")["lettre"] == ""            # rien d'enregistré avant insertion
     r = ada.post("/api/lettre/assembler", json={"id": "OFFRE-1", "paragraphe": "Mon paragraphe relu."})
     lettre = r.json()["lettre"]
-    assert lettre.startswith("ACME\n75 - Paris\nLe ") and "Objet : Développeuse\nMon paragraphe relu.\n" in lettre
+    assert lettre.startswith("ACME\n75 - Paris\nLe ") and typographier("Objet : Développeuse\nMon paragraphe relu.\n") in lettre
     o = lire_candidature(uid, "OFFRE-1")
     assert (o["lettre"], o["statut"]) == (lettre, "en_cours")
     assert ada.post("/api/lettre/assembler", json={"id": "OFFRE-1", "paragraphe": "  "}).status_code == 400

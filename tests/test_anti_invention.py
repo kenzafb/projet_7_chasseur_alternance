@@ -103,7 +103,7 @@ def _p(texte):
 def test_second_essai_propre_accepte(ada, ia):
     ia.file = [_p("Mon expérience sur Kubernetes chez ACME me plaît."), _p("La mission sur React chez ACME m'attire.")]
     r = ada.post("/api/lettre/paragraphe", json={"id": "OFFRE-1"})
-    assert r.status_code == 200 and r.json()["paragraphe"] == "La mission sur React chez ACME m'attire."
+    assert r.status_code == 200 and r.json()["paragraphe"] == "La mission sur React chez ACME m\u2019attire."   # typographie (D222)
     assert len(ia.appels) == 2
     second = ia.appels[1]["messages"][-1]["content"]
     assert "ta réponse précédente citait « Kubernetes »" in second

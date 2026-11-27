@@ -145,10 +145,12 @@ def police_web() -> str:
 def _bloc_apercu(texte: str, surligner: str) -> str:
     """Bloc de l'aperçu : surligné s'il est le paragraphe personnalisé, ou
     paragraphe surligné dans le bloc qui le contient."""
-    cible = " ".join((surligner or "").split())
+    # Espaces ordinaires réduites, insécables gardées (typographie, D222)
+    serrer = lambda t: re.sub(r"[ \t\r\n]+", " ", t or "").strip()   # noqa: E731
+    cible = serrer(surligner)
     if not cible:
         return _bloc(texte)
-    if " ".join(texte.split()) == cible:
+    if serrer(texte) == cible:
         return _bloc(texte, "surligne")
     bloc = _bloc(texte)
     marque = _e(cible)

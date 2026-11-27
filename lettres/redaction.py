@@ -27,6 +27,7 @@ from shared.ia import appeler_structure
 from shared.offres import DESTINATAIRE_INCONNU, ENTREPRISE_INCONNUE, INFO_DESTINATAIRE_INCONNU, \
     INFO_ENTREPRISE_INCONNUE, entreprise_connue
 from shared.schemas_ia import ParagrapheIA
+from shared.typographie import typographier
 
 # Exemples de lettre type par mode, proposés dans le profil (bouton « Partir
 # d'un exemple ») : génériques, sans date, sans diplôme, sans accord de genre.
@@ -161,9 +162,11 @@ def contact_entreprise(offre) -> str:
     """Bloc destinataire écrit en Python, le même dans la lettre et dans son
     PDF : nom de l'entreprise puis lieu ; entreprise inconnue : « À
     l'attention du service recrutement » (D138, remplace D108)."""
+    # Typographie de la lettre (D222) : le même texte dans l'en-tête du PDF et dans la lettre
     if not entreprise_connue(offre):
-        return DESTINATAIRE_INCONNU
-    return "\n".join(x for x in ((offre.get("entreprise") or "").strip(), (offre.get("lieu") or "").strip()) if x)
+        return typographier(DESTINATAIRE_INCONNU)
+    return typographier("\n".join(x for x in ((offre.get("entreprise") or "").strip(),
+                                               (offre.get("lieu") or "").strip()) if x))
 
 
 def infos_lettre(offre, modele: str) -> list[str]:
@@ -345,10 +348,10 @@ def rediger_paragraphe_verifie(offre, profil, mode="alternance", modele=None, es
                                          + consigne_sans_invention(trouvees)}]
             continue
         if nombre_de_mots(texte) <= MOTS_MAX:
-            return texte, ""
+            return typographier(texte), ""
     if trouvees:
         raise ParagrapheRefuse(trouvees)
-    return texte, (f"Paragraphe long ({nombre_de_mots(texte)} mots, {MOTS_MAX} au plus attendus) : "
+    return typographier(texte), (f"Paragraphe long ({nombre_de_mots(texte)} mots, {MOTS_MAX} au plus attendus) : "
                    "raccourcis-le avant de l'insérer, ou régénère-le.")
 
 
@@ -361,11 +364,12 @@ def assembler_lettre(offre, profil, paragraphe: str) -> str:
     if not paragraphe:
         raise ErreurUtilisateur("Le paragraphe personnalisé est vide : écris-le ou fais-le rédiger avant de "
                                 "l'insérer dans la lettre.")
-    # Nom inconnu (« Inconnue », vide) : formulations neutres (D138)
-    return modele.format(entreprise=(offre.get("entreprise") or "").strip() if entreprise_connue(offre)
+    # Nom inconnu (« Inconnue », vide) : formulations neutres (D138) ; typographie
+    # française sur toute la lettre, balises et adresses à l'abri (D222)
+    return typographier(modele.format(entreprise=(offre.get("entreprise") or "").strip() if entreprise_connue(offre)
                          else ENTREPRISE_INCONNUE,
                          poste=(offre.get("titre") or "").strip() or "le poste proposé",
                          date=date_du_jour(), contact_entreprise=contact_entreprise(offre),
                          paragraphe=paragraphe, paragraphe_entreprise=paragraphe,
                          # Portfolio vide : la balise reste visible, à compléter (D125, comme D108)
-                         portfolio=(profil.get("portfolio") or "").strip() or "{portfolio}")
+                         portfolio=(profil.get("portfolio") or "").strip() or "{portfolio}"))
