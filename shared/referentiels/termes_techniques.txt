@@ -113,6 +113,16 @@ wordpress
 shopify
 sage
 cegid
+# Métiers du développement
+full-stack
+fullstack
+front-end
+frontend
+back-end
+backend
+ci/cd
+low-code
+no-code
 # Méthodes
 agile
 scrum

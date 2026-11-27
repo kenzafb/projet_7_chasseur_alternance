@@ -128,6 +128,24 @@ def est_technique(terme: str) -> bool:
             or not re.fullmatch(r"[A-ZÀ-Ý][a-zà-ÿ'’-]+", terme))
 
 
+# Mots au plus entre ce qui revendique et le terme : « mon expérience en
+# administration système et en développement full-stack » (6), « React, que je maîtrise » (3)
+MOTS_APRES, MOTS_AVANT = 8, 3
+
+
+def revendique(terme: str, phrase: str) -> bool:
+    """La phrase attribue le terme à la personne : un mot qui revendique
+    (REVENDICATION) juste avant le terme, ou juste après, et aucun mot
+    d'apprentissage (APPRENTISSAGE) dans la phrase."""
+    if APPRENTISSAGE.search(phrase):
+        return False
+    mots = [normaliser(m) for m in re.findall(r"[\w+#.'’/-]+", phrase)]
+    t = normaliser(terme)
+    places = [i for i, m in enumerate(mots) if present(t, m.strip(".,;:!?"))]
+    revendications = [i for i, m in enumerate(mots) if REVENDICATION.fullmatch(m.strip(".,;:!?"))]
+    return any(0 < p - r <= MOTS_APRES or 0 < r - p <= MOTS_AVANT for p in places for r in revendications)
+
+
 def texte_du_profil(profil: dict, lettre_type: str = "") -> str:
     """Ce que le profil dit de la personne : compétences, expérience,
     projets, formation, ce qu'elle vise, lettre type."""
@@ -165,7 +183,7 @@ def inventions(paragraphe: str, profil: dict, offre: dict, lettre_type: str = ""
         if not est_technique(terme) or present(terme, normaliser(offre.get("entreprise") or "")):
             continue
         for phrase in _phrases(paragraphe):
-            if present(terme, normaliser(phrase)) and REVENDICATION.search(phrase) and not APPRENTISSAGE.search(phrase):
+            if revendique(terme, phrase):
                 out.append({"terme": terme, "sorte": "attribue"})
                 break
     return out

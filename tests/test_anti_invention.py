@@ -55,6 +55,16 @@ def test_outil_de_l_offre_que_la_personne_s_attribue():
     assert est_technique("Acme") is False and est_technique("PostgreSQL") is True
 
 
+def test_revendication_pres_du_terme_seulement():
+    from shared.anti_invention import revendique
+    assert revendique("React", "Ma maîtrise de React me prépare.")
+    assert revendique("full-stack", "Approfondir mon expérience en administration système et en développement full-stack.")
+    assert revendique("React", "React, que je maîtrise, est au cœur du poste.")
+    # « compétences » loin du terme : l'outil de l'offre n'est pas attribué (banc, offre CRM)
+    assert not revendique("CRM", "Le déploiement d'un outil CRM, avec son aspect technique et relationnel, correspond "
+                                 "à une mise en pratique concrète des compétences en administration système.")
+
+
 def test_apprendre_un_outil_de_l_offre_permis():
     p = "J'aimerais apprendre React et me former à PostgreSQL au sein de votre équipe."
     assert inventions(p, PROFIL, OFFRE) == []
