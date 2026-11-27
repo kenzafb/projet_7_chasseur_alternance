@@ -193,6 +193,27 @@ def lieu_de_l_entreprise(e: Entreprise) -> dict | None:
     return lieu_entreprise(extra.get("code_commune"), e.code_postal, extra.get("departement"))
 
 
+def entreprises_avec_ats(user_id: int) -> list[dict]:
+    """Entreprises de l'utilisateur (tous modes) dont le logiciel de
+    recrutement est connu (D224) : détecté par la recherche d'emails, ou
+    nommé par la page carrières ou le site vérifié déjà enregistrés.
+    [{"id", "nom", "ats"}], dans l'ordre d'insertion."""
+    from offres.ats import detecter_dans_pages
+    db = SessionLocal()
+    try:
+        out = []
+        for e in db.query(Entreprise).filter_by(user_id=user_id).order_by(Entreprise.id):
+            extra = e.extra or {}
+            ats = list(extra.get("ats") or []) or detecter_dans_pages(
+                {}, [extra.get("page_carrieres") or "", ((extra.get("site_verifie") or {}).get("url") or ""),
+                     e.site_web or ""])
+            if ats:
+                out.append({"id": e.id, "nom": noms_affiches(e)[0], "ats": ats})
+        return out
+    finally:
+        db.close()
+
+
 def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
     """Statistiques des entreprises sélectionnées dans un mode."""
     db = SessionLocal()
@@ -300,7 +321,8 @@ _CHAMPS_EXTRA_SCRAPER = ("telephone", "url_scrapee", "source_recherche", "tentat
                          "autres_noms",   # D167 : sigle, dénominations usuelles, enseignes
                          "denomination",  # D192 : dénomination de l'unité légale (annuaire)
                          "adresse_siege",  # D173 : preuve du site par l'adresse
-                         "page_carrieres")  # D191 : site carrières des grandes entreprises
+                         "page_carrieres",  # D191 : site carrières des grandes entreprises
+                         "ats")             # D224 : logiciel de recrutement (Lever, Greenhouse...)
 
 
 def _codes_naf(d: dict) -> dict:

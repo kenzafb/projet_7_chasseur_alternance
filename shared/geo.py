@@ -172,3 +172,47 @@ def points_du_profil(profil: dict) -> dict:
 def rayon_du_profil(profil: dict) -> int | None:
     r = ((profil or {}).get("recherche") or {}).get("rayon_km")
     return r if r in RAYONS_KM else None
+
+
+# ─── Lieu écrit en toutes lettres (Jooble, logiciels de recrutement : D223, D224) ──
+def nom_normalise(nom: str) -> str:
+    """« Boulogne-Billancourt » -> « boulogne billancourt » (même règle que scripts/construire_communes.py)."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", nom or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
+
+
+REGION_IDF = {"ile de france", "idf", "region parisienne", "paris region", "greater paris", "grand paris"}
+PAYS = {"france", "fr"}
+
+
+def situer_texte(texte: str) -> dict | None:
+    """Lieu écrit (« Nanterre (92) », « Paris 10e », « Levallois-Perret,
+    Île-de-France, France », « Hauts-de-Seine ») : {"departement",
+    "commune" (code INSEE ou ""), "nom", "lieu" (coordonnées)} ; région
+    Île-de-France seule : departement "IDF" ; illisible : None. Seules les
+    communes d'Île-de-France sont reconnues par leur nom ; un numéro de
+    département entre parenthèses l'emporte."""
+    if not texte:
+        return None
+    m = re.search(r"\((\d{2,3}|2[AB])\)", texte)
+    dep_ecrit = m.group(1) if m else ""
+    morceaux = [nom_normalise(x) for x in re.split(r"[,;/|•·]| - ", re.sub(r"\([^)]*\)", " ", texte))]
+    noms_idf, noms_deps = table()["noms_idf"], table()["noms_departements"]
+    for nom in [x for x in morceaux if x and x not in PAYS]:
+        nom = re.sub(r"\b(\d{1,2}) ?(e|eme|er|ème)\b", r"\1e", nom.removesuffix(" arrondissement"))
+        nom = nom.replace("paris 1e", "paris 1er")
+        code = noms_idf.get(nom)
+        if code and (not dep_ecrit or table()["communes"].get(code, [0, 0, ""])[2] == dep_ecrit):
+            lieu = centre_commune(code)
+            if code == "75056":          # Paris sans arrondissement : centre de Paris, « ≈ »
+                lieu = {**lieu, "precision": APPROX}
+            return {"departement": table()["communes"][code][2], "commune": code, "nom": nom, "lieu": lieu}
+        if nom in noms_deps:
+            dep = noms_deps[nom]
+            return {"departement": dep, "commune": "", "nom": nom, "lieu": centre_departement(dep)}
+        if nom in REGION_IDF:
+            return {"departement": "IDF", "commune": "", "nom": nom, "lieu": None}
+    if dep_ecrit:
+        return {"departement": dep_ecrit, "commune": "", "nom": "", "lieu": centre_departement(dep_ecrit)}
+    return None

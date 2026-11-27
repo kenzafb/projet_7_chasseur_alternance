@@ -24,6 +24,9 @@ offres/                 Recherche d'offres et analyse par l'IA
   analyse.py              Règles communes, prompt v1, éligibilité appliquée, marques
   analyse_v2.py           Prompt v2 : extraction sans le profil puis jugement en un mot (D170, D193, D194)
   analyse_differee.py     Analyse des offres en attente, dans un thread
+  jooble.py               Jooble par son API, extrait seulement, quota compté (D223)
+  ats.py                  Sites carrières : API publiques de Lever, Greenhouse, SmartRecruiters, Ashby... (D224)
+  sources_complementaires.py  Sources cochées du profil après FT et LBA, doublons de FT écartés
   parametres_*.py         Seuls endroits qui dépendent des points vérifiés sur les vraies API
 lettres/                redaction.py (paragraphe écrit par l'IA dans la lettre type), pdf.py (WeasyPrint)
 spontanees/             Candidatures spontanées
@@ -44,6 +47,7 @@ shared/                 Règles sans IA et outils communs
   geo.py, geocodage.py    Distance au domicile et à l'école (D220) ; adresses situées par l'API Adresse
   anti_invention.py       Paragraphe de lettre : entreprises, outils et compétences absents du profil (D221)
   typographie.py          Typographie française de la lettre, du paragraphe et du mail (D222)
+  sources_offres.py, quotas.py  Mode, lieu écrit, doublons, sites interdits ; appels comptés par jour
   marques.py              Étiquettes des offres (niveau différent, organisme de formation, description longue)
   metiers_informatique.py  Stage : code métier ROME hors informatique (D203)
   referentiels/           Données versionnées : correspondance NAF, domaines interdits, métiers de conduite...

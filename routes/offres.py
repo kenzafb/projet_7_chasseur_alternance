@@ -188,6 +188,13 @@ def api_recherche(request: Request, body: Recherche | None = None, user: User = 
             elif lba is not None:
                 log("ℹ️  Aucune offre LBA récupérée")
 
+            # Sources cochées dans le profil du mode : Jooble (D223), sites carrières (D224)
+            from offres import sources_complementaires
+            reste = max(0, reste - min(len(offres_lba), reste))
+            if sources_complementaires.sources_du_profil(profil):
+                etat(message="Jooble et sites carrières...", pourcentage=75)
+                sources_complementaires.rechercher(user_id, mode, profil, reste, log=log)
+
             etat(pourcentage=100, message="Terminé !")
             log("✅ Recherche complète terminée")
             termine = True

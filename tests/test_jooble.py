@@ -1,0 +1,152 @@
+"""Jooble (D223) : API officielle simulée, extrait marqué « Description
+partielle », Île-de-France et mode, quota compté et arrêt propre, clé jamais
+journalisée, doublons de France Travail, règles Python sur l'extrait."""
+
+import pytest
+import requests
+
+from database.candidatures_db import ajouter_candidature, lire_candidatures
+from offres import jooble, sources_complementaires
+from shared import config, quotas
+from shared.marques import DESCRIPTION_PARTIELLE
+
+CLE = "cle-secrete-jooble"
+
+
+class Reponse:
+    def __init__(self, statut, donnees=None):
+        self.status_code, self._donnees = statut, donnees or {}
+
+    def json(self):
+        return self._donnees
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(str(self.status_code))
+
+
+def job(n, titre="Stage développeur web", lieu="Nanterre (92)", entreprise="Acme", type_="Stage"):
+    return {"id": n, "title": titre, "location": lieu, "company": entreprise, "type": type_,
+            "snippet": f"<b>Stage</b> de 2 mois en équipe web, React et Python... ({n})",
+            "salary": "", "source": "exemple.fr", "link": f"https://fr.jooble.org/jdp/{n}",
+            "updated": "2026-11-20T10:00:00.0000000"}
+
+
+class FausseJooble:
+    """pages : liste de listes de jobs, renvoyées dans l'ordre ; statuts : codes à renvoyer avant."""
+
+    def __init__(self, pages=(), statuts=()):
+        self.pages, self.statuts, self.demandes = list(pages), list(statuts), []
+
+    def post(self, url, json=None, timeout=None):
+        self.demandes.append((url, json))
+        if self.statuts:
+            return Reponse(self.statuts.pop(0))
+        jobs = self.pages.pop(0) if self.pages else []
+        return Reponse(200, {"totalCount": 99, "jobs": jobs})
+
+
+@pytest.fixture
+def cle(monkeypatch):
+    monkeypatch.setenv("JOOBLE_API_KEY", CLE)
+    monkeypatch.setenv("JOOBLE_PLAFOND_JOUR", "5")
+
+
+PROFIL = {"recherche": {"sources": ["jooble"], "mots_cles_sources": "stage informatique"}}
+
+
+def test_normalisation_extrait_marque_lieu_et_mode():
+    o = jooble.normaliser(job(1), "stage")
+    assert o["source"] == "Jooble" and o["marques"] == [DESCRIPTION_PARTIELLE]
+    assert o["lieu"] == "92 - Nanterre" and o["zone"] == "Petite couronne" and o["precision_lieu"] == "commune"
+    assert o["description"].startswith("Stage de 2 mois") and "<b>" not in o["description"]
+    assert "Annonce publiée sur : exemple.fr (via Jooble)" in o["description"]
+    assert o["lien"] == "https://fr.jooble.org/jdp/1"
+    assert jooble.normaliser(job(2, lieu="Lyon (69)"), "stage") is None                  # hors Île-de-France
+    assert jooble.normaliser(job(3, titre="Développeur web", type_="CDI"), "stage") is None   # pas un stage
+    assert jooble.normaliser(job(4, titre="Vendeur temps partiel", type_="Temps partiel"), "job")
+    assert jooble.normaliser(job(5, titre="Stage vendeur", type_="Temps partiel"), "job") is None
+
+
+def test_requete_et_pages(cle):
+    faux = FausseJooble(pages=[[job(i) for i in range(20)], [job(20)]])
+    bilan = jooble.rechercher(PROFIL, "stage", session=faux)
+    assert bilan["requetes"] == 2 and len(bilan["offres"]) == 21 and bilan["arret"] == ""
+    url, corps = faux.demandes[0]
+    assert url == "https://fr.jooble.org/api/" + CLE
+    assert corps == {"keywords": "stage informatique", "location": "Île-de-France", "page": 1, "ResultOnPage": 20}
+    assert faux.demandes[1][1]["page"] == 2
+    assert quotas.etat("jooble")["appels"] == 2
+
+
+def test_plafond_du_jour_compte_entre_les_recherches(cle):
+    faux = FausseJooble(pages=[[job(i + 100 * p) for i in range(20)] for p in range(10)])
+    journal = []
+    b1 = jooble.rechercher(PROFIL, "stage", max_requetes=3, session=faux, log=journal.append)
+    b2 = jooble.rechercher(PROFIL, "stage", max_requetes=10, session=faux, log=journal.append)
+    assert (b1["requetes"], b2["requetes"]) == (3, 2) and len(faux.demandes) == 5      # plafond 5
+    assert "plafond du jour atteint (5 requêtes" in b2["arret"]
+    assert all(CLE not in ligne for ligne in journal)
+
+
+def test_429_epuise_jusqu_a_minuit_utc(cle):
+    faux = FausseJooble(statuts=[429], pages=[[job(1)]])
+    b = jooble.rechercher(PROFIL, "stage", session=faux)
+    assert "429" in b["arret"] and quotas.etat("jooble")["epuise"] is True
+    b2 = jooble.rechercher(PROFIL, "stage", session=faux)
+    assert len(faux.demandes) == 1 and "plafond du jour" in b2["arret"]               # plus aucun appel
+
+
+def test_cle_refusee_ou_absente(cle, monkeypatch):
+    faux = FausseJooble(statuts=[403])
+    assert "refusé la clé (403)" in jooble.rechercher(PROFIL, "stage", session=faux)["arret"]
+    monkeypatch.delenv("JOOBLE_API_KEY")
+    faux = FausseJooble()
+    assert "JOOBLE_API_KEY manquante" in jooble.rechercher(PROFIL, "stage", session=faux)["arret"]
+    assert faux.demandes == []
+
+
+def test_plafond_jamais_au_dessus_de_100(monkeypatch):
+    monkeypatch.setenv("JOOBLE_PLAFOND_JOUR", "500")
+    assert config.jooble_plafond_jour() == 100
+    monkeypatch.delenv("JOOBLE_PLAFOND_JOUR")
+    assert config.jooble_plafond_jour() == 80
+
+
+def test_mots_cles_du_profil_ou_du_mode():
+    assert jooble.mots_cles({"recherche": {"mots_cles_sources": " a , b,,c,d,e,f "}}, "stage") == ["a", "b", "c", "d", "e"]
+    assert jooble.mots_cles({}, "job") == jooble.MOTS_CLES_PAR_MODE["job"]
+
+
+# ─── Dans la recherche ────────────────────────────────────────────────────────
+def test_doublon_france_travail_et_offres_deja_en_base(utilisateur, cle):
+    _, uid = utilisateur("j@test.fr")
+    ajouter_candidature(uid, {"id": "FT1", "titre": "Stage développeur web (H/F)", "entreprise": "ACME SAS",
+                              "lieu": "92 - Nanterre", "source": "France Travail"}, mode="stage")
+    faux = FausseJooble(pages=[[job(1), job(2, entreprise="Autre"), job(3, entreprise="Autre")]])
+    journal = []
+    n = sources_complementaires.rechercher(uid, "stage", PROFIL, reste=10, log=journal.append, session=faux)
+    assert n == 1                                    # job 1 : doublon de FT1 ; job 3 : même clé que job 2
+    offres = {o["source"]: o for o in lire_candidatures(uid, mode="stage")}
+    assert offres["Jooble"]["entreprise"] == "Autre" and offres["Jooble"]["verdict"] == "non_analysee"
+    assert "Description partielle" in " ".join(offres["Jooble"]["etiquettes"])
+    assert any("1 doublons de France Travail écartés" in l for l in journal)
+    # Relancée : rien de nouveau
+    faux2 = FausseJooble(pages=[[job(2, entreprise="Autre")]])
+    assert sources_complementaires.rechercher(uid, "stage", PROFIL, reste=10, log=journal.append, session=faux2) == 0
+
+
+def test_source_non_cochee_aucun_appel(utilisateur, cle):
+    _, uid = utilisateur("nc@test.fr")
+    faux = FausseJooble(pages=[[job(1)]])
+    assert sources_complementaires.rechercher(uid, "stage", {"recherche": {}}, reste=10, session=faux) == 0
+    assert faux.demandes == []
+
+
+def test_regles_python_sur_l_extrait_sans_information_eligible():
+    """Une règle qui ne peut pas décider sur un extrait ne rend pas l'offre inéligible."""
+    from shared.eligibilite import raisons_sans_ia
+    o = jooble.normaliser(job(1), "stage")
+    profil = {"niveau_etudes": "Bac+2", "date_debut": "2027-02-08", "date_fin": "2027-04-18",
+              "recherche": {"experience_mois": 0}}
+    assert raisons_sans_ia(o, profil, "stage") == []

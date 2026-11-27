@@ -679,6 +679,10 @@ export const Profil = {
       }
     });
     afficherPointsDepart(rech.points_depart || {});
+    // Sources cochées du mode (D223, D224)
+    document.querySelectorAll("[data-source-opt]").forEach(c => {
+      c.checked = Array.isArray(rech.sources) && rech.sources.includes(c.value);
+    });
     const domainesSel = Array.isArray(rech.domaines) ? rech.domaines : [];
     await rendreDomaines(domainesSel, DOMAINES_DU_MODE[mode] || DOMAINES_DU_MODE.alternance,
                          rech.domaines_indifferent === true);
@@ -754,6 +758,7 @@ export const Profil = {
     rech.permis = [...document.querySelectorAll("[data-permis] input:checked")].map(c => c.value);
     rech.certifications = avecSaisieEnCours("certifications");
     if (_modeProfilCourant === "job") rech.experience_domaines = lireExperiences();
+    rech.sources = [...document.querySelectorAll("[data-source-opt]:checked")].map(c => c.value);
     data.recherche = rech;
     return data;
   },

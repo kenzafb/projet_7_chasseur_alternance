@@ -579,6 +579,8 @@ def scraper_et_extraire(verification, nom_entreprise, dirigeant=None, ia=True):
         "formulaires": list(formes.values()),
         "page_carrieres": page_carrieres(liens_du_site(verification)[0]["recrutement"]
                                          + liens_du_site(verification)[1]["recrutement"]),
+        # Logiciel de recrutement nommé par une page lue ou la page carrières (D224)
+        "ats": _ats_des_pages(pages, liens_du_site(verification)),
         "pages_lues": [u for u, _ in lecteur.lues],
         "interdites_robots": list(lecteur.interdites),
         "robots": lecteur.robots,
@@ -587,6 +589,14 @@ def scraper_et_extraire(verification, nom_entreprise, dirigeant=None, ia=True):
         if cle in tri:
             resultat[cle] = tri[cle]
     return resultat
+
+
+def _ats_des_pages(pages: dict, liens: tuple) -> list[dict]:
+    """Logiciels de recrutement (Lever, Greenhouse...) des pages lues et des
+    liens « recrutement » du site (D224), sans lire d'autre page."""
+    from offres.ats import detecter_dans_pages
+    autres = [u for groupe in liens for u in groupe.get("recrutement", [])]
+    return detecter_dans_pages(pages, autres)
 
 
 def html_vers_texte(html):
@@ -786,6 +796,9 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
             e["source_recherche"] = source_site
             e["formulaires_contact"] = resultat.get("formulaires", [])
             e["page_carrieres"] = resultat.get("page_carrieres") or ""
+            e["ats"] = resultat.get("ats") or []
+            if e["ats"]:
+                _log("  🧭 Logiciel de recrutement : " + ", ".join(f"{a['type']} ({a['identifiant']})" for a in e["ats"]))
             if e["formulaires_contact"] and not emails:
                 _log(f"  📝 Formulaire de contact : {e['formulaires_contact'][0]['page']}")
             if e["page_carrieres"] and not emails and est_grande(e):

@@ -389,6 +389,21 @@
           </div>
         </div>
 
+        <!-- Sources en plus de France Travail (D223, D224), propres au mode -->
+        <div class="profil-bloc" data-mode-section="commun">
+          <span class="field__label">Autres sources d'offres <span class="field__facultatif">(facultatif)</span></span>
+          <p class="field__hint">En plus de France Travail (et de La Bonne Alternance en alternance), cherchées à chaque recherche d'offres de ce mode. Les doublons d'une offre France Travail sont écartés.</p>
+          <label class="case"><input type="checkbox" data-source-opt value="jooble">
+            <span><strong>Jooble</strong> : moteur d'offres, par son API officielle (clé JOOBLE_API_KEY). Seul un extrait de chaque annonce est reçu : l'offre porte la marque « Description partielle », lis-la en entier avant de postuler.</span></label>
+          <label class="case"><input type="checkbox" data-source-opt value="ats">
+            <span><strong>Sites carrières des entreprises</strong> : les offres publiées par les entreprises de ta liste sur Lever, Greenhouse, SmartRecruiters, Ashby, Workable ou Recruitee, repérés pendant la recherche de leurs emails. Texte complet.</span></label>
+          <label class="field field--full">
+            <span class="field__label">Mots-clés pour Jooble <span class="field__facultatif">(facultatif)</span></span>
+            <span class="field__hint">Séparés par des virgules, 5 au plus. Vide : ceux du mode (stage : « stage informatique, stage développeur… »).</span>
+            <input class="field__input" type="text" data-rech="mots_cles_sources" maxlength="400">
+          </label>
+        </div>
+
         <!-- Distance (D220) : points de départ et rayon, propres au mode -->
         <div class="profil-bloc" data-mode-section="commun">
           <span class="field__label">Distance</span>

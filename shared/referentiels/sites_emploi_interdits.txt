@@ -1,0 +1,23 @@
+# Sites d'emploi dont les conditions interdisent l'extraction automatique
+# (D223, D224) : jamais lus par le Chasseur, ni directement ni au bout d'une
+# redirection. Un domaine par ligne ; ses sous-domaines sont compris.
+indeed.com
+indeed.fr
+linkedin.com
+welcometothejungle.com
+hellowork.com
+talent.com
+monster.fr
+monster.com
+glassdoor.fr
+glassdoor.com
+jooble.org
+jobteaser.com
+apec.fr
+cadremploi.fr
+regionsjob.com
+meteojob.com
+optioncarriere.com
+jobijoba.com
+staffme.fr
+studentjob.fr

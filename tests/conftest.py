@@ -27,7 +27,8 @@ os.environ["CHASSEUR_ENV_FILE"] = str(_TMP / "absent.env")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
 os.environ["SECRET_KEY"] = "cle-de-test-" + "x" * 40
 os.environ["COOKIE_SECURE"] = "false"
-for _var in ("CODE_INVITATION", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "LBA_API_KEY",
+for _var in ("CODE_INVITATION", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "LBA_API_KEY", "JOOBLE_API_KEY",
+             "JOOBLE_URL", "JOOBLE_PLAFOND_JOUR", "GEOCODAGE_URL",
              "INSEE_API_KEY", "CLE_CHIFFREMENT", "PLAFOND_ENVOIS_JOUR", "ANALYSE_IA",
              "IA_BASE_URL", "IA_API_KEY", "IA_MODELE_ANALYSE", "IA_MODELE_LETTRE", "IA_MODELE_EXTRACTION",
              "IA_DELAI_S", "IA_LONGUEUR_DESCRIPTION", "IA_REFLEXION", "IA_API", "IA_NUM_CTX",
@@ -233,6 +234,7 @@ def dossiers_temporaires(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LETTRES_PDF_DIR", tmp_path / "pdf")
     monkeypatch.setattr(config, "UPLOADS_DIR", tmp_path / "uploads")
     monkeypatch.setattr(config, "VERROUS_DIR", tmp_path / "verrous")
+    monkeypatch.setattr(config, "QUOTAS_DIR", tmp_path / "quotas")     # compteurs Jooble (D223)
     # Jamais de vrai message Telegram ni de vraie extinction (D213)
     from shared import extinction, telegram
     def interdit(*a, **k):

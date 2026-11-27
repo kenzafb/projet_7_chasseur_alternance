@@ -15,7 +15,10 @@ Sources, toutes sous Licence Ouverte / Open Licence 2.0 (Etalab) :
   - arrondissements municipaux de Paris, Lyon et Marseille (absents du
     premier fichier) : centre donné par l'API Adresse (Base Adresse
     Nationale), une requête par arrondissement (45).
-Centre d'un département : moyenne des centres de ses communes.
+Centre d'un département : moyenne des centres de ses communes. Noms des
+communes d'Île-de-France et des départements (normalisés : minuscules, sans
+accents ni tirets), pour situer le lieu écrit des offres Jooble et des
+logiciels de recrutement (D223, D224).
 
     venv/bin/python scripts/construire_communes.py
     venv/bin/python scripts/construire_communes.py --communes communes.csv --codes-postaux cp.csv
@@ -54,6 +57,27 @@ def _texte(chemin: str | None, url: str, encodage: str) -> str:
     return r.content.decode(encodage)
 
 
+DEPTS_IDF = {"75", "77", "78", "91", "92", "93", "94", "95"}
+
+
+def nom_normalise(nom: str) -> str:
+    """« Boulogne-Billancourt » -> « boulogne billancourt » ; « L'Haÿ-les-Roses » -> « l hay les roses »."""
+    import re
+    import unicodedata
+    t = unicodedata.normalize("NFKD", nom or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
+
+
+def noms(texte: str) -> tuple[dict, dict]:
+    """({nom normalisé: code INSEE} des communes d'Île-de-France, {nom normalisé: département})."""
+    communes, departements = {}, {}
+    for ligne in csv.DictReader(io.StringIO(texte)):
+        departements[nom_normalise(ligne["dep_nom"])] = ligne["dep_code"]
+        if ligne["dep_code"] in DEPTS_IDF and ligne.get("typecom") == "COM":
+            communes.setdefault(nom_normalise(ligne["nom_standard"]), ligne["code_insee"])
+    return communes, departements
+
+
 def centres_des_communes(texte: str) -> dict[str, tuple[float, float, str]]:
     """{code INSEE: (latitude, longitude, département)} des communes qui ont un centre."""
     out = {}
@@ -88,7 +112,7 @@ def centre_arrondissement(code: str) -> tuple[float, float] | None:
     return None
 
 
-def construire(communes: dict, cp: dict, arrondissements: dict) -> dict:
+def construire(communes: dict, cp: dict, arrondissements: dict, noms_idf=None, noms_deps=None) -> dict:
     centres = {code: [lat, lon, dep] for code, (lat, lon, dep) in communes.items()}
     for code, (lat, lon) in arrondissements.items():
         centres[code] = [lat, lon, code[:2]]
@@ -106,6 +130,9 @@ def construire(communes: dict, cp: dict, arrondissements: dict) -> dict:
         "communes": centres,
         "codes_postaux": postaux,
         "departements": departements,
+        "noms_idf": {**(noms_idf or {}),
+                     **{f"paris {int(c[3:])}{'er' if c == '75101' else 'e'}": c for c in arrondissements if c.startswith("751")}},
+        "noms_departements": noms_deps or {},
     }
 
 
@@ -113,17 +140,25 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--communes", help="CSV des communes déjà téléchargé")
     ap.add_argument("--codes-postaux", help="CSV de La Poste déjà téléchargé")
+    ap.add_argument("--arrondissements-de-la-table", action="store_true",
+                    help="centres des arrondissements repris de la table actuelle, sans l'API Adresse")
     args = ap.parse_args(argv)
-    communes = centres_des_communes(_texte(args.communes, URL_COMMUNES, "utf-8"))
+    texte_communes = _texte(args.communes, URL_COMMUNES, "utf-8")
+    communes = centres_des_communes(texte_communes)
+    noms_idf, noms_deps = noms(texte_communes)
     cp = codes_postaux(_texte(args.codes_postaux, URL_CODES_POSTAUX, "latin-1"))
     arrondissements = {}
-    for code in ARRONDISSEMENTS:
+    if args.arrondissements_de_la_table:
+        # Centres des arrondissements repris de la table déjà construite (sans réseau)
+        ancienne = json.loads(gzip.decompress(SORTIE.read_bytes()))["communes"]
+        arrondissements = {c: tuple(ancienne[c][:2]) for c in ARRONDISSEMENTS}
+    for code in [] if arrondissements else ARRONDISSEMENTS:
         if (c := centre_arrondissement(code)) is None:
             print(f"Arrondissement {code} introuvable dans l'API Adresse", file=sys.stderr)
             return 1
         arrondissements[code] = c
         time.sleep(0.2)
-    table = construire(communes, cp, arrondissements)
+    table = construire(communes, cp, arrondissements, noms_idf, noms_deps)
     SORTIE.write_bytes(gzip.compress(json.dumps(table, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0))
     print(f"{len(table['communes'])} communes et arrondissements, {len(table['codes_postaux'])} codes postaux, "
           f"{len(table['departements'])} départements -> {SORTIE.relative_to(RACINE)} "

@@ -30,7 +30,10 @@ ORGANISME_FORMATION = "organisme_formation"
 DESCRIPTION_COUPEE = "description_coupee"
 # Stage hors informatique d'après son code métier ROME (D203)
 HORS_INFORMATIQUE = "hors_informatique"
+# Extrait seulement (Jooble, D223) : les règles et l'IA n'ont pas tout le texte
+DESCRIPTION_PARTIELLE = "description_partielle"
 MARQUES = {
+    DESCRIPTION_PARTIELLE: "Description partielle : seul un extrait de l'annonce a été reçu, lis-la en entier",
     HORS_INFORMATIQUE: "Hors informatique (code métier)",
     NIVEAU_DIFFERENT: "Niveau différent du tien",
     ORGANISME_FORMATION: "Offre déposée par un organisme de formation",

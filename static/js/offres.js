@@ -73,9 +73,10 @@ const motifIneligible = o => (o.points_faibles || []).filter(p => p.startsWith(P
   .map(p => p.slice(PREFIXE_INELIGIBLE.length)).join(" ; ");
 
 function passeFiltres(o) {
-  const estLba = (o.source || "").toLowerCase().includes("bonne");
-  if (filtres.source === "ft" && estLba) return false;
-  if (filtres.source === "lba" && !estLba) return false;
+  // Source de l'offre (D223, D224) : « France Travail », « La Bonne Alternance », « Jooble », « Site carrières (Lever) »
+  const src = (o.source || "").toLowerCase();
+  const famille = src.includes("bonne") ? "lba" : src === "jooble" ? "jooble" : src.startsWith("site carrières") ? "ats" : "ft";
+  if (filtres.source !== "all" && famille !== filtres.source) return false;
   if (filtres.zone !== "all" && (o.zone || "") !== filtres.zone) return false;
   const marques = o.marques || [];
   if (filtres.marque === "sans_organisme" && marques.includes("organisme_formation")) return false;
@@ -187,7 +188,7 @@ function rendreVolet() {
   const ecarter = o.statut === "archive" ? "Remettre dans À voir" : "Pas pour moi";
 
   contenu.innerHTML = `
-    <p class="volet__qui">${esc([o.entreprise || "Entreprise non communiquée", o.lieu || o.zone].filter(Boolean).join(" · "))}</p>
+    <p class="volet__qui">${esc([o.entreprise || "Entreprise non communiquée", o.lieu || o.zone, o.source].filter(Boolean).join(" · "))}</p>
     ${o.distance ? `<p class="volet__distance">À ${esc(o.distance.detail.map(d => d.texte).join(", "))}${
       o.distance.approx ? " (lieu connu au département ou au code postal seulement)" : ""}, à vol d'oiseau</p>` : ""}
     <h2 class="volet__titre" id="volet-titre" tabindex="-1">${esc(o.titre || "Offre sans titre")}</h2>

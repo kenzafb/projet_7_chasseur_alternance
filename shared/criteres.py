@@ -124,6 +124,12 @@ def normaliser_recherche(recherche) -> dict:
             out["rayon_km"] = rayon
         else:
             del out["rayon_km"]
+    # Sources cochées (D223, D224) et leurs mots-clés
+    if "sources" in out:
+        from shared.sources_offres import normaliser_sources
+        out["sources"] = normaliser_sources(out["sources"])
+    if "mots_cles_sources" in out:
+        out["mots_cles_sources"] = " ".join(str(out["mots_cles_sources"] or "").split())[:400]
     for cle in ("adresse_domicile", "adresse_ecole"):
         if cle in out:
             out[cle] = " ".join(str(out[cle] or "").split())[:200]
