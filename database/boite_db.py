@@ -238,12 +238,32 @@ def noter_adresses_donnees(db, user_id: int, entreprise_id: int, actions: list[d
     return n
 
 
+def proposer_adresse_donnee(db, user_id: int, r) -> bool:
+    """Réponse r qui donne une adresse de recrutement (D247) : posée sur la
+    candidature de son mode, déjà envoyée, pour être proposée UNE fois à la
+    campagne suivante (en réponse au fil). Jamais pour un refus, jamais une
+    adresse invalide, jamais une deuxième fois. Vrai si posée."""
+    if not r.entreprise_id or not r.mode or (r.type == "humaine" and r.categorie == "refus"):
+        return False
+    adresse = next((normaliser_email(a.get("valeur") or "") for a in r.actions or []
+                    if a.get("type") == "adresse" and not a.get("faite") and a.get("valeur")), "")
+    if not adresse or db.query(EtatAdresse.id).filter_by(user_id=user_id, email=adresse, etat=INVALIDE).first():
+        return False
+    m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=r.entreprise_id, mode=r.mode).first()
+    if m is None or not m.mail_envoye or m.adresse_donnee or m.adresse_donnee_envoyee_le:
+        return False
+    if adresse in {normaliser_email(a) for a in m.mail_destinataires or []}:
+        return False                     # c'est déjà l'adresse écrite
+    m.adresse_donnee, m.adresse_donnee_reponse_id = adresse, r.id
+    return True
+
+
 def appliquer(user_id: int, decisions: list[dict]) -> dict:
     """Écrit les décisions d'un relevé en UNE transaction (tout ou rien).
     Chaque statut est redécidé ici, sur l'état de la base au moment de
     l'écriture. Retourne le bilan de ce qui a été écrit."""
     bilan = {"reponses": 0, "statuts": 0, "invalidees": 0, "deja_notees": 0, "sans_contact": [], "a_renvoyer": [],
-             "confirmees": 0, "adresses_donnees": 0}
+             "confirmees": 0, "adresses_donnees": 0, "proposees_au_fil": 0}
     db = SessionLocal()
     try:
         for d in decisions:
@@ -261,6 +281,7 @@ def appliquer(user_id: int, decisions: list[dict]) -> dict:
             bilan["reponses"] += 1
             if d.get("entreprise_id"):
                 bilan["adresses_donnees"] += noter_adresses_donnees(db, user_id, d["entreprise_id"], r.actions)
+                bilan["proposees_au_fil"] += proposer_adresse_donnee(db, user_id, r)
             if d.get("invalider") and d.get("adresse"):
                 raison = d.get("raison_bounce") or d.get("raison_invalide") or ""
                 if invalider_adresse(db, user_id, d["adresse"], d.get("code_bounce", ""), raison, r.id,
@@ -373,6 +394,7 @@ def rattacher_a_la_main(user_id: int, reponse_id: int, entreprise_id: int, mode:
             return False
         r.entreprise_id, r.mode, r.etat, r.raison_a_trier = entreprise_id, mode, "traitee", ""
         noter_adresses_donnees(db, user_id, entreprise_id, r.actions)
+        proposer_adresse_donnee(db, user_id, r)
         db.commit()
         return True
     finally:

@@ -400,6 +400,9 @@ def _entreprise_vers_dict(e, m, ailleurs=()) -> dict:
         "mail_note":      m.mail_note or "",
         "historique":     bool(m.historique),
         "statut_suivi":   m.statut_suivi or "envoye",
+        # Adresse donnée par l'entreprise (D247) : à viser une fois, en réponse au fil
+        "adresse_donnee": m.adresse_donnee or "",
+        "adresse_donnee_envoyee": m.adresse_donnee_envoyee_le is not None,
         "sources":        list(e.sources or []),
         "emails_lba":     list(extra.get("emails_lba") or []),
         "lba":            candidature_lba(e),
@@ -660,6 +663,8 @@ def sauvegarder_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DE
                 m.mail_note = str(d["mail_note"] or "")[:200]
             if d.get("statut_suivi_nouveau"):          # renvoi au secours après un bounce (D228)
                 m.statut_suivi = d["statut_suivi_nouveau"]
+            if d.get("adresse_donnee_envoyee_le"):     # envoyée à l'adresse donnée (D247) : plus jamais
+                m.adresse_donnee_envoyee_le = d["adresse_donnee_envoyee_le"]
         db.commit()
     finally:
         db.close()

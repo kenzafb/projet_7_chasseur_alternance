@@ -1517,3 +1517,23 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Filtre** : celui de la mesure, `jooble.normaliser` (mode, puis lieu d'Île-de-France lu dans le champ, le titre ou l'extrait, D244). « Paris » demandé ne vaut pas lieu : chaque offre doit être placée en Île-de-France.
 - **Quota** : au plus 3 requêtes par mode et par recherche, tous lieux et mots-clés confondus (au lieu de 10), et toujours dans le plafond du jour (`JOOBLE_PLAFOND_JOUR`, compteur partagé). Le journal donne les lieux interrogés.
 - **Campagne** : elle ne fait que des candidatures spontanées et ne cherche pas d'offres. Elle n'appelle donc pas Jooble et n'est pas changée.
+
+### D247. Adresse donnée par l'entreprise : proposée une fois, en réponse au fil
+
+- **Avant** : l'adresse donnée dans une réponse (D236) était ajoutée et validée « donnée », mais une candidature déjà envoyée ne repartait jamais (`envoyable` ne relançait qu'après un bounce). L'adresse ne servait qu'à un mode pas encore envoyé, sans mention, sans fil et sans garde contre un refus.
+- **Maintenant** : la réponse pose l'adresse sur la candidature de son mode (`entreprises_modes.adresse_donnee`, migration 0024), à condition que :
+  - la candidature soit déjà envoyée ;
+  - la réponse ne soit pas un refus ;
+  - l'action ne soit pas cochée « faite » ;
+  - l'adresse ne soit ni invalide ni déjà écrite ;
+  - aucune adresse n'ait déjà été posée.
+
+  Une réponse automatique compte aussi.
+- **Campagne suivante** : l'entreprise est dans la liste comme les autres, avec la mention « adresse donnée par l'entreprise », et rien ne part sans « Envoyer ». Le mail cite la dernière candidature du mode (`In-Reply-To`, `References`) et ajoute après la formule d'appel « Suite à votre réponse, je vous transmets ma candidature. ».
+- **Une seule fois** : `adresse_donnee_envoyee_le` est posé à l'envoi.
+  - Statut et date de la candidature inchangés ; l'envoi est noté (`origine` « adresse_donnee ») pour rattacher une réponse.
+  - En mode test, rien n'est noté.
+  - Un refus arrivé entre-temps annule la proposition.
+- **Reprise** : la migration pose l'adresse pour les réponses déjà en base. Sur la vraie base, 6 candidatures :
+  - Mc2i en stage ;
+  - en alternance : Zenchef, Amplitude Studios, L'Atelier, Blue Yonder, Mc2i.
