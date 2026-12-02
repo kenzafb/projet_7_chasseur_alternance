@@ -38,7 +38,7 @@ class FauxNet:
 
     def joindre(self, url):
         self.essais.append((self.horloge.t, url))
-        return url not in self.sauf and not self.coupe()
+        return "délai dépassé (10 s)" if url in self.sauf or self.coupe() else ""
 
 
 @pytest.fixture
@@ -69,7 +69,10 @@ def test_coupure_de_5_minutes_essai_toutes_les_30_s(net):
     assert net.horloge.t - debut == 5 * MIN                         # repris au premier essai réussi
     essais = sorted({t for t, _ in net.essais})
     assert all(b - a == timedelta(seconds=30) for a, b in zip(essais, essais[1:], strict=False))
-    assert "Pas d'accès internet (démarrage)" in journal[0] and "jusqu'à 13:00" in journal[0]
+    assert journal[0] == ("🌐 Essai de connexion échoué : api.telegram.org : délai dépassé (10 s) ; "
+                          "www.wikidata.org : délai dépassé (10 s)")                        # cause par cible (D226)
+    assert "Pas d'accès internet (démarrage)" in journal[1] and "jusqu'à 13:00" in journal[1]
+    assert sum("Essai de connexion échoué" in ligne for ligne in journal) == 1         # même cause : une ligne
     assert "Connexion revenue à 09:05 après 5 min" in journal[-1]
     assert r.coupures == 1 and r.perdu_depuis is None
 

@@ -44,6 +44,9 @@ class FauxTelegram:
     def __init__(self, horloge, reponse=None):
         self.horloge, self.reponse = horloge, reponse or (lambda t: [])
         self.messages, self.boutons, self.accuses, self.retires, self.confirmes = [], {}, [], [], 0
+        self.modifies = []               # (message_id, texte, heure) : avancement (D226)
+        self.commandes = []              # commandes à rendre à la prochaine lecture (D226)
+        self._commandes_lues = []
         self.panne = False
         self.coupe = lambda: False       # connexion coupée (D218)
 
@@ -60,7 +63,18 @@ class FauxTelegram:
             raise telegram.ErreurTelegram("Telegram injoignable")
         if attente:
             self.horloge.dormir(attente)
+        self._commandes_lues += self.commandes
+        self.commandes = []
         return [Clic(str(i), d) for i, d in enumerate(self.reponse(self))]
+
+    def prendre_commandes(self):
+        lues, self._commandes_lues = self._commandes_lues, []
+        return lues
+
+    def modifier(self, message_id, texte):
+        if self.panne or self.coupe():
+            raise telegram.ErreurTelegram("Telegram injoignable")
+        self.modifies.append((message_id, texte, self.horloge.t))
 
     def accuser(self, clic, texte=""):
         self.accuses.append(texte)
@@ -104,7 +118,7 @@ def monde(utilisateur, smtp_simule, monkeypatch):
                               source=lambda n: [], logind='s "yes"', horloge=FausseHorloge(), coupures=[])
     # Faux réseau (D218) : coupé pendant les intervalles [début, fin) de m.coupures
     m.coupe = lambda: any(a <= m.horloge.t < b for a, b in m.coupures)
-    monkeypatch.setattr(reseau, "_joindre", lambda url: not m.coupe())
+    monkeypatch.setattr(reseau, "_joindre", lambda url: "coupé" if m.coupe() else "")
 
     def faux_scraper(user_id, stop_event=None, log_fn=None, max_scrapees=None, mode=MODE, **_):
         restantes = [e for e in lire_entreprises(user_id, mode)
@@ -113,6 +127,8 @@ def monde(utilisateur, smtp_simule, monkeypatch):
             if stop_event.is_set():
                 return
             m.scrapees.append(e["nom_commercial"])
+            if log_fn:                                     # comme recherche_emails (suivi, D226)
+                log_fn(f"[{len(m.scrapees)}/5000] {e['nom_commercial']}")
             m.horloge.dormir(60)
             e["traite"] = True
             if m.avec_email(e["nom_commercial"]):
@@ -911,7 +927,8 @@ def test_resume_dit_reel_ou_essai(monde, essai, dit, tu):
 # ─── Script et réglages ───────────────────────────────────────────────────────
 @pytest.mark.parametrize("variable, valeur", [
     ("CAMPAGNE_VALIDATION", "peut-etre"), ("CAMPAGNE_FIN", "boum"), ("CAMPAGNE_HEURE_LIMITE", "25h"),
-    ("CAMPAGNE_DUREE_MAX_MIN", "deux"), ("CAMPAGNE_MAX_ENTREPRISES", "0")])
+    ("CAMPAGNE_DUREE_MAX_MODE", "deux"), ("CAMPAGNE_ENTREPRISES_MAX_MODE", "0"),
+    ("CAMPAGNE_DUREE_MAX_MIN", "120"), ("CAMPAGNE_MAX_ENTREPRISES", "200")])   # anciens noms : refusés
 def test_reglage_illisible_rien_ne_demarre(monkeypatch, variable, valeur):
     monkeypatch.setenv(variable, valeur)
     with pytest.raises(ErreurUtilisateur):

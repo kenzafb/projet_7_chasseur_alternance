@@ -39,6 +39,7 @@ DATA_DIR        = _dossier("DATA_DIR", BASE_DIR / "data")
 UPLOADS_DIR     = _dossier("UPLOADS_DIR", DATA_DIR / "uploads")
 LETTRES_PDF_DIR = _dossier("LETTRES_PDF_DIR", DATA_DIR / "lettres_pdf")   # D197 : avec les autres données
 VERROUS_DIR     = DATA_DIR / "verrous"   # verrous entre l'application et la campagne (D213)
+CAMPAGNE_DIR    = DATA_DIR / "campagne"  # message de fin resté en attente d'une connexion (D226)
 QUOTAS_DIR      = DATA_DIR / "quotas"    # appels comptés par jour et par source (Jooble, D223)
 LETTRES_PDF_ANCIEN = BASE_DIR / "lettres_pdf"                              # défaut avant D197
 TEMPLATES_DIR   = BASE_DIR / "templates"

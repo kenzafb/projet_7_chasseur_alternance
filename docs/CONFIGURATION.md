@@ -76,8 +76,8 @@ Voir [CAMPAGNE.md](CAMPAGNE.md). Une valeur illisible empêche la campagne de d�
 | `CAMPAGNE_VALIDATION` | `telegram` : rien n'est envoyé sans « Envoyer » ; `auto` : envoi sans attendre. | `telegram` |
 | `CAMPAGNE_HEURE_LIMITE` | Sans réponse à cette heure, rien n'est envoyé. | `16:00` |
 | `CAMPAGNE_HEURE_BUTOIR` | Sans connexion à internet, attendue jusqu'à cette heure (30 min au moins pour une coupure commencée peu avant ou après) ; ensuite, arrêt propre et message au retour. | `13:00` |
-| `CAMPAGNE_DUREE_MAX_MIN` | Durée maximale de la recherche, par mode. | `120` |
-| `CAMPAGNE_MAX_ENTREPRISES` | Entreprises examinées au plus, par mode. | `200` |
+| `CAMPAGNE_DUREE_MAX_MODE` | Durée maximale de la recherche, en minutes, par mode et par campagne ; au bout, passage au mode suivant (D226). Remplace `CAMPAGNE_DUREE_MAX_MIN`, refusée. | `90` |
+| `CAMPAGNE_ENTREPRISES_MAX_MODE` | Entreprises examinées au plus, par mode et par campagne, indépendamment du plafond d'entreprises du profil (D226). Remplace `CAMPAGNE_MAX_ENTREPRISES`, refusée. | `150` |
 | `CAMPAGNE_FIN` | `demander` (boutons), `eteindre`, `veille` ou `rien`. | `demander` |
 | `CAMPAGNE_FIN_ATTENTE_MIN` | Durée de validité des boutons de fin, en minutes. | `60` |
 | `TELEGRAM_BOT_TOKEN` | Jeton du bot, secret. | vide |
