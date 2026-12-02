@@ -1537,3 +1537,9 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Reprise** : la migration pose l'adresse pour les réponses déjà en base. Sur la vraie base, 6 candidatures :
   - Mc2i en stage ;
   - en alternance : Zenchef, Amplitude Studios, L'Atelier, Blue Yonder, Mc2i.
+
+### D248. Adresse donnée cochée « faite » : proposition retirée
+
+- **Avant** : cocher « fait » sur l'action d'une adresse donnée ne changeait que la case ; la candidature restait proposée à la campagne (D247). La migration 0024 ne lisait la case qu'une fois.
+- **Maintenant** (`boite_db.marquer_action`) : cochée « faite », la proposition posée par cette réponse est retirée tant qu'elle n'est pas partie ; l'entreprise n'est plus dans la liste de la campagne. Décochée, elle est reproposée aux conditions de D247 (pas un refus, adresse ni invalide ni déjà écrite, jamais après un envoi).
+- Après l'envoi, cocher ou décocher ne change rien : la trace de l'envoi est gardée, jamais deux fois.
