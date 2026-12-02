@@ -175,6 +175,40 @@ def choix_destinataire(entreprise) -> dict:
     return choisir(emails_valides(entreprise), extra.get("destinataire_choisi"), confirmees_de(extra), donnees_de(extra))
 
 
+# Adresse donnée par l'entreprise dans une réponse (D247)
+RAISON_DONNEE = "adresse donnée par l'entreprise"
+INTRO_DONNEE = "Suite à votre réponse, je vous transmets ma candidature."
+
+
+def a_envoyer_a_l_adresse_donnee(e) -> bool:
+    """Candidature déjà envoyée dont une réponse a donné une adresse de
+    recrutement (D247), pas encore visée, et pas refusée depuis."""
+    return (bool(e.get("mail_envoye")) and bool(e.get("adresse_donnee")) and not e.get("adresse_donnee_envoyee")
+            and e.get("statut_suivi") != "refus")
+
+
+def avec_intro(corps: str) -> str:
+    """La phrase d'introduction après la formule d'appel (« Madame, Monsieur, »),
+    sinon en tête."""
+    tete, _, reste = corps.partition("\n")
+    if tete.rstrip().endswith(",") and reste:
+        return f"{tete}\n\n{INTRO_DONNEE}\n{reste.lstrip(chr(10))}"
+    return f"{INTRO_DONNEE}\n\n{corps}"
+
+
+def message_cite(user_id, entreprise_id, mode) -> str:
+    """Message-ID de la dernière candidature envoyée dans ce mode ("" sans)."""
+    from database.connexion import SessionLocal
+    from database.models import Envoi
+    db = SessionLocal()
+    try:
+        envoi = (db.query(Envoi).filter_by(user_id=user_id, entreprise_id=entreprise_id, mode=mode)
+                   .order_by(Envoi.envoye_le.desc()).first())
+        return envoi.message_id if envoi else ""
+    finally:
+        db.close()
+
+
 def a_renvoyer(e) -> bool:
     """Entreprise envoyée dont l'adresse est revenue invalide (bounce) : son
     adresse de secours suivante peut être visée (D228)."""
@@ -193,6 +227,9 @@ def adresses_nouvelles(entreprise, deja, invalides=frozenset()) -> list[str]:
     définitif lu dans la boîte (invalides, D229) : le secours suivant ni
     invalide ni déjà contacté, comme après un bounce."""
     choix = choix_destinataire(entreprise)
+    if a_envoyer_a_l_adresse_donnee(entreprise):
+        donnee = normaliser_email(entreprise["adresse_donnee"])
+        return [donnee] if donnee not in deja and donnee not in invalides else []
     if a_renvoyer(entreprise):
         vues = {normaliser_email(a) for a in entreprise.get("mail_destinataires") or []} | set(deja)
         adresse = suivante(choix, vues)
@@ -204,6 +241,8 @@ def adresses_nouvelles(entreprise, deja, invalides=frozenset()) -> list[str]:
 
 
 def raison_destinataire(entreprise, invalides=frozenset()) -> str:
+    if a_envoyer_a_l_adresse_donnee(entreprise):
+        return RAISON_DONNEE
     if a_renvoyer(entreprise) or _retenue_invalide(choix_destinataire(entreprise), invalides):
         return RAISON_SECOURS
     return choix_destinataire(entreprise)["raison"]
@@ -225,7 +264,8 @@ def envoyable(e) -> bool:
     non validés ne partent jamais automatiquement (décision D15)."""
     if not emails_valides(e):
         return False
-    return not e.get("mail_envoye") or (a_renvoyer(e) and bool(adresses_nouvelles(e, set())))
+    return not e.get("mail_envoye") or ((a_renvoyer(e) or a_envoyer_a_l_adresse_donnee(e))
+                                        and bool(adresses_nouvelles(e, set())))
 
 
 def compter_a_envoyer(user_id, mode) -> int:
@@ -341,11 +381,14 @@ def charger_pieces_jointes(pieces_jointes, log_fn=journaliser) -> list[tuple[str
     return pieces
 
 
-def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=()) -> str:
+def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=(), cite: str = "") -> str:
     """Envoie un mail avec le compte de l'utilisateur ; retourne son
-    Message-ID (noté en base pour rattacher les réponses, D229). Lève
-    smtp.ErreurSmtp."""
+    Message-ID (noté en base pour rattacher les réponses, D229). cite :
+    Message-ID du mail auquel il répond (In-Reply-To, References, D247).
+    Lève smtp.ErreurSmtp."""
     message = smtp.construire_message(compte, destinataires, objet, corps, pieces)
+    if cite:
+        message["In-Reply-To"] = message["References"] = cite
     smtp.envoyer_message(compte, message, destinataires)
     return str(message["Message-ID"])
 
@@ -440,7 +483,8 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
             continue
         envoyee, statut = etat_envoi(user_id, e["_id"], mode)
         renvoi = a_renvoyer(e)
-        if envoyee and not (renvoi and statut == "bounce"):
+        donnee = a_envoyer_a_l_adresse_donnee(e)
+        if envoyee and not (renvoi and statut == "bounce") and not (donnee and statut != "refus"):
             continue   # contactée entre-temps, dans un autre processus
 
         nom = (e.get("nom_commercial") or e.get("nom", "?"))[:50]
@@ -496,9 +540,12 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
         else:
             _log(f"[{idx}/{total}] {nom} → {', '.join(destinataires)} ({raison})")
 
+        # Adresse donnée par l'entreprise (D247) : en réponse au fil de la candidature, avec une introduction
+        corps = avec_intro(corps_mail) if donnee else corps_mail
+        cite = message_cite(user_id, e["_id"], mode) if donnee else ""
         while True:
             try:
-                message_id = envoyer_mail(compte, destinataires, objet, corps_mail, pieces)
+                message_id = envoyer_mail(compte, destinataires, objet, corps, pieces, cite=cite)
                 ok = True
                 break
             except smtp.ErreurSmtp as erreur:
@@ -528,7 +575,12 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
         if ok:
             _log(f"  ✅ Envoyé à {len(destinataires)} adresse(s)")
             if not test:
-                if renvoi:
+                if donnee:
+                    # Candidature reprise à l'adresse donnée : une seule fois, statut inchangé
+                    e["mail_destinataires"] = [*(e.get("mail_destinataires") or []), *destinataires]
+                    e["adresse_donnee_envoyee_le"] = maintenant_utc()
+                    e["mail_note"] = RAISON_DONNEE
+                elif renvoi:
                     # Secours après un bounce : l'adresse invalide reste notée
                     e["mail_destinataires"] = [*(e.get("mail_destinataires") or []), *destinataires]
                     e["statut_suivi_nouveau"] = "envoye"
@@ -536,12 +588,15 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
                 else:
                     e["mail_destinataires"] = destinataires
                 e["mail_envoye"]        = True
-                e["mail_envoye_le"]     = maintenant_utc()
+                if not donnee:   # la date de la candidature reste celle du premier envoi (relances, D238)
+                    e["mail_envoye_le"] = maintenant_utc()
 
                 # Mise à jour immédiate de la déduplication (en base)
                 ajouter_emails_contactes(user_id, mode, destinataires)
                 # Message-ID noté : une réponse s'y rattachera (D229)
-                enregistrer_envoi(user_id, e["_id"], mode, message_id, destinataires, e["mail_envoye_le"])
+                enregistrer_envoi(user_id, e["_id"], mode, message_id, destinataires,
+                                  e.get("adresse_donnee_envoyee_le") if donnee else e["mail_envoye_le"],
+                                  origine="adresse_donnee" if donnee else "application")
                 touchees.append(e)
                 enregistrer()
             # En mémoire seulement en mode test : le lancement reste fidèle à un

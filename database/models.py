@@ -269,6 +269,11 @@ class EntrepriseMode(Base):
     # Contactée avant la refonte (scripts/importer_contacts_historiques.py) :
     # jamais envoyée par l'application, date connue ou non
     historique         = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Adresse de recrutement donnée par l'entreprise dans une réponse à cette candidature
+    # (D247) : proposée UNE fois à la campagne suivante, en réponse au fil ; jamais après un refus
+    adresse_donnee            = Column(String(254), nullable=True)
+    adresse_donnee_reponse_id = Column(Integer, nullable=True)
+    adresse_donnee_envoyee_le = Column(DateTime(timezone=True), nullable=True)
 
     entreprise = relationship("Entreprise", back_populates="modes")
     user       = _relation_vers_user("entreprises_modes")
