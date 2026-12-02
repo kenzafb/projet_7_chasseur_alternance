@@ -1440,3 +1440,12 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Garde-fou vérifié** : une suite qui crée un fichier dans `data/` ou `DATA_DIR` sort avec le code 1, même si tous ses tests passent (essai réel, puis test permanent qui lance une sous-suite dans un processus à part : code 1 si elle écrit, 0 sinon). Le résumé l'annonce désormais comme un échec (« ÉCHEC : data/ modifié par les tests »), plus seulement par la liste des fichiers sous la ligne « passed ».
 - **Liens (D236)** : certains logiciels génèrent la partie texte d'un mail en collant le mot suivant à l'URL (« https://jobs.fiducial.fr/Nous » ; dans le HTML, l'URL est suivie de `<br />`). Un lien de la partie texte qui prolonge un lien de la partie HTML est ramené à celui-ci ; une URL identique dans les deux parties n'est pas touchée (« …myworkdayjobs.com/Sonos »). Sans partie HTML, rien ne permet de couper : inchangé. Ligne déjà en base corrigée par `scripts/reprendre_reponses.py` (« fait » gardé) : 1 sur la vraie base (Fiducial Informatique).
 - **Minuteur et Telegram** : `scripts/boite.py --appliquer --telegram` n'appelle que `sendMessage` (test : méthodes d'API relevées sur un vrai client Telegram) ; jamais `getUpdates`, qui reste à la campagne (clics).
+
+### D242. Notification groupée à chaque relevé de la boîte
+
+- **Quand** : à chaque relevé (minuteur, début de campagne), UN message Telegram groupé, rien s'il n'y a rien à dire.
+- **Quoi** : les nouveaux mails qui demandent mon action : réponse positive ou entretien, demande d'informations, redirection, « à répondre », action à faire (lien carrières, adresse donnée, y compris dans une réponse automatique), « à trier à la main » ; plus les relances proposées. Jamais pour un bounce, un refus, ni une réponse automatique sans action.
+- **Forme** : une ligne par mail, « Entreprise (mode) : catégorie → action ». Jamais le texte du mail.
+- **Jamais deux fois** : `reponses.notifiee_le` (migration 0023 ; les réponses déjà en base sont marquées notifiées). Les mails sans action sont marqués vus tout de suite. Ceux du message, et les relances (`relances.notifiee_le`), seulement une fois le message parti : si Telegram est en panne, nouvel essai au relevé suivant.
+- Les messages séparés de D236 (un par action) et de D238 (un par relance) sont remplacés par ce message.
+- **Minuteur** : `OnCalendar=Mon..Fri *-*-* 08..18:00:00`, soit 11 relevés par jour ouvré.

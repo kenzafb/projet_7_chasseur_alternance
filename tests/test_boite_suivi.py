@@ -42,8 +42,10 @@ class IASuivi:
                 return reponse_chat(json.dumps({"categorie": "refus", "phrase": "nous ne donnerons pas suite"}))
             if "recrutement@" in texte:
                 return reponse_chat(json.dumps({"categorie": "redirection", "phrase": "Merci d'écrire à recrutement@gamma.fr"}))
-            if "entretien" in texte:
+            if "convenir d'un entretien" in texte:   # « entretien » seul figure dans la consigne même
                 return reponse_chat(json.dumps({"categorie": "positive", "phrase": "Pouvons-nous convenir d'un entretien jeudi ?"}))
+            if "inventée" in texte:
+                return reponse_chat(json.dumps({"categorie": "positive", "phrase": "Une phrase absente du mail reçu"}))
             return reponse_chat(json.dumps({"categorie": "autre", "phrase": "Merci pour votre message"}))
         if "n'est PAS faite pour recevoir" in texte:
             if "réquisitions" in texte:
@@ -192,15 +194,6 @@ def test_actions_dans_l_onglet_reponses_et_cochees(suivi):
     assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 0, "faite": True}).json()["ok"]
     assert client.get("/api/reponses", params={"categorie": "actions"}).json()["reponses"] == []
     assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 5, "faite": True}).status_code == 404
-
-
-def test_telegram_pour_les_actions_sans_le_texte_du_mail():
-    d = {"entreprise_id": 1, "nom": "Mc2i", "mode": "stage", "actions": [
-        {"type": "adresse", "valeur": "recrutement@mc2i.fr", "faite": False},
-        {"type": "lien", "valeur": "https://jobs.mc2i.fr", "faite": False}], "texte": "SECRET"}
-    (m,) = lancement.messages_actions([d])
-    assert "recrutement@mc2i.fr" in m and "https://jobs.mc2i.fr" in m and "SECRET" not in m
-    assert "rien n'est envoyé" in m
 
 
 # ─── D237 : adresse non destinée ──────────────────────────────────────────────
@@ -445,8 +438,11 @@ def test_releve_complet_telegram_positive_actions_et_relance_une_fois(suivi):
     # Sauvegarde de la base faite (du nouveau), dans le DATA_DIR du test, jamais dans data/ (D241)
     assert r["sauvegarde"].exists() and r["sauvegarde"].is_relative_to(config.DATA_DIR)
     assert not r["sauvegarde"].is_relative_to(config.BASE_DIR / "data")
-    assert len(tg.textes) == 3 and not any("Secret" in t for t in tg.textes)
-    assert tg.textes[0].startswith("🎉") and "recrutement@mc2i.fr" in tg.textes[1] and tg.textes[2].startswith("🔁")
+    (texte,) = tg.textes                       # un seul message groupé (D242), sans le texte des mails
+    assert texte.startswith("📬 Boîte : 3 nouveautés") and "Secret" not in texte
+    assert "Delta (stage) : positive ou entretien → répondre" in texte
+    assert "Mc2i (stage) : réponse automatique → adresse de recrutement donnée : recrutement@mc2i.fr" in texte
+    assert "Vieille (stage) : sans réponse" in texte and "relance proposée" in texte
     tg2 = FauxTelegram()
     lancement.relever_et_appliquer(uid, telegram=tg2, fabrique=serveur.fabrique, journal=lambda *_: None)
     assert tg2.textes == []    # rien de neuf : ni réponse, ni relance déjà signalée
@@ -615,3 +611,66 @@ def test_minuteur_telegram_en_envoi_seulement(suivi, monkeypatch):
     monkeypatch.setattr(telegram, "depuis_env", lambda: client)
     assert script.main(["--utilisateur", str(uid), "--appliquer", "--telegram"], fabrique=serveur.fabrique) == 0
     assert methodes and set(methodes) == {"sendMessage"}
+
+
+# ─── D242 : notification groupée du relevé ────────────────────────────────────
+def test_notification_groupee_ce_qui_demande_une_action_seulement(suivi):
+    uid, serveur, _ = suivi
+    noms = {"Pos": "Pouvons-nous convenir d'un entretien jeudi ?", "Ref": "nous ne donnerons pas suite",
+            "Red": "Merci d'écrire à recrutement@gamma.fr", "Aut": "Bonjour. Merci pour votre message."}
+    ids = {n: entreprise(uid, n, [f"rh@{n.lower()}.fr"])[1] for n in [*noms, "Abs", "Act", "Bnc", "Inv"]}
+    for n, corps in noms.items():
+        serveur.ajouter(mail(f"rh@{n.lower()}.fr", "Re", corps, repond_a=ids[n]["stage"]))
+    serveur.ajouter(mail("rh@abs.fr", "Absence", "Absente.", repond_a=ids["Abs"]["stage"],
+                         entetes={"Auto-Submitted": "auto-replied"}))
+    serveur.ajouter(mail("rh@act.fr", "Auto", "Postulez sur https://jobs.act.fr", repond_a=ids["Act"]["stage"],
+                         entetes={"Auto-Submitted": "auto-replied"}))
+    serveur.ajouter(bounce("rh@bnc.fr", "5.1.1", ids["Bnc"]["stage"]))
+    serveur.ajouter(mail("rh@inv.fr", "Re", "Une phrase inventée par l'IA ici", repond_a=ids["Inv"]["stage"]))
+    tg = FauxTelegram()
+    lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
+    (texte,) = tg.textes
+    for present in ("Pos (stage)", "Red (stage) : redirection → suivre la redirection", "Act (stage) : réponse automatique",
+                    "site carrières : https://jobs.act.fr"):
+        assert present in texte, texte
+    for absent in ("Ref (", "Abs (", "Bnc (", "Aut (", "inventée", "convenir d'un entretien"):
+        assert absent not in texte, absent
+    with SessionLocal() as db:   # tout est marqué vu : rien ne repartira
+        assert db.query(ReponseMail).filter(ReponseMail.notifiee_le.is_(None)).count() == 0
+
+
+def test_a_trier_notifie(suivi):
+    uid, serveur, ia = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"])
+    ia.__class__ = type("IAEnPanne", (IASuivi,), {"__call__": lambda self, corps: __import__("httpx").Response(500)})
+    serveur.ajouter(mail("rh@gamma.fr", "Re", "Bonjour, une question.", repond_a=ids["stage"]))
+    tg = FauxTelegram()
+    lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
+    (texte,) = tg.textes
+    assert "Gamma (stage) : à trier à la main → choisir la candidature ou la catégorie" in texte
+
+
+def test_telegram_en_panne_reessai_au_releve_suivant_jamais_deux_fois(suivi):
+    from shared.telegram import ErreurTelegram
+    uid, serveur, _ = suivi
+    _, a = entreprise(uid, "Delta", ["jobs@delta.fr"])
+    serveur.ajouter(mail("jobs@delta.fr", "Re", "Pouvons-nous convenir d'un entretien jeudi ?", repond_a=a["stage"]))
+
+    class EnPanne:
+        def envoyer(self, texte, boutons=None):
+            raise ErreurTelegram("injoignable")
+    journal = []
+    lancement.relever_et_appliquer(uid, telegram=EnPanne(), fabrique=serveur.fabrique, journal=journal.append)
+    assert any("prochain relevé" in x for x in journal)
+    tg = FauxTelegram()
+    lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
+    assert len(tg.textes) == 1 and "Delta (stage)" in tg.textes[0]
+    tg2 = FauxTelegram()
+    lancement.relever_et_appliquer(uid, telegram=tg2, fabrique=serveur.fabrique, journal=lambda *_: None)
+    assert tg2.textes == []
+
+
+def test_minuteur_jours_ouvres_de_8_a_18_h():
+    from pathlib import Path
+    timer = (Path(config.BASE_DIR) / "deploy/systemd/chasseur-boite.timer").read_text()
+    assert "OnCalendar=Mon..Fri *-*-* 08..18:00:00" in timer and "OnCalendar=hourly" not in timer

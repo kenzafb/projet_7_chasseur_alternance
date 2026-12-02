@@ -9,9 +9,8 @@ heures) et le début de chaque campagne.
   2. s'il y a du nouveau : sauvegarde de la base, puis écriture en une
      transaction (boite_db.appliquer) ;
   3. relances proposées (D238), jamais envoyées ;
-  4. Telegram : un message pour une réponse positive ou un entretien, pour
-     une action à faire (lien, adresse donnée), pour une relance proposée.
-     Jamais le texte d'un mail.
+  4. Telegram : UN message groupé pour ce qui demande mon action (D242,
+     boite/notifications.notifier_releve). Jamais le texte d'un mail.
 """
 
 import sqlite3
@@ -46,39 +45,10 @@ def sauvegarder_base(dossier: Path | None = None, etiquette: str = "boite") -> P
     return cible
 
 
-def messages_actions(decisions: list[dict]) -> list[str]:
-    """Un message par réponse rattachée qui donne une action à faire."""
-    out = []
-    for d in decisions:
-        acts = [a for a in d.get("actions") or [] if not a.get("faite")]
-        if not acts or not d.get("entreprise_id"):
-            continue
-        lignes = []
-        for a in acts:
-            if a["type"] == "adresse":
-                lignes.append(f"✉️ adresse de recrutement donnée : {a['valeur']} (visée au prochain envoi, rien n'est envoyé)")
-            elif a["type"] == "lien":
-                lignes.append(f"🔗 site carrières : {a['valeur']}")
-            else:
-                lignes.append("🔗 site carrières cité sans lien" + (f" : voir {a['valeur']}" if a["valeur"] else ""))
-        out.append(f"📌 À faire pour {d.get('nom') or '?'} ({d.get('mode')}) :\n" + "\n".join(lignes))
-    return out
-
-
-def notifier(user_id: int, decisions: list[dict], telegram, journal=print) -> int:
-    """Réponses positives et entretiens, actions à faire, relances proposées."""
-    from boite import relances
-    from boite.notifications import immediates
-    from shared.telegram import ErreurTelegram
-    n = 0
-    for texte in immediates(decisions) + messages_actions(decisions):
-        try:
-            telegram.envoyer(texte)
-            n += 1
-        except ErreurTelegram as e:
-            journal(f"⚠️  Telegram : {e}")
-            return n
-    return n + relances.notifier(user_id, telegram)
+def notifier(user_id: int, telegram, journal=print) -> int:
+    """Un message groupé par relevé (D242) : ce qui demande mon action."""
+    from boite.notifications import notifier_releve
+    return notifier_releve(user_id, telegram, journal)
 
 
 def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique=None, avec_ia: bool = True,
@@ -99,7 +69,7 @@ def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique
         sortie["bilan"] = boite_db.appliquer(user_id, decisions)
     sortie["relances"] = relances.proposer(user_id, maintenant=maintenant, avec_ia=avec_ia, journal=journal)
     if telegram is not None:
-        notifier(user_id, decisions, telegram, journal)
+        notifier(user_id, telegram, journal)
     return sortie
 
 
