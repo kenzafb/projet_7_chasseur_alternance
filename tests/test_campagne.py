@@ -527,7 +527,7 @@ def test_base_wal_et_attente_des_verrous(tmp_path, monkeypatch):
 
 # ─── Arrêt, journal, notifications ────────────────────────────────────────────
 def _mail_puis_attendre(monkeypatch, condition):
-    """L'envoi tourne dans son fil (D228) : après le premier mail, il attend
+    """L'envoi tourne dans son fil (D230) : après le premier mail, il attend
     (temps réel, 5 s au plus) que la boucle principale ait réagi."""
     import time
     vrai = envoi.envoyer_mail

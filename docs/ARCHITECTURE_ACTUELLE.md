@@ -43,6 +43,7 @@ shared/                 Règles sans IA et outils communs
   eligibilite.py          Niveau, durée, dates, diplôme préparé en alternance (D178, D195)
   exigences.py            Permis, expérience, certifications, diplôme d'État lus dans les champs structurés (D169)
   validation_emails.py    Tri des adresses : règles d'abord, l'IA seulement pour les douteuses
+  destinataire.py         Une adresse par entreprise et par envoi : recrutement, contact français, autre ; secours après bounce (D228)
   naf.py, domaines.py     Domaines du profil -> codes NAF Sirene ; origine d'une entreprise (D190)
   geo.py, geocodage.py    Distance au domicile et à l'école (D220) ; adresses situées par l'API Adresse
   anti_invention.py       Paragraphe de lettre : entreprises, outils et compétences absents du profil (D221)
@@ -59,7 +60,7 @@ scripts/                Outils lancés à la main, jamais par l'application
   banc_ia/                Bancs de l'IA (analyse, emails, lettre), voir_texte_ia.py
   verifier_*.py, explorer_france_travail.py  Vérification des API ; sorties dans scripts/verifications/
   references/             Références annotées sans donnée personnelle (scraper_reference.json)
-  *.py de maintenance     Lecture seule par défaut, --appliquer pour écrire (revalider_emails_en_base,
+  *.py de maintenance     Lecture seule par défaut, --appliquer pour écrire (corriger_job_secteurs, revalider_emails_en_base,
                           completer_denominations, renommer_pieces_jointes, deplacer_lettres_pdf, remettre_a_zero,
                           completer_codes_rome...)
 tests/                  pytest, sous systemd-run MemoryMax=2G ; aucun appel réseau ni à la vraie base

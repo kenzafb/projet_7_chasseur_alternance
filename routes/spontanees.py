@@ -241,6 +241,21 @@ def api_spontanees_rejeter_adresse(body: ValiderAdresse, user: User = Depends(ut
         return JSONResponse({"erreur": "Adresse introuvable ou déjà traitée"}, status_code=404)
     return {"ok": True}
 
+class ChoisirDestinataire(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: int
+    adresse: str = Field(default="", max_length=255)
+
+
+@router.post("/api/spontanees/destinataire")
+def api_spontanees_destinataire(body: ChoisirDestinataire, user: User = Depends(utilisateur_requis)):
+    """Destinataire choisi à la main parmi les adresses validées (D228) ;
+    adresse vide : retour au choix automatique."""
+    from database.entreprises_db import choisir_destinataire
+    if not choisir_destinataire(user.id, body.id, body.adresse):
+        return JSONResponse({"erreur": "Entreprise introuvable ou adresse non validée"}, status_code=404)
+    return {"ok": True}
+
 @router.post("/api/spontanees/revalider")
 def api_spontanees_revalider(request: Request, body: Revalider | None = None,
                              user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):

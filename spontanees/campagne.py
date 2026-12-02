@@ -35,7 +35,7 @@ premier bloquerait le suivant. Verrous : la campagne (une seule à la fois) et
 « spontanees » de l'utilisateur, partagé avec l'interface et tenu seulement
 pendant une recherche ou un envoi, pas pendant l'attente d'une réponse.
 
-Envoi en parallèle (D228, CAMPAGNE_ENVOI_PARALLELE, oui par défaut) : un
+Envoi en parallèle (D230, CAMPAGNE_ENVOI_PARALLELE, oui par défaut) : un
 mode validé (« Envoyer », ou validation auto) part tout de suite dans un fil
 à part, pendant que les modes suivants se préparent. Un seul envoi à la fois
 (file, un seul fil) ; le plafond du jour reste réservé mail par mail en base
@@ -358,7 +358,10 @@ class Campagne:
         self._envois_a_finir = 0                  # validés, pas encore finis (en file ou en cours)
         self._envois_finis = threading.Event()    # levé quand _envois_a_finir retombe à 0
         self._envois_finis.set()
-        self._restants: dict[str, int] = {}       # mode -> mails validés pas encore partis (plafond)
+        # Plafond : listes validées en file (mode -> mails) et envoi en cours
+        # (mails de sa liste, envois du jour à son début) ; voir _engages()
+        self._en_file: dict[str, int] = {}
+        self._actif: tuple[int, int] | None = None
         self._verrou_etat = threading.Lock()      # bilan, compteurs d'envoi
         self._porteurs = 0                        # préparation et envoi qui tiennent « spontanees »
         self._spontanees: Verrou | None = None
@@ -825,8 +828,9 @@ class Campagne:
             self._finir_suivi(mode, "campagne arrêtée")
             return
         # Plafond du jour : ce qui reste, moins ce qui attend déjà une réponse
-        reste = config.PLAFOND_ENVOIS_JOUR - envois_du_jour(self.user_id) - sum(
-            len(a.liste) for a in self.attentes.values()) - sum(self._restants.values())
+        with self._verrou_etat:
+            deja, engages = self._engages()
+        reste = config.PLAFOND_ENVOIS_JOUR - deja - sum(len(a.liste) for a in self.attentes.values()) - engages
         maximum = min(self.reglages.cible, max(0, reste), config.LIMITE_ENVOIS_PAR_LANCEMENT)
         if maximum == 0:
             self._noter(mode, plafond=True)
@@ -932,7 +936,10 @@ class Campagne:
 
     # ─── 2. Validation ────────────────────────────────────────────────────────
     def _lignes(self, attente: Attente) -> str:
-        return "\n".join(f"{i}. {e['nom']} : {', '.join(e['adresses'])}" for i, e in enumerate(attente.liste, 1))
+        # Une adresse par entreprise et pourquoi (D228) ; les liste d'avant D228 n'ont pas de raison
+        return "\n".join(f"{i}. {e['nom']} : {', '.join(e['adresses'])}"
+                         + (f" ({e['raison']})" if e.get("raison") else "")
+                         for i, e in enumerate(attente.liste, 1))
 
     def _demander(self, attente: Attente):
         if self.horloge.maintenant() >= self.limite:
@@ -1005,7 +1012,7 @@ class Campagne:
         with self._verrou_etat:
             self._envois_a_finir += 1
             self._envois_finis.clear()
-            self._restants[attente.mode] = len(attente.liste)
+            self._en_file[attente.mode] = len(attente.liste)
         if not self.reglages.envoi_parallele:
             try:
                 self._envoyer(attente)
@@ -1020,10 +1027,24 @@ class Campagne:
             self._fil_envoi.start()
         self._fil_envoi.file.put(attente)
 
+    def _engages(self) -> tuple[int, int]:
+        """(envois du jour, mails validés pas encore réservés), d'une seule
+        lecture de la base : ce que l'envoi en cours a réservé depuis son
+        début y est déjà compté, quel que soit le moment (pas de compteur
+        en retard sur la réservation faite dans envoi.main). Pendant un envoi
+        de la campagne, l'interface ne peut pas envoyer (« spontanees »)."""
+        deja = envois_du_jour(self.user_id)
+        engages = sum(self._en_file.values())
+        if self._actif:
+            total, debut = self._actif
+            engages += max(0, total - (deja - debut))
+        return deja, engages
+
     def _fin_d_un_envoi(self, mode: str):
         with self._verrou_etat:
             self._envois_a_finir -= 1
-            self._restants.pop(mode, None)
+            self._en_file.pop(mode, None)
+            self._actif = None
             if self._envois_a_finir == 0:
                 self._envois_finis.set()
 
@@ -1081,6 +1102,9 @@ class Campagne:
             self._finir_suivi(mode, "interface occupée, rien n'est envoyé")
             self.notifier(f"⚠️ {mode} : une recherche ou un envoi tourne dans l'interface, rien n'est envoyé.")
             return
+        with self._verrou_etat:          # « spontanees » tenu : plus d'envoi de l'interface
+            self._en_file.pop(mode, None)
+            self._actif = (len(attente.liste), envois_du_jour(self.user_id))
         suivi = self.suivis.get(mode)
         se = self.suivis_envoi[mode] = _SuiviEnvoi(mode, self.horloge.maintenant(), len(attente.liste), attente.test)
         if self.telegram and not self.hors_ligne:
@@ -1091,8 +1115,6 @@ class Campagne:
         def progression(_pct, texte):
             if m := re.match(r"(\d+)/", texte):
                 se.envoyes = int(m.group(1))
-                with self._verrou_etat:
-                    self._restants[mode] = max(0, len(attente.liste) - se.envoyes)
             if suivi:
                 suivi.etape = f"envoi : {texte}"
             self.avancer()

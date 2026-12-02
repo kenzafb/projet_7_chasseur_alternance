@@ -41,7 +41,8 @@ from shared.liens import est_preproduction
 FICHIER = Path(__file__).resolve().parent / "referentiels" / "validation_emails.txt"
 
 VALIDE, ECARTE, DOUTEUX = "valide", "ecarte", "douteux"
-SECTIONS = ("prefixes_contact", "prefixes_ecartes", "fournisseurs_generiques", "hebergeurs", "extensions")
+SECTIONS = ("prefixes_contact", "prefixes_ecartes", "mots_ecartes", "fournisseurs_generiques", "hebergeurs",
+            "extensions", "destinataire_recrutement", "destinataire_generique", "pays_etrangers")
 # Comment une adresse a été validée (extra.validation_emails), affiché dans l'interface
 REGLE, IA, MANUELLE = "regle", "ia", "manuelle"
 RAYON_CONTEXTE = 200   # caractères gardés de part et d'autre de l'adresse
@@ -71,6 +72,42 @@ def _a_le_prefixe(local: str, prefixes) -> bool:
     """local vaut un préfixe, ou commence par un préfixe suivi de . - _ ou d'un chiffre."""
     return any(local == p or (local.startswith(p) and (local[len(p)] in ".-_" or local[len(p)].isdigit()))
                for p in prefixes)
+
+
+def _mots(local: str) -> list[str]:
+    return [m for m in re.split(r"[._+\-\d]+", local) if m]
+
+
+def contient_mot(local: str, mots, debut: int = 5, partout: int | None = None) -> bool:
+    """local contient un des mots : mot entier, partie entière sans
+    séparateurs, début de celle-ci (mot d'au moins `debut` lettres), ou
+    n'importe où dedans (au moins `partout` lettres)."""
+    colle = re.sub(r"[._+\-\d]+", "", local)
+    return (any(m in mots for m in _mots(local)) or colle in mots
+            or any(len(m) >= debut and colle.startswith(m) for m in mots)
+            or (partout is not None and any(len(m) >= partout and m in colle for m in mots)))
+
+
+def mot_ecarte(email: str) -> bool:
+    """Partie avant @ qui contient un mot de [mots_ecartes] (D227, D228) : mot
+    entier, partie entière sans séparateurs, début de celle-ci (5 lettres et
+    plus) ou n'importe où (6 lettres et plus : « equipecommunication »)."""
+    local = (email or "").strip().lower().rpartition("@")[0]
+    return contient_mot(local, regles()["mots_ecartes"], debut=5, partout=6)
+
+
+RAISON_NOMINATIVE = "adresse de forme prénom.nom : à valider à la main"
+
+
+def nominative(email: str) -> bool:
+    """Forme prénom.nom (D227) : deux ou trois mots de lettres séparés par
+    . - ou _ (« samuel.radat », « jean-marc.dupont », « s.radat »), aucun
+    n'étant un préfixe de contact ou de recrutement (« rh.paris » non)."""
+    local = (email or "").strip().lower().rpartition("@")[0]
+    if not re.fullmatch(r"[a-z]+(?:[._-][a-z]+){1,2}", local):
+        return False
+    mots = _mots(local)
+    return len(mots[-1]) >= 2 and not any(m in regles()["prefixes_contact"] for m in mots)
 
 
 def domaine_parent(domaine: str) -> str:
@@ -134,7 +171,7 @@ def classer(email: str, domaine_site: str | None, verifie: bool = False) -> tupl
         return ECARTE, "adresse mal formée"
     if est_preproduction(domaine):
         return ECARTE, "domaine de préproduction ou de test"
-    if _a_le_prefixe(local, r["prefixes_ecartes"]):
+    if _a_le_prefixe(local, r["prefixes_ecartes"]) or mot_ecarte(email):
         return ECARTE, "adresse qui ne sert pas à candidater"
     if not domaine_site or not verifie:
         return ECARTE, "site de l'entreprise non vérifié"
@@ -144,6 +181,8 @@ def classer(email: str, domaine_site: str | None, verifie: bool = False) -> tupl
         return ECARTE, "autre domaine que le site vérifié"
     if _a_le_prefixe(local, r["prefixes_contact"]):
         return VALIDE, "domaine du site vérifié, adresse de contact"
+    if nominative(email):
+        return DOUTEUX, RAISON_NOMINATIVE
     return DOUTEUX, "domaine du site vérifié, adresse nominative ou inhabituelle"
 
 
@@ -240,7 +279,10 @@ def trier(emails, domaine_site: str | None, nom: str = "", texte: str = "", ia: 
         else:
             raisons[email] = raison
             resultat["contextes"][email] = contextes.get(email) or contexte(email, texte)
-    douteuses = list(raisons)
+    # Nominatives : jamais jugées par l'IA, qui en gardait une et l'écartait
+    # ailleurs (alain.broustail@talan.com, D227) ; à valider à la main
+    douteuses = [a for a in raisons if raisons[a] != RAISON_NOMINATIVE]
+    nominatives = [a for a in raisons if raisons[a] == RAISON_NOMINATIVE]
     if ia and douteuses and not a_la_main:
         try:
             retenues, meilleur = avis_ia(nom, domaine_site, douteuses, [*deja_valides, *resultat["valides"]],
@@ -262,7 +304,8 @@ def trier(emails, domaine_site: str | None, nom: str = "", texte: str = "", ia: 
             douteuses = []
             if meilleur in [*deja_valides, *resultat["valides"]]:
                 resultat["meilleur_contact"] = meilleur
-    resultat["douteux"] = douteuses
+    resultat["douteux"] = douteuses + nominatives
+    douteuses = resultat["douteux"]
     resultat["contextes"] = {a: resultat["contextes"][a] for a in douteuses}
     return resultat
 
@@ -276,16 +319,20 @@ def emails_douteux(entreprise: dict) -> list[str]:
     else:
         douteux = set(trouves) if entreprise.get("emails_non_valides") else set()
     # Adresses d'avant D216, validées par les règles ou l'IA : à valider aussi
+    provenance = entreprise.get("validation_emails") or {}
     if titre_seul(entreprise.get("site_verifie")):
-        provenance = entreprise.get("validation_emails") or {}
         douteux |= {a for a in trouves if provenance.get(a) in (REGLE, IA)}
+    # Nominatives validées par l'IA avant D227 : à valider aussi, sans migration
+    douteux |= {a for a in trouves if provenance.get(a) == IA and nominative(a)}
     return [e for e in trouves if e in douteux]
 
 
 def emails_valides(entreprise: dict) -> list[str]:
-    """Adresses validées (par les règles, l'IA ou à la main) : les seules envoyées."""
+    """Adresses validées (par les règles, l'IA ou à la main) : les seules
+    envoyées. Une adresse à mot écarté (D227) ne part jamais, même validée
+    avant la règle et encore en base."""
     douteux = set(emails_douteux(entreprise))
-    return [e for e in entreprise.get("emails_trouves") or [] if e not in douteux]
+    return [e for e in entreprise.get("emails_trouves") or [] if e not in douteux and not mot_ecarte(e)]
 
 
 def site_verifie(entreprise: dict) -> str | None:

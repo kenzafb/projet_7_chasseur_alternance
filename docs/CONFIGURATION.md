@@ -78,7 +78,7 @@ Voir [CAMPAGNE.md](CAMPAGNE.md). Une valeur illisible empêche la campagne de d�
 | `CAMPAGNE_HEURE_BUTOIR` | Sans connexion à internet, attendue jusqu'à cette heure (30 min au moins pour une coupure commencée peu avant ou après) ; ensuite, arrêt propre et message au retour. | `13:00` |
 | `CAMPAGNE_DUREE_MAX_MODE` | Durée maximale de la recherche, en minutes, par mode et par campagne ; au bout, passage au mode suivant (D226). Remplace `CAMPAGNE_DUREE_MAX_MIN`, refusée. | `90` |
 | `CAMPAGNE_ENTREPRISES_MAX_MODE` | Entreprises examinées au plus, par mode et par campagne, indépendamment du plafond d'entreprises du profil (D226). Remplace `CAMPAGNE_MAX_ENTREPRISES`, refusée. | `150` |
-| `CAMPAGNE_ENVOI_PARALLELE` | `oui` : un mode validé part tout de suite, dans un fil à part, pendant la préparation des modes suivants (un seul envoi à la fois, D228) ; `non` : les envois attendent la fin de toutes les préparations. | `oui` |
+| `CAMPAGNE_ENVOI_PARALLELE` | `oui` : un mode validé part tout de suite, dans un fil à part, pendant la préparation des modes suivants (un seul envoi à la fois, D230) ; `non` : les envois attendent la fin de toutes les préparations. | `oui` |
 | `CAMPAGNE_FIN` | `demander` (boutons), `eteindre`, `veille` ou `rien`. | `demander` |
 | `CAMPAGNE_FIN_ATTENTE_MIN` | Durée de validité des boutons de fin, en minutes. | `60` |
 | `TELEGRAM_BOT_TOKEN` | Jeton du bot, secret. | vide |

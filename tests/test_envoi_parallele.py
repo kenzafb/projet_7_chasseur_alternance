@@ -1,4 +1,4 @@
-"""Envoi en parallèle de la préparation (campagne, D228) : un mode validé part
+"""Envoi en parallèle de la préparation (campagne, D230) : un mode validé part
 tout de suite dans un fil à part, pendant que les modes suivants se
 préparent. Faux SMTP, faux scraper, faux Telegram, fausse horloge (et une
 horloge accélérée pour mesurer le gain)."""
@@ -13,7 +13,7 @@ import pytest
 
 import spontanees.envoi as envoi
 from database import compte_envoi_db
-from database.entreprises_db import ajouter_entreprises, lire_entreprises
+from database.entreprises_db import ajouter_entreprises, lire_entreprises, sauvegarder_enrichissement
 from shared import config
 from shared.telegram import Commande
 from spontanees import campagne as C
@@ -86,6 +86,39 @@ def test_sans_parallele_l_envoi_attend_la_fin_des_preparations(monde, journal):
     assert premier_mail > dernier_scrape
 
 
+def test_le_fil_d_envoi_vise_le_destinataire_unique(monde, journal, monkeypatch):
+    """D228 dans le fil parallèle : une seule adresse par entreprise (recrutement
+    d'abord), les autres en secours, jamais envoyées ; la raison au résumé."""
+    stage_et_job(monde, 2, 6)
+    scraper = C.recherche_emails.main
+
+    def plusieurs_adresses(user_id, **k):
+        scraper(user_id, **k)
+        liste = lire_entreprises(user_id, "stage")
+        for e in liste:
+            if e["emails_trouves"] and len(e["emails_trouves"]) == 1:
+                d = e["nom_commercial"].lower()
+                e["emails_trouves"] = [f"contact-uk@{d}.com", f"contact@{d}.com", f"rh@{d}.com",
+                                       f"marketing@{d}.com"]
+        sauvegarder_enrichissement(user_id, liste)
+    monkeypatch.setattr(C.recherche_emails, "main", plusieurs_adresses)
+    fils = []
+    vrai = envoi.envoyer_mail
+
+    def note_le_fil(compte, destinataires, *a, **k):
+        fils.append(threading.current_thread().name)
+        return vrai(compte, destinataires, *a, **k)
+    monkeypatch.setattr(envoi, "envoyer_mail", note_le_fil)
+    lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=6)
+    stage = [to for _, _, to, _ in monde.smtp.messages if "stage" in to[0]]
+    assert stage == [["rh@stage0.com"], ["rh@stage1.com"]]
+    assert fils and set(fils) == {"envoi-campagne"}
+    resume = next(m for m in monde.telegram.messages if "Stage0 : rh@stage0.com" in m)
+    assert "(adresse de recrutement)" in resume
+    e = lire_entreprises(monde.uid, "stage")[0]
+    assert e["mail_destinataires"] == ["rh@stage0.com"] and len(e["emails_trouves"]) == 4
+
+
 def test_un_seul_envoi_a_la_fois_dans_l_ordre(monde, journal):
     stage_et_job(monde, 3, 3)
     lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=3)
@@ -100,6 +133,24 @@ def test_plafond_du_jour_partage_au_mail_pres(monde, journal, monkeypatch):
     b = lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=3)
     assert (b["stage"]["envoyes"], b["job"]["proposees"], b["job"]["envoyes"]) == (3, 1, 1)
     assert len(monde.smtp.messages) == 4 and compte_envoi_db.envois_du_jour(monde.uid) == 4
+
+
+def test_plafond_engage_compte_une_seule_fois_a_chaque_instant(monde, journal, monkeypatch):
+    """Entre la réservation d'un mail (envoi.main) et la progression, le mail
+    n'est compté ni deux fois ni zéro fois : envois du jour + engagés reste
+    égal à la liste validée, à chaque mail (course vue en test, corrigée)."""
+    stage_et_job(monde, 3, 0)
+    vus = []
+    vrai = envoi.envoyer_mail
+
+    def mesure(*a, **k):
+        vus.append(sum(monde.campagne._engages()))      # après la réservation de ce mail
+        r = vrai(*a, **k)
+        vus.append(sum(monde.campagne._engages()))      # avant la progression
+        return r
+    monkeypatch.setattr(envoi, "envoyer_mail", mesure)
+    lancer(monde, une_fois("Envoyer"), modes=("stage",), cible=3)
+    assert vus == [3] * 6
 
 
 def test_plafond_respecte_meme_si_l_interface_envoie_pendant_la_campagne(monde, journal, monkeypatch):
@@ -243,7 +294,7 @@ def _mesurer(monde, monkeypatch, cible, pause_seq, pause_par):
 
 @pytest.mark.timeout(90)
 def test_mesure_du_gain(monde, monkeypatch, capsys):
-    """10 entreprises par mode, 3 min entre deux mails. Mesuré (D228) :
+    """10 entreprises par mode, 3 min entre deux mails. Mesuré (D230) :
     séquentiel 77,6 min, parallèle 67,0 min : la préparation du job (10,6 min)
     tient entièrement pendant l'envoi du stage."""
     with capsys.disabled():
