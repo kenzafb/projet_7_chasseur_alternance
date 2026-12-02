@@ -30,7 +30,7 @@ from shared.journal import journaliser
 from shared.liens import lien_http
 from shared.marques import DESCRIPTION_PARTIELLE
 from shared.offres import generer_id
-from shared.sources_offres import html_en_texte, localiser, offre_du_mode
+from shared.sources_offres import html_en_texte, localiser_offre, offre_du_mode
 
 SOURCE = "jooble"
 LIBELLE = "Jooble"
@@ -91,9 +91,27 @@ def appeler(mots: str, page: int, session=None, lieu: str = LIEU_RECHERCHE) -> d
     return r.json()
 
 
-def normaliser(job: dict, mode: str) -> dict | None:
+def raison_du_rejet(job: dict, mode: str) -> str:
+    """"" si l'offre est gardée ; sinon « mode », « lieu : … » ou les deux (D244)."""
+    titre = " ".join(str(job.get("title") or "").split())
+    if not titre:
+        return "sans titre"
+    extrait = html_en_texte(str(job.get("snippet") or ""))
+    raisons = []
+    if not offre_du_mode(titre, extrait, str(job.get("type") or ""), mode):
+        raisons.append(f"mode : ni le titre, ni le type, ni l'extrait ne disent « {mode} »")
+    _, pourquoi = localiser_offre(str(job.get("location") or ""), titre, extrait)
+    if pourquoi:
+        raisons.append(f"lieu : {pourquoi}")
+    return " ; ".join(raisons)
+
+
+def normaliser(job: dict, mode: str, exiger_lieu: bool = True) -> dict | None:
     """Offre au format des candidatures ; None hors Île-de-France, hors du
-    mode ou sans titre."""
+    mode ou sans titre. Mode lu dans le titre, le type et l'extrait ; lieu
+    dans le champ location, ou, s'il ne dit que « France », dans le titre
+    puis l'extrait (D244). exiger_lieu=False : sans le filtre du lieu
+    (scripts/rejouer_jooble.py, jugement indicatif seulement)."""
     titre = " ".join(str(job.get("title") or "").split())
     if not titre:
         return None
@@ -101,9 +119,12 @@ def normaliser(job: dict, mode: str) -> dict | None:
     type_contrat = str(job.get("type") or "")
     if not offre_du_mode(titre, extrait, type_contrat, mode):
         return None
-    lieu = localiser(str(job.get("location") or ""))
+    lieu, _ = localiser_offre(str(job.get("location") or ""), titre, extrait)
     if lieu is None:
-        return None
+        if exiger_lieu:
+            return None
+        lieu = {"lieu": str(job.get("location") or "")[:200], "zone": "", "latitude": None, "longitude": None,
+                "precision_lieu": ""}
     lignes = [extrait]
     if type_contrat:
         lignes.append(f"Type de contrat : {type_contrat}")

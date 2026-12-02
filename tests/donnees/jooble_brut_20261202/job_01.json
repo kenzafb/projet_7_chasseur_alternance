@@ -1,0 +1,46 @@
+{
+ "mots": "job étudiant",
+ "lieu": "Île-de-France",
+ "page": 1,
+ "reponse": {
+  "totalCount": 3,
+  "jobs": [
+   {
+    "title": "Stage - Contrôleur / Contrôleuse de Gestion (H/F)",
+    "location": "France",
+    "snippet": "&nbsp;...Développer ton expertise dans le pilotage d’un département opérationnel et la satisfaction du client interne \r\n\r\n Prérequis : \r\n <b>Étudiant.</b>e en études supérieures Bac +4/5 avec une envie d’exceller dans un environnement en mouvement perpétuel. \r\n Qualités clés : curiosit...&nbsp;",
+    "salary": "",
+    "source": "ev.careers",
+    "type": "Full-time",
+    "link": "https://jooble.org/jdp/-4959611056219853896",
+    "company": "Verkor",
+    "updated": "2026-11-28T07:38:38.1030000",
+    "id": -4959611056219853896
+   },
+   {
+    "title": "Stage Ingénieur Infrastructure & DevOps H/F",
+    "location": "France",
+    "snippet": "&nbsp;...)\r\n Travail en équipe IT directe : pas de support utilisateur — tu es entièrement dédié(e) aux sujets infra/ops \r\n Prérequis : \r\n <b>Étudiant.</b>e en école d'ingénieur ou Master 2 (informatique, systèmes, DevOps, cybersécurité)\r\n Appétence pour Linux, conteneurisation, automatisation...&nbsp;",
+    "salary": "",
+    "source": "ev.careers",
+    "type": "Full-time",
+    "link": "https://jooble.org/jdp/2581151213922723488",
+    "company": "Verkor",
+    "updated": "2026-11-05T17:44:11.5030000",
+    "id": 2581151213922723488
+   },
+   {
+    "title": "Alternant(e) chargé(e) d’appels d’offres Public-Privé H/F",
+    "location": "France",
+    "snippet": "&nbsp;...professionnels de santé et assure le lien avec les équipes commerciales et les autres services concernés \r\n Votre profil \r\n Vous êtes <b>étudiant </b>en BTS, BUT, Bachelor ou Licence en Gestion ou Commerce \r\n Maîtrise du Pack Office \r\n L’anglais est un plus \r\n Vous êtes rigoureux...&nbsp;",
+    "salary": "",
+    "source": "nasrecruitment.com",
+    "type": "Full-time",
+    "link": "https://jooble.org/jdp/-4792861908616608257",
+    "company": "Cardinal Health",
+    "updated": "2026-11-30T00:00:00.0000000",
+    "id": -4792861908616608257
+   }
+  ]
+ }
+}
