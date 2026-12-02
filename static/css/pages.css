@@ -28,6 +28,18 @@
 .profil-intro { margin-bottom: 18px; }
 .profil-intro__txt { font-size: 15px; color: var(--texte); line-height: 1.6; }
 .profil-intro__txt:empty { display: none; }
+/* Import d'un CV (D255) */
+.import-cv { margin-top: 10px; }
+.import-cv > summary { display: inline-flex; list-style: none; cursor: pointer; }
+.import-cv > summary::-webkit-details-marker { display: none; }
+.import-cv__corps { margin-top: 10px; padding: 14px; border: 1px solid var(--bordure); border-radius: 10px; }
+.import-cv__choix, .import-cv__radios, .import-cv__actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+.import-cv__statut:empty { display: none; }
+.import-cv__champ { border: 1px solid var(--bordure); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.import-cv__champ legend { font-weight: 600; padding: 0 4px; }
+.import-cv__actuel { white-space: pre-line; color: var(--texte-2); }
+.import-cv__tags { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.import-cv__ecartes { margin-top: 6px; color: var(--texte-2); font-size: 14px; }
 .profil-intro__txt strong { display: block; font-family: var(--police); margin-bottom: 3px; }
 
 .profil-card {

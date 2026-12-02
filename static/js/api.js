@@ -180,6 +180,9 @@ export const api = {
   copieSections:   (source)  => get(`/api/profil/copie/sections?source=${encodeURIComponent(source)}`),
   copieApercu:     (source, sections) => post("/api/profil/copie/apercu", { source, sections }),
   copierProfil:    (source, sections, ecraser) => post("/api/profil/copie", { source, sections, ecraser }),
+  // Import d'un CV (D255) : propositions, puis enregistrement de ce qui est validé
+  lireCV:          (fd)      => postForm("/api/profil/cv/lire", fd),
+  appliquerCV:     (champs)  => post("/api/profil/cv/appliquer", { champs }),
 
   // Réglages avancés du mode (page Paramètres, D145)
   enregistrerReglages: (corps) => post("/api/reglages", corps),

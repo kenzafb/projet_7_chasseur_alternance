@@ -203,3 +203,31 @@ def api_profil_copie(body: dict = Body(...), user: User = Depends(utilisateur_re
     # aucun autre mode ne s'en sert (D118)
     _supprimer_si_orpheline(user.id, res["fichiers_retires"])
     return {"ok": True, "copiees": res["copiees"]}
+
+
+# ─── Import d'un CV (D255) ────────────────────────────────────────────────────
+# Lu en mémoire, jamais écrit sur le disque ; propositions seulement :
+# rien n'est enregistré avant /api/profil/cv/appliquer, avec ce que la
+# personne a validé.
+@router.post("/api/profil/cv/lire")
+async def api_profil_cv_lire(fichier: UploadFile = File(...), user: User = Depends(utilisateur_requis),
+                             mode: str = Depends(mode_requis)):
+    from starlette.concurrency import run_in_threadpool
+
+    from shared import import_cv
+    contenu = await fichier.read(import_cv.TAILLE_MAX + 1)
+    texte = import_cv.extraire_texte(fichier.filename or "", contenu)
+    rangement = await run_in_threadpool(import_cv.ranger, texte)
+    return {"caracteres": len(texte),
+            "champs": import_cv.propositions(rangement, texte, lire_profil(user.id, mode=mode), mode)}
+
+
+@router.post("/api/profil/cv/appliquer")
+def api_profil_cv_appliquer(body: dict = Body(...), user: User = Depends(utilisateur_requis),
+                            mode: str = Depends(mode_requis)):
+    from shared.import_cv import a_enregistrer
+    donnees = a_enregistrer(body.get("champs") or {}, lire_profil(user.id, mode=mode), mode)
+    if donnees:
+        sauvegarder_profil(user.id, donnees, mode=mode)
+    return {"ok": True, "enregistres": sorted(donnees)}
+

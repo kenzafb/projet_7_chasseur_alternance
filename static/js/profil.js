@@ -7,6 +7,7 @@
 
 import { api, avecMode } from "./api.js";
 import { CopieProfil } from "./copie_profil.js";
+import { ImportCV } from "./import_cv.js";
 
 const _tags = {};
 let _modeProfilCourant = "alternance";   // mode du profil actuellement affiché
@@ -701,6 +702,13 @@ export const Profil = {
         const statut = document.querySelector("[data-profil-status]");
         if (statut) statut.textContent = `✓ Copié : ${libelles.join(", ")}`;
       },
+    });
+
+    // Import d'un CV (D255) : même garde que la copie, profil rechargé après
+    ImportCV.brancher({
+      aDesModifications: () => this.aDesModifications(),
+      enregistrer: () => this.sauvegarder(),
+      apresImport: () => this.charger(),
     });
 
     if (!this._charge) {
