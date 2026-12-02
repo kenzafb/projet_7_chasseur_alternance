@@ -436,6 +436,24 @@ class ReponseMail(Base):
     user = _relation_vers_user("reponses")
 
 
+# Rangement Gmail d'un mail rattaché (D250) : libellé Chasseur/<Mode>/<Catégorie>
+# posé, archivé ou non. Sert au relevé horaire (ne refait que ce qui a
+# changé) et à l'annulation (ne remet dans la boîte de réception que les
+# mails que le rangement en a sortis).
+class LibelleGmail(Base):
+    __tablename__ = "libelles_gmail"
+    __table_args__ = (UniqueConstraint("user_id", "message_id"),)
+
+    id            = Column(Integer, primary_key=True)
+    user_id       = _user_id()
+    message_id    = Column(String(255), nullable=False)
+    libelle       = Column(String(120), nullable=False)       # nom décodé : Chasseur/Stage/À répondre
+    # range | introuvable (pas dans « Tous les messages ») | plusieurs (même Message-ID)
+    etat          = Column(String(20), nullable=False, default="range", server_default="range")
+    archive       = Column(Boolean, nullable=False, default=False, server_default=text("0"))   # \Inbox retiré par nous
+    range_le      = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+
+
 # Tout changement de statut d'une candidature spontanée, à la main ou par la
 # boîte : sert à protéger les statuts posés à la main et à annuler (D229).
 class HistoriqueStatut(Base):

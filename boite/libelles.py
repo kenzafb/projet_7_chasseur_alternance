@@ -1,0 +1,342 @@
+"""
+boite/libelles.py
+=================
+Rangement Gmail des mails du Chasseur (D250), hors de la boîte de réception.
+
+Pour chaque mail RATTACHÉ (réponse, bounce, réponse automatique, et mes
+envois de candidature), retrouvé par son Message-ID dans « Tous les
+messages » : libellé Chasseur/<Mode>/<Catégorie> posé (créé s'il n'existe
+pas), puis libellé Boîte de réception retiré (archivé). Catégorie changée :
+l'ancien libellé Chasseur est remplacé par le nouveau.
+
+Garde-fous :
+  - uniquement par X-GM-LABELS (UID STORE .SILENT), \\Seen relevé avant et
+    après chaque lot, aucun changement toléré (boite/imap.py) ; jamais de
+    suppression, de Corbeille, d'EXPUNGE ;
+  - jamais sur un mail non rattaché (il n'est même pas cherché) ;
+  - mail étoilé, important ou qui porte un libellé personnel : le libellé
+    Chasseur est ajouté, mais il reste dans la boîte de réception ;
+  - archivé une seule fois : un mail que j'ai remis dans la boîte de
+    réception y reste, même si sa catégorie change ;
+  - lecture seule par défaut (plan) ; écriture avec --appliquer
+    (scripts/libelles_gmail.py), ou par le relevé horaire si
+    BOITE_LIBELLES_GMAIL est activé. Annulation :
+    scripts/annuler_libelles_gmail.py.
+"""
+
+from boite import mail
+from boite.imap import (BOITE_DE_RECEPTION, RACINE_LIBELLES, Ecriture, ErreurImap, Lecture, chaine, depuis_utf7_imap,
+                        libelle_du_chasseur, utf7_imap)
+
+MODES = {"stage": "Stage", "job": "Job", "alternance": "Alternance"}
+A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES = (
+    "À répondre", "Action à faire", "Positif", "Refus", "Bounce", "Automatique", "À trier", "Envoyés")
+CATEGORIES = (A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES)
+
+
+def _rien(*_a, **_k):
+    pass
+
+
+# ─── Catégorie et libellé ─────────────────────────────────────────────────────
+def categorie_reponse(r) -> str:
+    """Catégorie Gmail d'une réponse enregistrée (ligne de reponses), dans
+    l'ordre : bounce, à trier, positif, refus, action à faire (actions
+    restantes, redirection), à répondre, automatique ; une réponse humaine
+    sans rien à faire (« autre », ou déjà répondue) : à trier."""
+    restantes = [a for a in (r.actions or []) if not a.get("faite")]
+    if r.type == "bounce":
+        return BOUNCE
+    if r.etat == "a_trier" or not r.mode:
+        return A_TRIER
+    if r.type == "humaine" and (r.categorie == "positive" or r.statut_apres == "entretien"):
+        return POSITIF
+    if r.type == "humaine" and r.categorie == "refus":
+        return REFUS
+    if restantes or (r.type == "humaine" and r.etat != "repondue" and r.categorie == "redirection"):
+        return ACTION
+    if r.type == "humaine" and r.etat != "repondue" and (r.categorie == "demande_infos"
+                                                          or r.statut_apres == "a_repondre"):
+        return A_REPONDRE
+    if r.type == "automatique":
+        return AUTOMATIQUE
+    return A_TRIER
+
+
+def libelle(mode: str, categorie: str) -> str:
+    """« Chasseur/Stage/À répondre » ; sans mode (candidature à choisir) : « Chasseur/À trier »."""
+    return f"{RACINE_LIBELLES}/{MODES[mode]}/{categorie}" if mode in MODES else f"{RACINE_LIBELLES}/{A_TRIER}"
+
+
+def vrai_message_id(mid: str) -> bool:
+    """Message-ID retrouvable dans la boîte (pas une empreinte faite par le relevé)."""
+    return bool(mid) and mid.startswith("<") and mid.endswith(">") and not mid.endswith("@chasseur>")
+
+
+def raison_de_garder(infos: dict) -> str:
+    """Étoilé, important ou libellé personnel : le mail reste dans la boîte
+    de réception ("" sinon). Les libellés du Chasseur ne sont pas personnels."""
+    drapeaux, libelles = set(infos.get("drapeaux") or ()), list(infos.get("libelles") or [])
+    if "\\Flagged" in drapeaux or "\\Starred" in libelles:
+        return "étoilé"
+    if "\\Important" in libelles:
+        return "marqué important"
+    perso = [x for x in libelles if not x.startswith("\\") and not libelle_du_chasseur(x)]
+    return f"libellé personnel « {perso[0]} »" if perso else ""
+
+
+# ─── Base ─────────────────────────────────────────────────────────────────────
+def mails_rattaches(user_id: int) -> list[dict]:
+    """Mails rattachés en base : [{message_id, date, entreprise, mode, sens, libelle}],
+    avec leur rangement déjà fait (deja : {libelle, etat, archive} ou None)."""
+    from database.connexion import SessionLocal
+    from database.models import Entreprise, Envoi, LibelleGmail, ReponseMail
+    db = SessionLocal()
+    try:
+        deja = {x.message_id: {"libelle": x.libelle, "etat": x.etat, "archive": x.archive}
+                for x in db.query(LibelleGmail).filter_by(user_id=user_id)}
+        envois = db.query(Envoi).filter_by(user_id=user_id).all()
+        reponses = db.query(ReponseMail).filter_by(user_id=user_id).all()
+        ids = {e.entreprise_id for e in envois} | {r.entreprise_id for r in reponses if r.entreprise_id}
+        noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
+        out = [{"message_id": e.message_id, "date": e.envoye_le, "entreprise": noms.get(e.entreprise_id, ""),
+                "mode": e.mode, "sens": "envoyé", "libelle": libelle(e.mode, ENVOYES)} for e in envois]
+        out += [{"message_id": r.message_id, "date": r.recu_le, "entreprise": noms.get(r.entreprise_id, ""),
+                 "mode": r.mode, "sens": r.type, "libelle": libelle(r.mode, categorie_reponse(r))} for r in reponses]
+        for m in out:
+            m["deja"] = deja.get(m["message_id"])
+        return out
+    finally:
+        db.close()
+
+
+def noter(user_id: int, lignes: list[dict]):
+    """Rangement noté (une ligne par Message-ID) : libellé, état, archivé."""
+    from database.connexion import SessionLocal
+    from database.dates import maintenant_utc
+    from database.models import LibelleGmail
+    if not lignes:
+        return
+    db = SessionLocal()
+    try:
+        existants = {x.message_id: x for x in db.query(LibelleGmail).filter(
+            LibelleGmail.user_id == user_id, LibelleGmail.message_id.in_([x["message_id"] for x in lignes]))}
+        for x in lignes:
+            ligne = existants.get(x["message_id"]) or LibelleGmail(user_id=user_id, message_id=x["message_id"])
+            ligne.libelle, ligne.etat, ligne.range_le = x["libelle"], x["etat"], maintenant_utc()
+            ligne.archive = bool(ligne.archive) or bool(x.get("archive"))
+            db.add(ligne)
+        db.commit()
+    finally:
+        db.close()
+
+
+# ─── Plan (lecture seule) ─────────────────────────────────────────────────────
+def _retrouver(lecture: Lecture, message_ids: list[str]) -> dict[str, list[int]]:
+    """{Message-ID: [uid...]} dans le dossier ouvert, par HEADER Message-ID
+    puis comparaison exacte de l'en-tête (la recherche IMAP est une sous-chaîne)."""
+    if not message_ids:
+        return {}
+    uids = lecture.chercher_par_lots([], [f"HEADER Message-ID {chaine(m)}" for m in message_ids])
+    voulus, out = set(message_ids), {}
+    for uid, octets in lecture.entetes(uids, ["MESSAGE-ID"]).items():
+        mid = mail.message_id(mail.lire(octets))
+        if mid in voulus:
+            out.setdefault(mid, []).append(uid)
+    return out
+
+
+def planifier(user_id: int, *, compte: dict | None = None, fabrique=None, seulement_a_faire: bool = False) -> dict:
+    """Ce que le rangement ferait, sans rien changer (EXAMINE, FETCH
+    X-GM-LABELS). seulement_a_faire : les seuls mails dont le libellé visé
+    n'est pas encore noté (relevé horaire) ; aucune connexion s'il n'y en a
+    pas. Retourne {"mails": [...], "dossier", "uidvalidity", "commandes"} ;
+    chaque mail : date, entreprise, mode, sens, libelle, uid, ajouter,
+    retirer, archive (bool), garde (raison de rester dans la boîte de
+    réception), exclu (raison de ne rien faire)."""
+    from shared.compte_envoi import _compte_complet
+    mails = mails_rattaches(user_id)
+    if seulement_a_faire:
+        mails = [m for m in mails if not m["deja"] or m["deja"]["libelle"] != m["libelle"]]
+    plan = {"mails": mails, "dossier": None, "uidvalidity": None, "commandes": []}
+    for m in mails:
+        m.update(uid=None, ajouter=[], retirer=[], archive=False, garde="", exclu="", libelles_avant=[])
+    if not mails:
+        return plan
+    par_mid = {}
+    for m in mails:
+        par_mid.setdefault(m["message_id"], []).append(m)
+    for mid, groupe in par_mid.items():
+        if len(groupe) > 1:
+            for m in groupe:
+                m["exclu"] = "Message-ID noté deux fois en base"
+        elif not vrai_message_id(mid):
+            groupe[0]["exclu"] = "sans vrai Message-ID"
+    cherches = [m["message_id"] for m in mails if not m["exclu"]]
+    lecture = Lecture(compte or _compte_complet(user_id), fabrique, libelles=True)
+    with lecture:
+        dossier = lecture.dossiers_speciaux().get("\\All")
+        if not dossier:
+            raise ErreurImap("Dossier « Tous les messages » (\\All) introuvable : rien n'est rangé.")
+        lecture.examiner(dossier)
+        plan.update(dossier=dossier, uidvalidity=lecture.uidvalidity)
+        trouves = _retrouver(lecture, cherches)
+        infos = lecture.drapeaux_et_libelles(sorted({u for us in trouves.values() for u in us}))
+        plan["commandes"] = list(lecture.commandes)
+    for m in mails:
+        if m["exclu"]:
+            continue
+        uids = trouves.get(m["message_id"], [])
+        if not uids:
+            m["exclu"] = "introuvable dans « Tous les messages »"
+            continue
+        if len(uids) > 1:
+            m["exclu"] = f"{len(uids)} mails avec ce Message-ID"
+            continue
+        m["uid"] = uid = uids[0]
+        i = dict(infos.get(uid) or {})
+        i["libelles"] = [depuis_utf7_imap(x) for x in i.get("libelles", [])]
+        m["libelles_avant"] = i["libelles"]
+        m.update(changement(m, i))
+    return plan
+
+
+def changement(m: dict, infos: dict) -> dict:
+    """{ajouter, retirer, archive, garde} pour ce mail, d'après ses libellés actuels."""
+    actuels = list(infos.get("libelles") or [])
+    chasseur = [x for x in actuels if libelle_du_chasseur(x)]
+    ajouter = [] if m["libelle"] in chasseur else [m["libelle"]]
+    retirer = [x for x in chasseur if x != m["libelle"]]
+    archive, garde = False, ""
+    if BOITE_DE_RECEPTION in actuels:
+        if m.get("deja") and m["deja"].get("etat") == "range":
+            garde = "déjà rangé une fois : remis dans la boîte de réception, il y reste"
+        elif raison := raison_de_garder(infos):
+            garde = raison
+        else:
+            archive = True
+            retirer.append(BOITE_DE_RECEPTION)
+    return {"ajouter": ajouter, "retirer": retirer, "archive": archive, "garde": garde}
+
+
+# ─── Écriture ─────────────────────────────────────────────────────────────────
+def appliquer(user_id: int, plan: dict, *, compte: dict | None = None, fabrique=None, journal=_rien) -> dict:
+    """Écrit le plan : libellés créés, posés, retirés, mails archivés ;
+    chaque mail relu juste avant (étoilé ou libellé personnel entre-temps :
+    il reste dans la boîte de réception). Rangement noté en base, même pour
+    un mail déjà bien rangé ou introuvable (le relevé horaire ne le refait
+    pas). Retourne {"ranges", "archives", "gardes", "ecartes", "crees", "commandes"}."""
+    from shared.compte_envoi import _compte_complet
+    mails = plan["mails"]
+    par_uid = {m["uid"]: m for m in mails if m["uid"] is not None and not m["exclu"]}
+    changements = {u: {"ajouter": m["ajouter"], "retirer": m["retirer"]} for u, m in par_uid.items()
+                   if m["ajouter"] or m["retirer"]}
+    sortie = {"ranges": 0, "archives": 0, "gardes": 0, "ecartes": {}, "crees": [], "commandes": []}
+    a_noter = [{"message_id": m["message_id"], "libelle": m["libelle"], "etat": "introuvable", "archive": False}
+               for m in mails if m["exclu"].startswith("introuvable")]
+    a_noter += [{"message_id": m["message_id"], "libelle": m["libelle"], "etat": "range", "archive": False}
+                for u, m in par_uid.items() if u not in changements]
+
+    def controle(uid, infos):
+        m = par_uid[uid]
+        relu = changement(m, {**infos, "libelles": infos.get("libelles", [])})
+        if relu["garde"] and m["archive"]:
+            m.update(archive=False, garde=relu["garde"] + " (vu au dernier moment)")
+        return {"ajouter": relu["ajouter"], "retirer": relu["retirer"]}
+
+    if changements:
+        with Ecriture(compte or _compte_complet(user_id), fabrique) as ecriture:
+            sortie["crees"] = ecriture.creer_libelles({par_uid[u]["libelle"] for u in changements})
+            r = ecriture.modifier_libelles(plan["dossier"], plan["uidvalidity"], changements, controle)
+            sortie["commandes"] = list(ecriture.commandes)
+        sortie["ecartes"] = r["ecartes"]
+        for u, ch in r["faits"].items():
+            m = par_uid[u]
+            archive = BOITE_DE_RECEPTION in ch.get("retirer", ())
+            a_noter.append({"message_id": m["message_id"], "libelle": m["libelle"], "etat": "range", "archive": archive})
+            sortie["ranges"] += 1
+            sortie["archives"] += archive
+        for u in changements:
+            if u not in r["faits"] and u not in r["ecartes"]:      # rien à faire au dernier moment : déjà bien rangé
+                a_noter.append({"message_id": par_uid[u]["message_id"], "libelle": par_uid[u]["libelle"],
+                                "etat": "range", "archive": False})
+    sortie["gardes"] = sum(1 for m in par_uid.values() if m["garde"])
+    noter(user_id, a_noter)
+    journal(f"Gmail : {sortie['ranges']} mail(s) rangé(s), {sortie['archives']} archivé(s), "
+            f"{sortie['gardes']} gardé(s) dans la boîte de réception.")
+    return sortie
+
+
+def ranger_au_fil_de_l_eau(user_id: int, *, fabrique=None, journal=_rien) -> dict | None:
+    """Relevé horaire : range les seuls mails nouveaux ou de catégorie
+    changée, si BOITE_LIBELLES_GMAIL est activé (None sinon)."""
+    from shared import config
+    if not config.libelles_gmail_actifs():
+        return None
+    plan = planifier(user_id, fabrique=fabrique, seulement_a_faire=True)
+    if not plan["mails"]:
+        return {"ranges": 0, "archives": 0, "gardes": 0, "ecartes": {}, "crees": [], "commandes": []}
+    return appliquer(user_id, plan, fabrique=fabrique, journal=journal)
+
+
+# ─── Annulation ───────────────────────────────────────────────────────────────
+def planifier_annulation(user_id: int, *, compte: dict | None = None, fabrique=None) -> dict:
+    """Mails qui portent un libellé du Chasseur, et mails que le rangement a
+    archivés : libellés Chasseur à retirer, \\Inbox à remettre (seulement
+    s'il l'a retiré). Lecture seule."""
+    from database.connexion import SessionLocal
+    from database.models import LibelleGmail
+    from shared.compte_envoi import _compte_complet
+    db = SessionLocal()
+    try:
+        archives = {x.message_id for x in db.query(LibelleGmail).filter_by(user_id=user_id, archive=True)}
+    finally:
+        db.close()
+    lecture = Lecture(compte or _compte_complet(user_id), fabrique, libelles=True)
+    with lecture:
+        dossier = lecture.dossiers_speciaux().get("\\All")
+        if not dossier:
+            raise ErreurImap("Dossier « Tous les messages » (\\All) introuvable.")
+        nos_libelles = sorted(x for x in lecture.libelles_existants() if libelle_du_chasseur(x))
+        lecture.examiner(dossier)
+        uids = set()
+        for nom in nos_libelles:
+            uids.update(lecture.chercher("X-GM-LABELS", chaine(utf7_imap(nom))))
+        par_mid = _retrouver(lecture, sorted(m for m in archives if vrai_message_id(m)))
+        uids.update(u for us in par_mid.values() for u in us)
+        uids = sorted(uids)
+        infos = lecture.drapeaux_et_libelles(uids)
+        mids = {u: mail.message_id(mail.lire(o)) for u, o in lecture.entetes(uids, ["MESSAGE-ID"]).items()}
+        commandes = list(lecture.commandes)
+    mails = []
+    for u in uids:
+        actuels = [depuis_utf7_imap(x) for x in (infos.get(u) or {}).get("libelles", [])]
+        retirer = [x for x in actuels if libelle_du_chasseur(x)]
+        remettre = mids.get(u) in archives and BOITE_DE_RECEPTION not in actuels
+        if retirer or remettre:
+            mails.append({"uid": u, "message_id": mids.get(u, ""), "retirer": retirer, "remettre": remettre})
+    return {"mails": mails, "dossier": dossier, "uidvalidity": lecture.uidvalidity, "libelles": nos_libelles,
+            "commandes": commandes}
+
+
+def annuler(user_id: int, plan: dict, *, compte: dict | None = None, fabrique=None) -> dict:
+    """Retire les libellés du Chasseur, remet dans la boîte de réception les
+    mails que le rangement en a sortis, puis oublie le rangement en base
+    (les libellés vides restent dans Gmail : rien n'est supprimé)."""
+    from database.connexion import SessionLocal
+    from database.models import LibelleGmail
+    from shared.compte_envoi import _compte_complet
+    changements = {m["uid"]: {"retirer": m["retirer"], "ajouter": [BOITE_DE_RECEPTION] if m["remettre"] else []}
+                   for m in plan["mails"]}
+    r = {"faits": {}, "ecartes": {}}
+    if changements:
+        with Ecriture(compte or _compte_complet(user_id), fabrique) as ecriture:
+            r = ecriture.modifier_libelles(plan["dossier"], plan["uidvalidity"], changements)
+    db = SessionLocal()
+    try:
+        db.query(LibelleGmail).filter_by(user_id=user_id).delete()
+        db.commit()
+    finally:
+        db.close()
+    return {"retires": len(r["faits"]), "remis": sum(1 for ch in r["faits"].values() if ch.get("ajouter")),
+            "ecartes": r["ecartes"]}

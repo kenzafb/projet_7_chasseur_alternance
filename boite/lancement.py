@@ -10,7 +10,10 @@ heures) et le début de chaque campagne.
      transaction (boite_db.appliquer) ;
   3. relances proposées (D238), jamais envoyées ;
   4. Telegram : UN message groupé pour ce qui demande mon action (D242,
-     boite/notifications.notifier_releve). Jamais le texte d'un mail.
+     boite/notifications.notifier_releve). Jamais le texte d'un mail ;
+  5. si BOITE_LIBELLES_GMAIL est activé : rangement Gmail des mails
+     nouveaux ou de catégorie changée (D250, boite/libelles.py), jamais
+     bloquant.
 """
 
 import sqlite3
@@ -63,13 +66,18 @@ def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique
                        maintenant=maintenant)
     decisions = resultat["decisions"]
     sortie = {"decisions": decisions, "bilan": None, "sauvegarde": None, "relances": [],
-              "alertes": resultat["alertes"]}
+              "alertes": resultat["alertes"], "rangement": None}
     if decisions:
         sortie["sauvegarde"] = sauvegarder_base()
         sortie["bilan"] = boite_db.appliquer(user_id, decisions)
     sortie["relances"] = relances.proposer(user_id, maintenant=maintenant, avec_ia=avec_ia, journal=journal)
     if telegram is not None:
         notifier(user_id, telegram, journal)
+    try:                                   # rangement Gmail (D250) : jamais bloquant
+        from boite.libelles import ranger_au_fil_de_l_eau
+        sortie["rangement"] = ranger_au_fil_de_l_eau(user_id, fabrique=fabrique, journal=journal)
+    except Exception as e:
+        sortie["alertes"].append(f"Rangement Gmail non fait ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")
     return sortie
 
 

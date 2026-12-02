@@ -16,10 +16,12 @@ Deux classes, jamais mélangées :
   - Ecriture : trois opérations, et seulement elles : remettre le drapeau
     \\Seen tel qu'il était (si un passage l'a changé malgré EXAMINE),
     déposer un brouillon (APPEND dans le dossier \\Drafts), ce dernier
-    coupé tant que BOITE_BROUILLONS_GMAIL n'est pas activé, et déplacer
+    coupé tant que BOITE_BROUILLONS_GMAIL n'est pas activé, déplacer
     dans la Corbeille (UID MOVE vers \\Trash) des mails choisis par le
-    nettoyage (D233). Jamais de STORE d'un autre drapeau, COPY, EXPUNGE
-    ni envoi.
+    nettoyage (D233), et poser ou retirer les libellés Gmail du Chasseur
+    (« Chasseur/... ») et le libellé Boîte de réception (\\Inbox) par
+    X-GM-LABELS, sans toucher \\Seen (D250). Jamais de STORE d'un autre
+    drapeau, COPY, EXPUNGE ni envoi.
 
 Les erreurs deviennent ErreurImap, dont le message ne contient jamais le
 mot de passe.
@@ -93,6 +95,52 @@ def ou(criteres: list[str]) -> str:
 _LISTE = re.compile(rb'^\((?P<attributs>[^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(?P<nom>.+)$')
 _UID = re.compile(rb"\bUID\s+(\d+)")
 _FLAGS = re.compile(rb"\bFLAGS\s+\(([^)]*)\)")
+
+
+# Libellés que le rangement (D250) peut poser ou retirer, et seulement eux
+RACINE_LIBELLES = "Chasseur"
+BOITE_DE_RECEPTION = "\\Inbox"
+LOT_LIBELLES = 50          # UID par STORE de libellés ; \Seen contrôlé après chaque lot
+
+
+def utf7_imap(texte: str) -> str:
+    """Nom de dossier ou de libellé en UTF-7 modifié (RFC 3501, 5.1.3), tel
+    que Gmail l'attend et le rend (« À répondre » → « &AMA- r&AOk-pondre »)."""
+    import base64
+    out, buf = [], []
+
+    def vider():
+        if buf:
+            b64 = base64.b64encode("".join(buf).encode("utf-16-be")).decode().rstrip("=").replace("/", ",")
+            out.append(f"&{b64}-")
+            buf.clear()
+    for c in texte:
+        if 0x20 <= ord(c) <= 0x7E:
+            vider()
+            out.append("&-" if c == "&" else c)
+        else:
+            buf.append(c)
+    vider()
+    return "".join(out)
+
+
+def depuis_utf7_imap(texte: str) -> str:
+    """Inverse de utf7_imap ; un nom mal formé est rendu tel quel."""
+    import base64
+    try:
+        def bloc(m):
+            if m.group(1) == "":
+                return "&"
+            b64 = m.group(1).replace(",", "/")
+            return base64.b64decode(b64 + "=" * (-len(b64) % 4)).decode("utf-16-be")
+        return re.sub(r"&([A-Za-z0-9+,]*)-", bloc, texte)
+    except (ValueError, UnicodeDecodeError):
+        return texte
+
+
+def libelle_du_chasseur(nom: str) -> bool:
+    """« Chasseur » ou « Chasseur/... » (nom décodé)."""
+    return nom == RACINE_LIBELLES or nom.startswith(RACINE_LIBELLES + "/")
 
 
 _UIDVALIDITY = re.compile(rb"UIDVALIDITY\s+(\d+)")
@@ -221,6 +269,15 @@ class _Base:
                 if attribut in ("\\All", "\\Sent", "\\Drafts", "\\Trash", "\\Junk"):
                     out.setdefault(attribut, nom)
         return out
+
+    def libelles_existants(self) -> set[str]:
+        """Noms (décodés) des dossiers et libellés de la boîte (LIST)."""
+        noms = set()
+        for ligne in self._appel("LIST", self._conn.list) or []:
+            if isinstance(ligne, bytes) and (m := _LISTE.match(ligne)):
+                nom = m.group("nom").decode("ascii", "replace").strip()
+                noms.add(depuis_utf7_imap(nom[1:-1] if nom.startswith('"') else nom))
+        return noms
 
 
 # ─── Lecture seule ────────────────────────────────────────────────────────────
@@ -386,6 +443,99 @@ class Ecriture(_Base):
             self._appel("MOVE", self._conn.uid, "MOVE", ",".join(map(str, a_deplacer[i:i + LOT_FETCH])), cible)
         self._liberer()
         return {"deplaces": a_deplacer, "ecartes": ecartes}
+
+    def creer_libelles(self, noms) -> list[str]:
+        """Crée (CREATE) ceux des libellés du Chasseur qui n'existent pas,
+        parents compris. Retourne les noms créés."""
+        noms = sorted(set(noms))
+        if any(not libelle_du_chasseur(n) for n in noms):
+            raise CommandeInterdite("Seuls les libellés « Chasseur/... » peuvent être créés.")
+        existants, crees = self.libelles_existants(), []
+        for nom in noms:
+            parties = nom.split("/")
+            for i in range(1, len(parties) + 1):
+                chemin = "/".join(parties[:i])
+                if chemin not in existants:
+                    self._appel("CREATE", self._conn.create, chaine(utf7_imap(chemin)))
+                    existants.add(chemin)
+                    crees.append(chemin)
+        return crees
+
+    def modifier_libelles(self, dossier: str, uidvalidity: str | None, changements: dict, controle=None) -> dict:
+        """Pose et retire des libellés Gmail par UID STORE ±X-GM-LABELS.SILENT
+        (D250), et rien d'autre : seulement des libellés du Chasseur et
+        \\Inbox (archiver, remettre dans la boîte de réception). changements :
+        {uid: {"ajouter": [...], "retirer": [...]}} (noms décodés). Refusé si
+        la numérotation du dossier a changé (UIDVALIDITY). controle(uid,
+        infos relues juste avant) rend le changement à faire (éventuellement
+        réduit) ou une raison (str) de ne rien faire. \\Seen relevé avant et
+        après chaque lot : un changement est remis comme avant et tout
+        s'arrête (ErreurImap). Retourne {"faits": {uid: changement}, "ecartes": {uid: raison}}."""
+        for ch in changements.values():
+            for nom in (*ch.get("ajouter", ()), *ch.get("retirer", ())):
+                if nom != BOITE_DE_RECEPTION and not libelle_du_chasseur(nom):
+                    raise CommandeInterdite(f"Libellé « {nom} » refusé : seuls Chasseur/... et \\Inbox sont permis.")
+        if not changements:
+            return {"faits": {}, "ecartes": {}}
+        nom_dossier = dossier if dossier.startswith('"') else chaine(dossier)
+        self._appel("SELECT", self._conn.select, nom_dossier, False)
+        if uidvalidity is None or _uidvalidity(self._conn) != uidvalidity:
+            self._liberer()
+            raise ErreurImap("La numérotation du dossier a changé depuis la lecture (UIDVALIDITY) : rien n'est changé.")
+        faits, ecartes = {}, {}
+        try:
+            uids = sorted(changements)
+            for i in range(0, len(uids), LOT_LIBELLES):
+                lot = uids[i:i + LOT_LIBELLES]
+                infos = self._infos(lot)
+                avant = {u: "\\Seen" in infos[u]["drapeaux"] for u in lot if u in infos}
+                a_faire = {}
+                for u in lot:
+                    ch = changements[u] if u in infos else "introuvable"
+                    if controle is not None and u in infos:
+                        ch = controle(u, infos[u])
+                    if isinstance(ch, str):
+                        ecartes[u] = ch
+                    elif ch and (ch.get("ajouter") or ch.get("retirer")):
+                        a_faire[u] = ch
+                for (signe, nom), groupe in self._groupes(a_faire).items():
+                    valeur = nom if nom == BOITE_DE_RECEPTION else chaine(utf7_imap(nom))
+                    self._appel("STORE", self._conn.uid, "STORE", ",".join(map(str, groupe)),
+                                f"{signe}X-GM-LABELS.SILENT", f"({valeur})")
+                apres = self._infos(lot)
+                changes = [u for u in avant if ("\\Seen" in apres.get(u, {}).get("drapeaux", ())) != avant[u]]
+                if changes:
+                    for u in changes:
+                        self._appel("STORE", self._conn.uid, "STORE", str(u),
+                                    "+FLAGS.SILENT" if avant[u] else "-FLAGS.SILENT", "(\\Seen)")
+                    raise ErreurImap(f"Drapeau « lu » changé sur {len(changes)} mail(s) : remis comme avant, "
+                                     "rangement arrêté.")
+                faits.update(a_faire)
+        finally:
+            self._liberer()
+        return {"faits": faits, "ecartes": ecartes}
+
+    def _infos(self, uids: list[int]) -> dict[int, dict]:
+        out = {}
+        for ligne in self._appel("FETCH", self._conn.uid, "FETCH", ",".join(map(str, uids)),
+                                 "(UID FLAGS X-GM-LABELS)") or []:
+            entete = ligne[0] if isinstance(ligne, tuple) else ligne
+            if isinstance(entete, bytes) and _uid(entete) is not None:
+                infos = analyser_fetch(entete)
+                infos["libelles"] = [depuis_utf7_imap(x) for x in infos["libelles"]]
+                out[_uid(entete)] = infos
+        return out
+
+    @staticmethod
+    def _groupes(a_faire: dict) -> dict:
+        """{("+"|"-", libellé): [uid...]} : retirer d'abord, puis poser."""
+        groupes = {}
+        for u, ch in a_faire.items():
+            for nom in ch.get("retirer", ()):
+                groupes.setdefault(("-", nom), []).append(u)
+            for nom in ch.get("ajouter", ()):
+                groupes.setdefault(("+", nom), []).append(u)
+        return dict(sorted(groupes.items(), key=lambda kv: kv[0][0] == "+"))
 
     def _liberer(self):
         """Quitte le dossier sans rien effacer : UNSELECT si le serveur
