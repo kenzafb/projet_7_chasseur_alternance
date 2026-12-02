@@ -31,6 +31,7 @@ from urllib.parse import urlparse
 
 
 from shared.emails_exclus import email_exclu
+from shared.tld import couper_extension, tld_reel
 from bs4 import BeautifulSoup
 from ddgs import DDGS
 from shared.config import MESSAGE_IA_DESACTIVEE, analyse_ia_active, modele_ia
@@ -189,6 +190,10 @@ def est_email_valide(email):
     if tld in FAUX_TLDS:
         dbg(f"Faux TLD rejeté : {email}")
         return False
+    # D254 : extension réelle seulement (liste de l'IANA figée dans le dépôt)
+    if not tld_reel(email.split("@")[-1]):
+        dbg(f"Extension inconnue de l'IANA, rejetée : {email}")
+        return False
     domaine = email.split("@")[-1]
     if domaine in DOMAINES_IGNORES or est_annuaire(domaine):
         return False
@@ -258,16 +263,16 @@ def deobfusquer_emails_texte(texte):
             r'\s*(?:\[dot\]|\(dot\)|\s+dot\s+)\s*', '.', domaine_raw,
             flags=re.IGNORECASE
         ).strip()
-        email = re.sub(r'\s+', '', f"{local.strip()}@{domaine_clean}")
-        if est_email_valide(email):
+        email = couper_extension(re.sub(r'\s+', '', f"{local.strip()}@{domaine_clean}"))   # D254
+        if email and est_email_valide(email):
             emails.append(email.lower())
             dbg(f"Déobfus at: {email}")
     for local, domaine in re.findall(
         r'([a-zA-Z0-9._%+\-]+)\s*(?:\[arobase\]|\(arobase\))\s*([a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})',
         texte, re.IGNORECASE
     ):
-        email = f"{local.strip()}@{domaine.strip()}"
-        if est_email_valide(email):
+        email = couper_extension(f"{local.strip()}@{domaine.strip()}")   # D254
+        if email and est_email_valide(email):
             emails.append(email.lower())
     return emails
 
@@ -276,11 +281,13 @@ def extraire_emails_html(html, domaine_entreprise=None):
     # Échappements JSON des scripts (« \u003edatenschutz@doctolib.de » donnait
     # « u003edatenschutz@... », D227) : remis en caractères avant la lecture
     html = re.sub(r"\\u00([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), html or "")
-    emails_texte  = re.findall(r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}', html)
-    emails_mailto = re.findall(r'mailto:([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})', html)
+    # D254 : extension collée au mot suivant coupée (« rh@acme.frNous »), casse d'origine lue
+    emails_texte  = [couper_extension(e) for e in re.findall(r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}', html)]
+    emails_mailto = [couper_extension(e) for e in re.findall(r'mailto:([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})',
+                                                             html)]
     emails_cf     = extraire_emails_cf_protection(html)
     emails_obfs   = deobfusquer_emails_texte(html)
-    tous    = list(set(e.lower() for e in emails_texte + emails_mailto + emails_cf + emails_obfs))
+    tous    = list(set(e.lower() for e in emails_texte + emails_mailto + emails_cf + emails_obfs if e))
     valides = [e for e in tous if est_email_valide(e)]
     if domaine_entreprise:
         parent = domaine_parent(domaine_entreprise)

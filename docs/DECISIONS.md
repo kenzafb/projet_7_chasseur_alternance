@@ -1610,5 +1610,18 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Colonnes** : Mode, Type, Entreprise, Poste, Adresse visée, Date d'envoi, Statut (libellés du tableau, « Postulée » pour une offre), Dernière réponse (date et heure de Paris), Catégorie de la réponse (bounce avec sa raison ; « déjà répondu » noté), Action à faire, Relance (proposée le, envoyée le, écartée).
 - **Action à faire** : les mêmes que le message Telegram (D242, `boite/notifications.categorie_et_actions`) pour les réponses qui demandent quelque chose de moi, puis « relance proposée, à valider », ou « à relancer » sans relance proposée.
 - **Jamais** le texte d'un mail, un brouillon de réponse ou de relance.
-- **CSV** : UTF-8 avec BOM, séparateur « ; » ; une cellule qui commence par = + - @ est précédée d'une apostrophe (jamais lue comme une formule). **XLSX** : écrit sans nouvelle dépendance (Office Open XML minimal, chaînes en ligne, aucune formule), en-tête en gras et figé, filtre automatique.
+- **CSV** : UTF-8 avec BOM, séparateur « ; » ; une cellule qui commence par = + - @, une tabulation ou un retour chariot est précédée d'une apostrophe (jamais lue comme une formule). **XLSX** : écrit sans nouvelle dépendance (Office Open XML minimal, chaînes en ligne, aucune formule), en-tête en gras et figé, filtre automatique.
 - **Mesure** (vraie base, lecture seule, tous modes) : 502 lignes (alternance 415, stage 87), 180 avec une réponse, 45 avec une action à faire ; le XLSX relu par LibreOffice donne exactement les mêmes cellules que le CSV.
+
+### D254. Extension réelle à l'extraction des adresses
+
+- **Constat** (D252) : des domaines inexistants viennent d'adresses mal découpées dans le texte d'une page (« positions@akur8.The team » lu « positions@akur8.the »).
+- **Liste de l'IANA figée** dans le dépôt (`shared/referentiels/tlds_iana.txt`, version 2026120200, 1 435 extensions), lue sans appel réseau ; mise à jour en retéléchargeant le fichier.
+- **À l'extraction** (pages des entreprises, déobfuscation, adresses données dans une réponse, `shared/tld.couper_extension`) :
+  - extension réelle : gardée ;
+  - extension collée à un mot suivant, précédée d'une extension réelle : coupée (« acme.com.The » → acme.com, « acme.frNous » → acme.fr, coupe avant la majuscule seulement) ;
+  - sinon : adresse refusée. `est_email_valide` refuse aussi une extension inconnue de l'IANA.
+- **Limite** : une extension réelle sur un domaine qui n'existe pas (« pointrdv.fr », « dotfile.paris ») passe ce filtre ; la vérification DNS avant envoi (D252) l'écarte.
+- **Adresses déjà en base** : `scripts/lister_adresses_mal_coupees.py` les liste en lecture seule, avec une correction probable tirée des données gardées (adresses de l'entreprise, domaine de son site). Le texte des pages n'est pas gardé en base. Rien n'est corrigé sans décision.
+- **Mesure** (vraie base, lecture seule) : 10 adresses sur 9 domaines, dans 7 entreprises (alternance), toutes déjà écrites ; 5 sans extension réelle, 4 sur un domaine inexistant.
+

@@ -21,6 +21,7 @@ import re
 from urllib.parse import urlsplit
 
 from shared.destinataire import RECRUTEMENT, rang
+from shared.tld import couper_extension
 
 LIEN, ADRESSE, SITE = "lien", "adresse", "site"
 
@@ -118,7 +119,9 @@ def extraire(texte: str, *, deja_visees=(), mon_adresse: str = "", site: str = "
     if not any(a["type"] == LIEN for a in actions) and _SITE_CITE.search(texte):
         actions.append({"type": SITE, "valeur": _propre(site) if site else "", "faite": False})
     for m in _EMAIL.finditer(texte):
-        adresse = m.group(0).strip(".").lower()
+        adresse = couper_extension(m.group(0).strip("."))     # D254 : extension réelle, « rh@acme.frMerci » coupée
+        if not adresse:
+            continue
         # Une adresse au milieu d'un lien (paramètre d'URL) n'en est pas une
         avant = texte[max(0, m.start() - 1):m.start()]
         if avant in ("=", "/", ":") or adresse in vus or adresse in exclues or _ne_pas_repondre(adresse):
