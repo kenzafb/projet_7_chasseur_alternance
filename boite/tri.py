@@ -2,7 +2,7 @@
 boite/tri.py
 ============
 Tri d'une réponse humaine RATTACHÉE par l'IA locale, et brouillon de
-réponse (D227). Rien n'est envoyé à l'IA pour un mail non rattaché, ni pour
+réponse (D229). Rien n'est envoyé à l'IA pour un mail non rattaché, ni pour
 un bounce ou une réponse automatique (le code suffit).
 
 Tri : catégorie (positive, refus, demande_infos, redirection, autre) et

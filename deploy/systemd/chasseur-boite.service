@@ -1,8 +1,8 @@
 [Unit]
-Description=Chasseur : relevé de la boîte de réception (réponses aux candidatures, D227)
+Description=Chasseur : relevé de la boîte de réception (réponses aux candidatures, D229)
 Documentation=file:%h/Bureau/workspace/chasseur/docs/DECISIONS.md
 # Lancé par chasseur-boite.timer. NON INSTALLÉ : à activer seulement après
-# validation de la mesure sur la vraie boîte (D227).
+# validation de la mesure sur la vraie boîte (D229).
 
 [Service]
 Type=oneshot

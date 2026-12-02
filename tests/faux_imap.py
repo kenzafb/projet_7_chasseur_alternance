@@ -1,5 +1,5 @@
 """
-Faux serveur IMAP pour les tests de la boîte (D227).
+Faux serveur IMAP pour les tests de la boîte (D229).
 
 Parle le vrai protocole à imaplib, par une paire de sockets (aucune
 connexion réseau) : LOGIN, CAPABILITY, LIST (attributs RFC 6154), EXAMINE,

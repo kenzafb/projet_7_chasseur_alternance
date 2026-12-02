@@ -7,7 +7,7 @@ modes (D200), sans toucher aux autres utilisateurs.
 Effacé : offres et analyses, lettres (candidatures), offres déjà vues
 (offres_vues), entreprises et résultats du scraper (entreprises), leur
 sélection, leurs envois et leur suivi (entreprises_modes, envois), réponses
-reçues et historique des statuts (reponses, historique_statuts, D227),
+reçues et historique des statuts (reponses, historique_statuts, D229),
 campagnes automatiques (campagnes), lettres PDF de LETTRES_PDF_DIR/user_<id>/.
 
 Gardé : compte, profils et réglages des trois modes, pièces jointes, compte

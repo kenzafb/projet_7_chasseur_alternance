@@ -1,11 +1,11 @@
 """
 database/boite_db.py
 ====================
-Boîte de réception en base (D227) : envois et leur Message-ID, index de
+Boîte de réception en base (D229) : envois et leur Message-ID, index de
 rattachement, réponses rattachées, historique des statuts et état des
 adresses.
 
-Règles de statut (D227) :
+Règles de statut (D229) :
   - une réponse ne change qu'une candidature spontanée (entreprise, mode) ;
   - la boîte ne change un statut que s'il vaut envoye, a_relancer ou
     relancee (étapes du suivi), ou a_repondre posé par la boîte elle-même ;

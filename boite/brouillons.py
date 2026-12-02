@@ -2,7 +2,7 @@
 boite/brouillons.py
 ===================
 Brouillon de réponse déposé dans le dossier Brouillons de Gmail (IMAP
-APPEND, D227). C'est une écriture dans la boîte : refusée tant que
+APPEND, D229). C'est une écriture dans la boîte : refusée tant que
 BOITE_BROUILLONS_GMAIL n'est pas activé à la main. Le brouillon n'est
 jamais envoyé : il attend dans Gmail, en réponse au mail reçu (In-Reply-To,
 References).

@@ -1,4 +1,4 @@
-"""Boîte de réception (D227) : envois avec leur Message-ID, réponses
+"""Boîte de réception (D229) : envois avec leur Message-ID, réponses
 rattachées, historique des statuts, état des adresses (invalide, valide
 confirmée). Tables neuves, vides : rien n'est recopié.
 

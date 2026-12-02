@@ -797,7 +797,10 @@ class Campagne:
 
     # ─── 2. Validation ────────────────────────────────────────────────────────
     def _lignes(self, attente: Attente) -> str:
-        return "\n".join(f"{i}. {e['nom']} : {', '.join(e['adresses'])}" for i, e in enumerate(attente.liste, 1))
+        # Une adresse par entreprise et pourquoi (D228) ; les liste d'avant D228 n'ont pas de raison
+        return "\n".join(f"{i}. {e['nom']} : {', '.join(e['adresses'])}"
+                         + (f" ({e['raison']})" if e.get("raison") else "")
+                         for i, e in enumerate(attente.liste, 1))
 
     def _demander(self, attente: Attente):
         if self.horloge.maintenant() >= self.limite:

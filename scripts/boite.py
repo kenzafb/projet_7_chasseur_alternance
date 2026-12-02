@@ -1,7 +1,7 @@
 """
 scripts/boite.py
 ================
-Relevé de la boîte de réception (D227) : réponses aux candidatures
+Relevé de la boîte de réception (D229) : réponses aux candidatures
 spontanées, bounces, réponses automatiques.
 
     venv/bin/python scripts/boite.py --utilisateur 1                # lecture seule : affiche ce qui serait fait

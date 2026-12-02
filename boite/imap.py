@@ -1,7 +1,7 @@
 """
 boite/imap.py
 =============
-Accès IMAP à la boîte de l'utilisateur (D227), avec le compte d'envoi
+Accès IMAP à la boîte de l'utilisateur (D229), avec le compte d'envoi
 (même adresse, même mot de passe d'application Gmail) : rien de nouveau
 dans le .env.
 

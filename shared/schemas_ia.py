@@ -136,7 +136,7 @@ CATEGORIES_REPONSE = ("positive", "refus", "demande_infos", "redirection", "autr
 
 
 class TriReponse(_Reponse):
-    """Catégorie d'une réponse humaine à une candidature (D227) et la phrase
+    """Catégorie d'une réponse humaine à une candidature (D229) et la phrase
     du mail qui la justifie, recopiée ; vérifiée en Python (présente telle
     quelle dans le mail, sinon « à trier à la main »)."""
     categorie: Literal[CATEGORIES_REPONSE] = Field(
@@ -145,5 +145,5 @@ class TriReponse(_Reponse):
 
 
 class BrouillonReponse(_Reponse):
-    """Brouillon de réponse au mail reçu (D227), jamais envoyé seul."""
+    """Brouillon de réponse au mail reçu (D229), jamais envoyé seul."""
     texte: str = Field(min_length=1, description="Corps du mail de réponse, sans objet")

@@ -1,4 +1,4 @@
-"""Boîte de réception (D227) : lecture seule, rattachement sans IA, tri,
+"""Boîte de réception (D229) : lecture seule, rattachement sans IA, tri,
 statuts protégés, données personnelles jamais lues ni gardées. Faux serveur
 IMAP (vrai protocole par paire de sockets), fausse IA, base de test."""
 

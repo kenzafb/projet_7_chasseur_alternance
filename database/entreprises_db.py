@@ -270,12 +270,13 @@ def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
                 "nom_etablissement": noms_affiches(e)[1][:60],
                 "ville":     e.ville or "",
                 # Première adresse validée : une adresse à valider ne rend pas l'entreprise prête (D216)
-                "email":     next((a for a in e.emails_trouves or [] if a not in _douteux(e)), ""),
+                "email":     _destinataire(e)["adresse"],
                 "envoye":    False,
                 "sources":   list(e.sources or []),
                 "origines":  origines(e.sources, e.naf_rev2, e.naf_2025, codes),
                 "email_lba": bool(set(e.emails_trouves or []) & set((e.extra or {}).get("emails_lba") or [])),
                 "adresses":  adresses(e),
+                "destinataire": _destinataire(e),
                 "contacts_autres_modes": ailleurs.get(e.id, []),
                 "distance":  distance(e),
                 "lba":       candidature_lba(e),
@@ -446,6 +447,18 @@ def _douteux(e: Entreprise) -> list[str]:
     return emails_douteux({"emails_trouves": e.emails_trouves or [],
                            **{c: extra.get(c) for c in ("emails_douteux", "emails_non_valides", "site_verifie",
                                                         "validation_emails")}})
+
+
+def _destinataire(e: Entreprise) -> dict:
+    """Adresse retenue pour l'envoi, pourquoi, et les secours (D228)."""
+    from shared.destinataire import choisir
+    douteux = set(_douteux(e))
+    from shared.validation_emails import mot_ecarte
+    valides = [a for a in e.emails_trouves or [] if a not in douteux and not mot_ecarte(a)]
+    choix = choisir(valides, (e.extra or {}).get("destinataire_choisi"))
+    return {"adresse": choix["adresse"] or "", "raison": choix["raison"], "manuel": choix["rang"] == "manuel",
+            "secours": choix["secours"], "choix_possibles": [a.lower() for a in valides],
+            "ecartees": [{"adresse": a, "raison": r} for a, r in choix["ecartees"]]}
 
 
 def adresses(e: Entreprise) -> list[dict]:
@@ -645,6 +658,8 @@ def sauvegarder_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DE
                 m.mail_destinataires = list(d["mail_destinataires"] or [])
             if "mail_note" in d:
                 m.mail_note = str(d["mail_note"] or "")[:200]
+            if d.get("statut_suivi_nouveau"):          # renvoi au secours après un bounce (D228)
+                m.statut_suivi = d["statut_suivi_nouveau"]
         db.commit()
     finally:
         db.close()
@@ -656,6 +671,43 @@ def deja_envoyee(user_id: int, entreprise_id: int, mode: str) -> bool:
     try:
         return bool(db.query(EntrepriseMode.mail_envoye).filter_by(
             entreprise_id=entreprise_id, user_id=user_id, mode=mode).scalar())
+    finally:
+        db.close()
+
+
+def etat_envoi(user_id: int, entreprise_id: int, mode: str) -> tuple[bool, str]:
+    """(envoyée, statut de suivi) relus en base, avant un envoi (D213, D228)."""
+    db = SessionLocal()
+    try:
+        m = db.query(EntrepriseMode).filter_by(entreprise_id=entreprise_id, user_id=user_id, mode=mode).first()
+        return (bool(m.mail_envoye), m.statut_suivi or "envoye") if m else (False, "envoye")
+    finally:
+        db.close()
+
+
+def choisir_destinataire(user_id: int, entreprise_id: int, adresse: str) -> bool:
+    """Destinataire choisi à la main (D228), parmi les adresses validées de
+    l'entreprise ; adresse vide : retour au choix automatique."""
+    from shared.validation_emails import emails_valides
+    db = SessionLocal()
+    try:
+        e = db.query(Entreprise).filter_by(id=entreprise_id, user_id=user_id).first()
+        if e is None:
+            return False
+        adresse = (adresse or "").strip().lower()
+        extra = dict(e.extra or {})
+        if adresse:
+            valides = emails_valides({"emails_trouves": e.emails_trouves or [],
+                                      **{c: extra.get(c) for c in ("emails_douteux", "emails_non_valides",
+                                                                   "site_verifie", "validation_emails")}})
+            if adresse not in [a.lower() for a in valides]:
+                return False
+            extra["destinataire_choisi"] = adresse
+        else:
+            extra.pop("destinataire_choisi", None)
+        e.extra = extra
+        db.commit()
+        return True
     finally:
         db.close()
 

@@ -1,7 +1,7 @@
 """
 boite/notifications.py
 ======================
-Telegram (D227) : message immédiat pour une réponse positive (entretien),
+Telegram (D229) : message immédiat pour une réponse positive (entretien),
 bilan des autres pour le message de fin de campagne. Jamais le texte du
 mail : l'entreprise, le mode, la catégorie et la phrase qui la justifie.
 

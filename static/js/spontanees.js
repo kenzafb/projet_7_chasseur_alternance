@@ -82,7 +82,7 @@ let contactees = [];   // candidatures spontanées envoyées (suivi)
 function ligne(e) {
   const onglet = ongletDe(e);
   const detail = onglet === "pretes"
-    ? `Email trouvé : ${esc(e.email)}${e.email_lba ? " (fourni par La Bonne Alternance)" : ""}`
+    ? `Envoi à : ${esc(e.email)}${e.destinataire?.raison ? ` <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(e.destinataire.raison)}</span>` : ""}${e.email_lba ? " (fourni par La Bonne Alternance)" : ""}`
     : onglet === "lba" ? "Formulaire de candidature sur La Bonne Alternance"
     : onglet === "carrieres" ? "Grande entreprise : candidature sur son site carrières"
     : e.formulaire ? "Pas d'email, mais un formulaire de contact sur son site"
@@ -98,6 +98,7 @@ function ligne(e) {
         <p class="ent__nom">${esc(e.nom || "Entreprise sans nom")}${e.nom_etablissement ? ` <span class="ent__etablissement">· ${esc(e.nom_etablissement)}</span>` : ""}${etiquettesAutresModes(e)}</p>
         <p class="ent__detail ent__origines">${etiquettesOrigine(e)}</p>
         <p class="ent__detail">${detail}${e.ville ? ` · ${esc(e.ville)}` : ""}${e.distance ? ` · ${esc(e.distance.texte)}` : ""}</p>
+        ${onglet === "pretes" ? choixDestinataire(e) : ""}
         ${onglet === "pretes" && (e.adresses || []).length > 1 ? `<details class="ent__adresses"><summary>Ses ${e.adresses.length} adresses</summary>${listeAdresses(e.adresses)}</details>`
           : onglet === "pretes" && (e.adresses || []).length ? `<p class="ent__detail">${etiquetteAdresse(e.adresses[0])}</p>` : ""}
         ${boutonLba(e)}
@@ -105,6 +106,22 @@ function ligne(e) {
         ${formulaire}
       </div>
     </li>`;
+}
+
+/* Un seul destinataire par entreprise (D228) : l'adresse retenue, les autres
+   en secours (après une adresse invalide seulement), un autre choix possible */
+function choixDestinataire(e) {
+  const d = e.destinataire || {};
+  const possibles = d.choix_possibles || [];
+  const secours = (d.secours || []).length
+    ? `<p class="ent__detail">Secours, seulement si l'adresse revient invalide : ${d.secours.map(esc).join(", ")}</p>` : "";
+  const ecartees = (d.ecartees || []).length
+    ? `<p class="ent__detail">Non visées : ${d.ecartees.map(x => `${esc(x.adresse)} (${esc(x.raison)})`).join(", ")}</p>` : "";
+  if (possibles.length < 2) return secours + ecartees;
+  const options = [`<option value=""${d.manuel ? "" : " selected"}>Choix automatique</option>`,
+    ...possibles.map(a => `<option value="${esc(a)}"${d.manuel && a === d.adresse ? " selected" : ""}>${esc(a)}</option>`)].join("");
+  return `${secours}${ecartees}<label class="ent__detail">Envoyer plutôt à
+      <select data-destinataire="${e.id}" aria-label="Destinataire de ${esc(e.nom || "l'entreprise")}">${options}</select></label>`;
 }
 
 function ligneContactee(c) {
@@ -372,6 +389,15 @@ export const Spontanees = {
         const bouton = e.target.closest("[data-adresse-action]");
         if (!bouton) return;
         await agirSurAdresse(bouton);
+        this.charger();
+      });
+      // Destinataire choisi à la main (D228)
+      document.querySelector('[data-list="spontanees"]')?.addEventListener("change", async e => {
+        const choix = e.target.closest("[data-destinataire]");
+        if (!choix) return;
+        choix.disabled = true;
+        try { await api.spDestinataire(parseInt(choix.dataset.destinataire, 10), choix.value); }
+        catch (err) { alert(err.message); }
         this.charger();
       });
       this._brancheValider = true;

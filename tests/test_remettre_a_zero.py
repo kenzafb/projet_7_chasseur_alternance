@@ -49,7 +49,7 @@ def remplir(user_id: int):
                            chiffrement="ssl", identifiant="a@b.fr", mot_de_passe_chiffre="x", mode_test=True))
         db.add(CompteurEnvoi(user_id=user_id, jour=date(2026, 11, 25), nombre=4))
         db.flush()
-        # Boîte de réception (D227) : envoi, réponse, historique effacés ; état de l'adresse gardé
+        # Boîte de réception (D229) : envoi, réponse, historique effacés ; état de l'adresse gardé
         e = db.scalars(select(Entreprise).where(Entreprise.user_id == user_id)).first()
         instant = datetime(2026, 11, 2, tzinfo=timezone.utc)
         db.add(Envoi(user_id=user_id, entreprise_id=e.id, mode="stage", message_id=f"<m{user_id}@x>",

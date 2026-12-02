@@ -202,7 +202,7 @@ export const api = {
   suivi:         ()           => get("/api/suivi"),
   accueil:       ()           => get("/api/accueil"),
   suiviStatut:   (type, id, statut) => post("/api/suivi/statut", { type, id, statut }),
-  // Réponses reçues (D227)
+  // Réponses reçues (D229)
   reponses:      (categorie, tousModes) => get(`/api/reponses?categorie=${encodeURIComponent(categorie || "")}${tousModes ? "&tous_modes=true" : ""}`),
   reponseBrouillon: (id, texte) => post("/api/reponses/brouillon", { id, texte }),
   reponseAnnuler:   (id)        => post("/api/reponses/annuler", { id }),
@@ -218,6 +218,7 @@ export const api = {
   spValider:   (id)    => post("/api/spontanees/valider", { id }),
   spValiderAdresse: (id, adresse) => post("/api/spontanees/valider_adresse", { id, adresse }),
   spRejeterAdresse: (id, adresse) => post("/api/spontanees/rejeter_adresse", { id, adresse }),
+  spDestinataire: (id, adresse) => post("/api/spontanees/destinataire", { id, adresse }),
   spRevalider: (max)   => post("/api/spontanees/revalider", { max_revalidations: max }),
 
   // Logs

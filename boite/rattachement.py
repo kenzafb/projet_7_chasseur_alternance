@@ -1,7 +1,7 @@
 """
 boite/rattachement.py
 =====================
-Rattachement d'un mail reçu à une candidature spontanée, sans IA (D227).
+Rattachement d'un mail reçu à une candidature spontanée, sans IA (D229).
 
 Dans l'ordre :
   1. Message-ID : In-Reply-To ou References cite un envoi noté → son

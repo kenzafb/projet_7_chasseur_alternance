@@ -188,7 +188,7 @@ USAGES_IA = {
     "analyse":    "ministral-3:3b",   # notation des offres (critères bloquants en Python, D101)
     "lettre":     "ministral-3:8b",   # paragraphe des lettres de motivation
     "extraction": "ministral-3:3b",   # validation des emails douteux du scraper
-    "reponses":   "ministral-3:8b",   # tri des réponses reçues et brouillons de réponse (D227)
+    "reponses":   "ministral-3:8b",   # tri des réponses reçues et brouillons de réponse (D229)
 }
 
 def modele_ia(usage: str) -> str:
@@ -256,7 +256,7 @@ def jooble_plafond_jour() -> int:
     return min(100, int(_reel("JOOBLE_PLAFOND_JOUR", JOOBLE_PLAFOND_JOUR_DEFAUT, 0)))
 
 
-# Boîte de réception (D227)
+# Boîte de réception (D229)
 BOITE_FENETRE_JOURS = 90   # rattachement par domaine : réponse au plus 90 jours après l'envoi
 
 

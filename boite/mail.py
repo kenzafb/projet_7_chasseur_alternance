@@ -1,7 +1,7 @@
 """
 boite/mail.py
 =============
-Lecture d'un mail reçu, sans IA et sans réseau (D227) : adresses, Message-ID
+Lecture d'un mail reçu, sans IA et sans réseau (D229) : adresses, Message-ID
 cités, type (bounce, réponse automatique, réponse humaine), détail d'un
 bounce (adresse visée, code SMTP étendu, raison, Message-ID de l'original),
 texte de la réponse sans la citation du mail d'origine.
@@ -149,7 +149,7 @@ def raison_du_code(code: str) -> str:
 
 def definitif(code: str) -> bool:
     """Seul un 5.x.x invalide une adresse ; boîte pleine (x.2.2) : jamais
-    définitive, seulement notée (D227)."""
+    définitive, seulement notée (D229)."""
     return (code or "").startswith("5.") and raison_du_code(code) != "boite_pleine"
 
 

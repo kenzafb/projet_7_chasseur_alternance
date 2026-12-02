@@ -1,7 +1,7 @@
 """
 scripts/mesurer_boite.py
 ========================
-Mesure du tri de la boîte (D227) sur la vraie boîte, en lecture seule.
+Mesure du tri de la boîte (D229) sur la vraie boîte, en lecture seule.
 
 1. Relevé : la base est COPIÉE (fichiers recopiés octet par octet, jamais
    ouverts dans data/) vers --dossier, puis le relevé tourne sur cette

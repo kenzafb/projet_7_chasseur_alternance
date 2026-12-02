@@ -360,7 +360,7 @@ class Campagne(Base):
     user = _relation_vers_user("campagnes")
 
 
-# ─── Boîte de réception (D227) ────────────────────────────────────────────────
+# ─── Boîte de réception (D229) ────────────────────────────────────────────────
 # Chaque mail de candidature spontanée envoyé, avec son Message-ID : c'est par
 # lui (In-Reply-To, References) qu'une réponse est rattachée à son envoi, donc
 # à son entreprise et à son mode. Rien pour le mode test.
@@ -385,7 +385,7 @@ class Envoi(Base):
 
 
 # Réponse reçue, RATTACHÉE à une candidature (ou à plusieurs possibles) : un
-# mail non rattaché n'est jamais enregistré (D227). Le texte gardé est celui
+# mail non rattaché n'est jamais enregistré (D229). Le texte gardé est celui
 # de la réponse, sans la citation de mon mail.
 class ReponseMail(Base):
     __tablename__ = "reponses"
@@ -425,7 +425,7 @@ class ReponseMail(Base):
 
 
 # Tout changement de statut d'une candidature spontanée, à la main ou par la
-# boîte : sert à protéger les statuts posés à la main et à annuler (D227).
+# boîte : sert à protéger les statuts posés à la main et à annuler (D229).
 class HistoriqueStatut(Base):
     __tablename__ = "historique_statuts"
     __table_args__ = (Index("ix_historique_statuts_user_id_entreprise_id", "user_id", "entreprise_id"),)

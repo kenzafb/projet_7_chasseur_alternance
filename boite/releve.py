@@ -1,7 +1,7 @@
 """
 boite/releve.py
 ===============
-Relevé de la boîte de réception (D227) : lit, rattache, trie et décide,
+Relevé de la boîte de réception (D229) : lit, rattache, trie et décide,
 sans rien écrire en base (database.boite_db.appliquer écrit, appelé par
 scripts/boite.py --appliquer).
 
