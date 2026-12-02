@@ -84,7 +84,37 @@ def api_logs(user: User = Depends(utilisateur_requis)):
 
 @router.get("/api/candidatures")
 def api_candidatures(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
-    return lire_candidatures(user.id, mode=mode)
+    """Offres du mode, chacune avec sa distance au plus proche des points de
+    départ du profil (D220), None sans point ou sans lieu."""
+    from shared.geo import distances, points_du_profil
+    points = points_du_profil(lire_profil(user.id, mode=mode))
+    offres = lire_candidatures(user.id, mode=mode)
+    for o in offres:
+        o["distance"] = distances(o.pop("lieu_geo", None), points) if points else None
+        o.pop("lieu_geo", None)
+    return offres
+
+
+@router.get("/api/offre/fiche")
+def api_offre_fiche(id: str, user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
+    """Fiche de l'offre préparée sans IA (D225) : compétences trouvées et
+    manquantes, missions, éléments lus. Calculée à la demande, rien n'est écrit."""
+    from shared.fiche_offre import fiche
+    offre = lire_candidature(user.id, id, mode=mode)
+    if not offre:
+        return JSONResponse({"erreur": "Offre introuvable"}, status_code=404)
+    f = fiche(offre, lire_profil(user.id, mode=mode), mode)
+    return {"competences": f["competences"], "missions": f["missions"], "a_eviter": f["a_eviter"]}
+
+
+@router.get("/api/distance")
+def api_distance(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
+    """Réglages de distance du profil du mode (D220) : rayon proposé et
+    points de départ reconnus."""
+    from shared.geo import points_du_profil, rayon_du_profil
+    profil = lire_profil(user.id, mode=mode)
+    return {"rayon_km": rayon_du_profil(profil),
+            "points": {nom: p.get("libelle", "") for nom, p in points_du_profil(profil).items()}}
 
 
 # ─── France Travail + La Bonne Alternance ────────────────────────────────────
@@ -169,6 +199,13 @@ def api_recherche(request: Request, body: Recherche | None = None, user: User = 
                 _ajouter_offres_lba(user_id, mode, offres_lba, reste, log)
             elif lba is not None:
                 log("ℹ️  Aucune offre LBA récupérée")
+
+            # Sources cochées dans le profil du mode : Jooble (D223), sites carrières (D224)
+            from offres import sources_complementaires
+            reste = max(0, reste - min(len(offres_lba), reste))
+            if sources_complementaires.sources_du_profil(profil):
+                etat(message="Jooble et sites carrières...", pourcentage=75)
+                sources_complementaires.rechercher(user_id, mode, profil, reste, log=log)
 
             etat(pourcentage=100, message="Terminé !")
             log("✅ Recherche complète terminée")

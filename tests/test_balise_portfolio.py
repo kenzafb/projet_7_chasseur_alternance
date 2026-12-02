@@ -6,6 +6,7 @@ import pytest
 from lettres import redaction as generateur
 from shared import balises_mail
 from shared.erreurs import ErreurUtilisateur
+from shared.typographie import typographier  # textes attendus en typographie française (D222)
 
 PROFIL = {"prenom": "Ada", "nom": "Lovelace", "email": "ada@exemple.fr", "telephone": "0600000000",
           "portfolio": "https://ada.exemple.fr",
@@ -29,14 +30,14 @@ def test_les_balises_du_stage_restent_au_stage():
 
 def test_lettre_avec_portfolio():
     lettre = generateur.assembler_lettre(OFFRE, PROFIL, "Paragraphe.")
-    assert lettre.endswith("Mon portfolio : https://ada.exemple.fr")
+    assert lettre.endswith(typographier("Mon portfolio : https://ada.exemple.fr"))
     assert generateur.marqueurs_a_completer(lettre) == []
     assert generateur.preparer_lettre_type("Voir { portfolio } {paragraphe}") == "Voir {portfolio} {paragraphe}"
 
 
 def test_lettre_portfolio_vide_balise_laissee_a_completer():
     lettre = generateur.assembler_lettre(OFFRE, {**PROFIL, "portfolio": "  "}, "Paragraphe.")
-    assert lettre.endswith("Mon portfolio : {portfolio}")
+    assert lettre.endswith(typographier("Mon portfolio : {portfolio}"))
     assert generateur.marqueurs_a_completer(lettre) == ["portfolio"]
     assert "Portfolio vide" in generateur.A_COMPLETER["portfolio"]
 

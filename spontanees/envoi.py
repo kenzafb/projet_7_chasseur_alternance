@@ -120,6 +120,7 @@ def objet_et_corps(profil: dict, mode: str) -> tuple[str, str]:
     dans le profil : rien ne doit partir avec un trou dans le texte."""
     from shared.balises_mail import remplir
     from shared.modes import MODE_DEFAUT
+    from shared.typographie import typographier
     cle = mode if mode in OBJETS_PAR_DEFAUT else MODE_DEFAUT
     objet = (profil.get("email_objet") or "").strip() or OBJETS_PAR_DEFAUT[cle]
     corps = (profil.get("email_type") or "").strip()
@@ -128,8 +129,10 @@ def objet_et_corps(profil: dict, mode: str) -> tuple[str, str]:
         signature = [x for x in (nom, (profil.get("telephone") or "").strip(),
                                  (profil.get("email") or "").strip()) if x]
         # La signature n'est pas une trame : ses accolades éventuelles restent telles quelles
-        return remplir(objet, profil, mode), remplir(TRAMES_PAR_DEFAUT[cle], profil, mode) + "\n".join(signature)
-    return remplir(objet, profil, mode), remplir(corps, profil, mode)
+        return (typographier(remplir(objet, profil, mode)),
+                typographier(remplir(TRAMES_PAR_DEFAUT[cle], profil, mode) + "\n".join(signature)))
+    # Typographie française, adresses, liens et balises à l'abri (D222)
+    return typographier(remplir(objet, profil, mode)), typographier(remplir(corps, profil, mode))
 
 
 # ─── Chargement / sauvegarde des entreprises (base) ───────────────────────────

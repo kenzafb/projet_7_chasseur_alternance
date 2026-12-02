@@ -207,4 +207,5 @@ def test_lettre_par_la_ligne_de_commande(profil_complet, ia):
 def test_lettre_affiche_le_nombre_de_mots(profil_complet, ia):
     ia.panne = _lettre
     code, sortie = lancer("--lettre", "--modeles", "m1", "--offre", "R1")
-    assert code == 0 and "Texte de m1.\n(3 mots)" in sortie
+    # « m1 » (mot à chiffre, absent du profil) : ce que le contrôle de l'application relèverait (D221)
+    assert code == 0 and "Texte de m1.\n(3 mots ; cite m1, absent du profil : redemandé dans l'application)" in sortie

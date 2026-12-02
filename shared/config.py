@@ -39,6 +39,7 @@ DATA_DIR        = _dossier("DATA_DIR", BASE_DIR / "data")
 UPLOADS_DIR     = _dossier("UPLOADS_DIR", DATA_DIR / "uploads")
 LETTRES_PDF_DIR = _dossier("LETTRES_PDF_DIR", DATA_DIR / "lettres_pdf")   # D197 : avec les autres données
 VERROUS_DIR     = DATA_DIR / "verrous"   # verrous entre l'application et la campagne (D213)
+QUOTAS_DIR      = DATA_DIR / "quotas"    # appels comptés par jour et par source (Jooble, D223)
 LETTRES_PDF_ANCIEN = BASE_DIR / "lettres_pdf"                              # défaut avant D197
 TEMPLATES_DIR   = BASE_DIR / "templates"
 STATIC_DIR      = BASE_DIR / "static"
@@ -222,6 +223,36 @@ def ia_reflexion() -> bool:
 # ─── Géographie (Île-de-France) ───────────────────────────────────────────────
 # France Travail : code région INSEE de l'Île-de-France
 FT_REGION = "11"
+
+# Service d'adresses (D220) : points de départ du profil situés à
+# l'enregistrement. api-adresse.data.gouv.fr relaie vers la Géoplateforme de
+# l'IGN (data.geopf.fr/geocodage), même format ; GEOCODAGE_URL le remplace.
+GEOCODAGE_URL_DEFAUT = "https://api-adresse.data.gouv.fr/search/"
+
+
+def geocodage_url() -> str:
+    return os.getenv("GEOCODAGE_URL", "").strip() or GEOCODAGE_URL_DEFAUT
+
+
+# Jooble (D223) : clé de l'API du site français (fr.jooble.org), 100 requêtes par
+# jour et par clé (remise à zéro à minuit UTC, 429 au-delà) ; plafond de
+# l'application 80 par jour pour garder une marge
+JOOBLE_URL_DEFAUT = "https://fr.jooble.org/api/"
+JOOBLE_PLAFOND_JOUR_DEFAUT = 80
+
+
+def jooble_cle() -> str:
+    return os.getenv("JOOBLE_API_KEY", "").strip()
+
+
+def jooble_url() -> str:
+    return (os.getenv("JOOBLE_URL", "").strip() or JOOBLE_URL_DEFAUT).rstrip("/") + "/"
+
+
+def jooble_plafond_jour() -> int:
+    """Requêtes Jooble par jour au plus (défaut 80), jamais plus que les 100 de l'offre gratuite."""
+    return min(100, int(_reel("JOOBLE_PLAFOND_JOUR", JOOBLE_PLAFOND_JOUR_DEFAUT, 0)))
+
 
 # Départements IDF (filtre des offres FT et LBA, calcul de la zone)
 DEPTS_IDF             = {"75", "77", "78", "91", "92", "93", "94", "95"}

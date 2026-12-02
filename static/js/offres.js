@@ -26,7 +26,9 @@ let erreurChargement = "";       // échec du chargement : affiché à la place 
 let onglet = "avoir";            // avoir | garde | ecarte
 let choisie = null;              // id de l'offre ouverte dans le volet
 let messageVolet = "";           // confirmation affichée dans le volet (J'ai postulé...)
-let filtres = { source: "all", zone: "all", marque: "all", score: "all", ecartees: "all" };
+let filtres = { source: "all", zone: "all", marque: "all", score: "all", ecartees: "all", distance: "all" };
+let tri = "note";                // note | proches (D220)
+let reglageDistance = null;      // {rayon_km, points} du profil, chargé une fois
 let ouvrirLettre = () => {};
 
 /* Onglet d'une offre : postulées ailleurs (Candidatures), sinon À voir,
@@ -71,9 +73,10 @@ const motifIneligible = o => (o.points_faibles || []).filter(p => p.startsWith(P
   .map(p => p.slice(PREFIXE_INELIGIBLE.length)).join(" ; ");
 
 function passeFiltres(o) {
-  const estLba = (o.source || "").toLowerCase().includes("bonne");
-  if (filtres.source === "ft" && estLba) return false;
-  if (filtres.source === "lba" && !estLba) return false;
+  // Source de l'offre (D223, D224) : « France Travail », « La Bonne Alternance », « Jooble », « Site carrières (Lever) »
+  const src = (o.source || "").toLowerCase();
+  const famille = src.includes("bonne") ? "lba" : src === "jooble" ? "jooble" : src.startsWith("site carrières") ? "ats" : "ft";
+  if (filtres.source !== "all" && famille !== filtres.source) return false;
   if (filtres.zone !== "all" && (o.zone || "") !== filtres.zone) return false;
   const marques = o.marques || [];
   if (filtres.marque === "sans_organisme" && marques.includes("organisme_formation")) return false;
@@ -85,6 +88,8 @@ function passeFiltres(o) {
     if (filtres.score === "moyen" && (n < 4 || n > 5)) return false;
     if (filtres.score === "bas" && n >= 4) return false;
   }
+  // Moins de N km (D220) : une offre sans lieu connu n'y entre pas
+  if (filtres.distance !== "all" && !(o.distance && o.distance.km <= Number(filtres.distance))) return false;
   if (onglet === "ecarte" && filtres.ecartees !== "all") {
     const raison = o.raison_archivage || "manuel";
     if (filtres.ecartees === "toi") return raison === "manuel";
@@ -95,8 +100,12 @@ function passeFiltres(o) {
 }
 
 /* Les mieux notées en haut, les offres pas encore notées à la fin */
-const trier = (a, b) => (a.verdict === NON_ANALYSEE) - (b.verdict === NON_ANALYSEE)
+const parNote = (a, b) => (a.verdict === NON_ANALYSEE) - (b.verdict === NON_ANALYSEE)
   || (b.score ?? 0) - (a.score ?? 0);
+/* « Plus proches » (D220) : distance croissante, offres sans lieu connu à la fin */
+const parDistance = (a, b) => (a.distance == null) - (b.distance == null)
+  || (a.distance?.km ?? 0) - (b.distance?.km ?? 0) || parNote(a, b);
+const trier = (a, b) => (tri === "proches" ? parDistance : parNote)(a, b);
 
 const MESSAGES_VIDES = {
   avoir: "Tu as tout trié. Cherche de nouvelles offres quand tu veux.",
@@ -107,7 +116,7 @@ const MESSAGES_VIDES = {
 function ligne(o) {
   const t = ton(o);
   const nonVue = !o.vue && onglet === "avoir";
-  const lieu = [o.lieu || o.zone, depuis(o.date_trouvee)].filter(Boolean).join(" · ");
+  const lieu = [o.lieu || o.zone, o.distance?.texte, depuis(o.date_trouvee)].filter(Boolean).join(" · ");
   const recherche = `${o.titre || ""} ${o.entreprise || ""} ${o.lieu || o.zone || ""}`.toLowerCase();
   return `<li class="offres__item" data-id="${esc(o.id)}" data-search-text="${esc(recherche)}">
     <button type="button" class="offre-ligne${nonVue ? " offre-ligne--nouvelle" : ""}" data-ouvrir
@@ -179,7 +188,9 @@ function rendreVolet() {
   const ecarter = o.statut === "archive" ? "Remettre dans À voir" : "Pas pour moi";
 
   contenu.innerHTML = `
-    <p class="volet__qui">${esc([o.entreprise || "Entreprise non communiquée", o.lieu || o.zone].filter(Boolean).join(" · "))}</p>
+    <p class="volet__qui">${esc([o.entreprise || "Entreprise non communiquée", o.lieu || o.zone, o.source].filter(Boolean).join(" · "))}</p>
+    ${o.distance ? `<p class="volet__distance">À ${esc(o.distance.detail.map(d => d.texte).join(", "))}${
+      o.distance.approx ? " (lieu connu au département ou au code postal seulement)" : ""}, à vol d'oiseau</p>` : ""}
     <h2 class="volet__titre" id="volet-titre" tabindex="-1">${esc(o.titre || "Offre sans titre")}</h2>
     ${(o.etiquettes || []).length ? `<ul class="volet__etiquettes" aria-label="Particularités de l'offre">
       ${o.etiquettes.map(e => `<li class="etiquette">${esc(e)}</li>`).join("")}</ul>` : ""}
@@ -199,6 +210,7 @@ function rendreVolet() {
       <section><h3 class="volet__h3">Ce qui colle</h3>${liste(colle, "Rien de particulier.", "colle")}</section>
       <section><h3 class="volet__h3">Ce qui coince</h3>${liste(coince, "Rien de particulier.", "coince")}</section>
     </div>`}
+    <section class="volet__fiche" data-fiche aria-live="polite"></section>
     ${resume.trim() ? `<section><h3 class="volet__h3">L'offre en bref</h3><p class="volet__resume">${esc(resume)}</p></section>` : ""}
     <p class="volet__liens">
       ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">Lire l'annonce complète<span class="visuellement-cache"> (nouvel onglet)</span></a>` : ""}
@@ -218,6 +230,28 @@ function rendreVolet() {
     </div>
     ${!IA_ACTIVE && !o.lettre ? '<p class="volet__note">IA désactivée : tu écriras toi-même le paragraphe personnalisé.</p>' : ""}
     ${!nonNotee && IA_ACTIVE ? '<p class="volet__secondaire"><button type="button" class="lien-bouton" data-act="analyser">Faire noter à nouveau cette offre</button></p>' : ""}`;
+  rendreFiche(o.id);
+}
+
+/* Fiche de l'offre préparée sans IA (D225) : compétences trouvées et
+   manquantes, missions ; demandée à l'ouverture du volet, gardée en mémoire */
+const fiches = new Map();
+function lignesFiche(f) {
+  const c = f.competences || {};
+  const liste = (titre, items, genre) => items?.length
+    ? `<div><h4 class="volet__h4">${titre}</h4><ul class="volet__points volet__points--${genre}">${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+  const corps = liste("Compétences demandées que tu as", c.trouvees, "colle")
+    + liste("Compétences demandées que ton profil ne cite pas", c.manquantes, "coince")
+    + liste("Missions principales", f.missions, "mission");
+  return corps ? `<h3 class="volet__h3">Fiche de l'offre</h3><p class="volet__note">Préparée sans IA, par les mots de l'annonce : elle peut se tromper.</p><div class="volet__colonnes">${corps}</div>` : "";
+}
+async function rendreFiche(id) {
+  const zone = document.querySelector("[data-fiche]");
+  if (!zone) return;
+  if (!fiches.has(id)) {
+    try { fiches.set(id, await api.ficheOffre(id)); } catch (_) { return; }
+  }
+  if (choisie === id) zone.innerHTML = lignesFiche(fiches.get(id));
 }
 
 function rendre() {
@@ -308,6 +342,24 @@ function agir(act, o, bouton) {
   }
 }
 
+/* Rayon du profil (D220) : choix par défaut de « Moins de N km », une fois
+   par chargement de la page ; sans point de départ, filtre et tri inactifs */
+async function chargerReglageDistance() {
+  if (reglageDistance) return;
+  try { reglageDistance = await api.distance(); } catch (_) { return; }
+  const aDesPoints = Object.keys(reglageDistance.points || {}).length > 0;
+  const menu = document.querySelector('[data-foffre="distance"]');
+  const triMenu = document.querySelector("[data-tri-offres]");
+  const aide = document.querySelector("[data-distance-aide]");
+  if (menu) menu.disabled = !aDesPoints;
+  if (triMenu) triMenu.querySelector('option[value="proches"]').disabled = !aDesPoints;
+  if (aide) aide.hidden = aDesPoints;
+  if (menu && aDesPoints && reglageDistance.rayon_km) {
+    menu.value = String(reglageDistance.rayon_km);
+    filtres.distance = menu.value;
+  }
+}
+
 export const Offres = {
   _branche: false,
 
@@ -319,6 +371,7 @@ export const Offres = {
       cache = [];
       erreurChargement = e.message || "erreur inconnue";
     }
+    await chargerReglageDistance();
     rendre();
     rendreCompteurs();
     this.brancher();
@@ -352,6 +405,7 @@ export const Offres = {
       filtres[menu.dataset.foffre] = menu.value;
       rendre();
     }));
+    document.querySelector("[data-tri-offres]")?.addEventListener("change", e => { tri = e.target.value; rendre(); });
     document.querySelector("[data-volet-contenu]").addEventListener("click", e => {
       const bouton = e.target.closest("[data-act]");
       const o = cache.find(x => x.id === choisie);

@@ -6,7 +6,8 @@ offres France Travail qui peuvent décider de l'éligibilité : permis,
 formations (niveau, exigence), site de l'entreprise
 (entreprise.url, source du scraper), experienceExige et experienceLibelle,
 competences (exigence), qualificationCode et qualificationLibelle,
-qualitesProfessionnelles, langues. Lit au plus --max offres par mode avec
+qualitesProfessionnelles, langues, sous-champs de lieuTravail (latitude,
+longitude, commune, codePostal : D220). Lit au plus --max offres par mode avec
 les critères de l'application (profil --user, base en lecture seule), sans
 rien écrire en base. Réseau et identifiants France Travail (.env).
 
@@ -39,12 +40,18 @@ def resume(offres: list[dict]) -> dict:
                                 "formations_niveau", "formations_exigence", "formations_domaine",
                                 "competences_exigence", "competences_E_certifs", "qualificationCode",
                                 "qualificationLibelle", "qualitesProfessionnelles", "langues_exigence",
-                                "entreprise_url", "entreprise_cles")}
+                                "entreprise_url", "entreprise_cles", "lieuTravail_cles",
+                                "lieuTravail_coordonnees")}
     exemples = []
     for o in offres:
         c["cles"].update(o.keys())
         c["entreprise_url"]["avec" if (o.get("entreprise") or {}).get("url") else "sans"] += 1
         c["entreprise_cles"].update((o.get("entreprise") or {}).keys())
+        # Distance (D220) : latitude et longitude du lieu de travail, et leur taux de présence
+        lt = o.get("lieuTravail") or {}
+        c["lieuTravail_cles"].update(lt.keys())
+        c["lieuTravail_coordonnees"]["avec" if lt.get("latitude") is not None and lt.get("longitude") is not None
+                                     else "sans"] += 1
         for p in o.get("permis") or []:
             c["permis"][p.get("libelle")] += 1
             c["permis_exigence"][p.get("exigence")] += 1

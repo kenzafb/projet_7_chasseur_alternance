@@ -87,6 +87,10 @@ TAILLES_SANS_SALARIE = ("0-0",)
 # « 0-0 », « 6-9 »...), NAF et apply.url toujours présents ; aucun email ni
 # téléphone (les entreprises passent par le scraper) ; apply.recipient_id
 # dans 772 (identifiant de la candidature directe, gardé sans être branché).
+# Coordonnées de l'établissement, [longitude, latitude] (D220) ; présentes
+# pour 4141 objets sur 4141 (scripts/verifications/lba/verification_api.json)
+CHAMP_GEOPOINT = "workplace.location.geopoint.coordinates"
+
 CHAMPS_ENTREPRISE = {
     "siret":       ["workplace.siret"],
     "nom":         ["workplace.brand", "workplace.name", "workplace.legal_name"],

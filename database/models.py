@@ -17,7 +17,7 @@ comme UTC. Les structures (listes, objets) sont en colonnes JSON.
 
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, Integer, String, Text, Boolean, Date,
+    Column, Integer, String, Text, Boolean, Date, Float,
     ForeignKey, DateTime, JSON, UniqueConstraint, Index, MetaData, false, text,
 )
 from sqlalchemy.orm import relationship, declarative_base
@@ -186,6 +186,11 @@ class Candidature(Base):
     code_rome         = Column(String(5), nullable=False, default="", server_default="")
     # Phrase du profil citée par l'IA pour un « Hors sujet », même rétrogradé (D205)
     hors_sujet_car    = Column(Text, nullable=False, default="", server_default="")
+    # Lieu de l'offre (D220) : coordonnées et précision (exact, commune,
+    # approx) ; vides : calculés à la lecture d'après le lieu affiché
+    latitude          = Column(Float, nullable=True)
+    longitude         = Column(Float, nullable=True)
+    precision_lieu    = Column(String(10), nullable=False, default="", server_default="")
 
     # Dernière lettre PDF générée : chemin relatif à LETTRES_PDF_DIR
     # ("user_<id>/lettre_<hex>.pdf"), servie par /api/lettre_pdf/<ref_offre>

@@ -29,6 +29,7 @@ from database.dedup_db import lire_offres_vues, marquer_offres_vues
 from offres import parametres_france_travail as parametres_api
 from shared.config import FT_REGION
 from shared.criteres import criteres_france_travail
+from shared import geo
 from shared.liens import lien_http
 from shared.domaines import domaines_du_grand_domaine, est_grand_domaine
 from shared.intitules_stage import designe_un_stage
@@ -405,6 +406,8 @@ def _normaliser_une(offre: dict) -> dict | None:
         "source":       "France Travail",
         "description":  desc,
         "code_rome":    code_rome(offre),
+        # Lieu pour la distance (D220) : lieuTravail.latitude/longitude, sinon commune
+        **geo.colonnes(geo.lieu_offre_france_travail(offre)),
         "date_trouvee": instant_depuis_api(offre.get("dateCreation")),
         "score":        0,
         "lettre":       "",

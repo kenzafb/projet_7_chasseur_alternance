@@ -9,6 +9,9 @@ let compte = null;    // compte d'envoi (mode test affiché en bandeau)
 let aValider = [];    // entreprises aux emails non validés par l'IA
 let filtre = "pretes";
 let source = "all";   // origine : all | coeur | transverse | lba | autre (D190)
+let distanceMax = "all";   // Moins de N km (D220)
+let triSp = "ordre";       // ordre de traitement | proches (D220) : l'affichage seulement
+let reglageDistance = null;
 const aujourdhui = () => new Date().toLocaleDateString("sv-SE");   // AAAA-MM-JJ, jour local
 
 /* Contacts de l'entreprise dans les autres modes : simple étiquette,
@@ -94,7 +97,7 @@ function ligne(e) {
       <div class="ent__corps">
         <p class="ent__nom">${esc(e.nom || "Entreprise sans nom")}${e.nom_etablissement ? ` <span class="ent__etablissement">· ${esc(e.nom_etablissement)}</span>` : ""}${etiquettesAutresModes(e)}</p>
         <p class="ent__detail ent__origines">${etiquettesOrigine(e)}</p>
-        <p class="ent__detail">${detail}${e.ville ? ` · ${esc(e.ville)}` : ""}</p>
+        <p class="ent__detail">${detail}${e.ville ? ` · ${esc(e.ville)}` : ""}${e.distance ? ` · ${esc(e.distance.texte)}` : ""}</p>
         ${onglet === "pretes" && (e.adresses || []).length > 1 ? `<details class="ent__adresses"><summary>Ses ${e.adresses.length} adresses</summary>${listeAdresses(e.adresses)}</details>`
           : onglet === "pretes" && (e.adresses || []).length ? `<p class="ent__detail">${etiquetteAdresse(e.adresses[0])}</p>` : ""}
         ${boutonLba(e)}
@@ -141,7 +144,7 @@ function rendreTable() {
   if (origine) origine.hidden = filtre === "a_valider";   // toutes origines : aucune adresse oubliée
   const items = filtre === "a_valider" ? lignesAValider()
     : filtre === "faites" ? contactees.filter(deLOrigine).map(ligneContactee)
-    : prochaines.filter(e => ongletDe(e) === filtre && deLOrigine(e)).map(ligne);
+    : trierSp(prochaines.filter(e => ongletDe(e) === filtre && deLOrigine(e) && pres(e))).map(ligne);
   el.innerHTML = items.length ? items.join("") : '<li class="ent-liste__vide">Rien ici pour l\'instant.</li>';
 }
 
@@ -329,15 +332,38 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
+/* Distance (D220) : filtre « Moins de N km » et tri « Plus proches » des
+   prochaines entreprises ; l'ordre de la recherche d'emails et de l'envoi ne change pas */
+const pres = e => distanceMax === "all" || (e.distance && e.distance.km <= Number(distanceMax));
+const trierSp = liste => triSp !== "proches" ? liste : [...liste].sort((a, b) =>
+  (a.distance == null) - (b.distance == null) || (a.distance?.km ?? 0) - (b.distance?.km ?? 0));
+
+async function chargerReglageDistance() {
+  if (reglageDistance) return;
+  try { reglageDistance = await api.distance(); } catch (_) { return; }
+  const aDesPoints = Object.keys(reglageDistance.points || {}).length > 0;
+  const menu = document.querySelector("[data-sp-distance]");
+  const triMenu = document.querySelector("[data-sp-tri]");
+  if (menu) menu.disabled = !aDesPoints;
+  if (triMenu) triMenu.disabled = !aDesPoints;
+  if (menu && aDesPoints && reglageDistance.rayon_km) {
+    menu.value = String(reglageDistance.rayon_km);
+    distanceMax = menu.value;
+  }
+}
+
 export const Spontanees = {
   async charger() {
     try { stats = await api.spStats(); } catch (_) { stats = null; }
     try { compte = (await api.compteEnvoi()).compte; } catch (_) { compte = null; }
     try { aValider = await api.spAValider(); } catch (_) { aValider = []; }
     try { contactees = (await api.suivi()).filter(c => c.type === "spontanee"); } catch (_) { contactees = []; }
+    await chargerReglageDistance();
     if (!this._brancheEssai) {
       document.querySelector("[data-sp-envoi-reel]")?.addEventListener("click", passerEnEnvoiReel);
       document.querySelector("[data-sp-source]")?.addEventListener("change", e => { source = e.target.value; rendreTable(); });
+      document.querySelector("[data-sp-distance]")?.addEventListener("change", e => { distanceMax = e.target.value; rendreTable(); });
+      document.querySelector("[data-sp-tri]")?.addEventListener("change", e => { triSp = e.target.value; rendreTable(); });
       this._brancheEssai = true;
     }
     rendreCampagne();

@@ -627,6 +627,14 @@ async function appliquerModeProfil() {
 }
 
 /* Un champ est-il dans une section visible (pas masquée par le mode) ? */
+/* Adresse reconnue par le service d'adresses, sous chaque champ (D220) */
+function afficherPointsDepart(points) {
+  document.querySelectorAll("[data-point-depart]").forEach(el => {
+    const p = points[el.dataset.pointDepart];
+    el.textContent = p && p.libelle ? `Adresse reconnue : ${p.libelle}` : "";
+  });
+}
+
 function _champVisible(el) {
   const section = el.closest("[data-mode-section]");
   if (!section) return true;                 // hors section mode = toujours visible
@@ -669,6 +677,11 @@ export const Profil = {
       } else {
         el.value = val ?? "";
       }
+    });
+    afficherPointsDepart(rech.points_depart || {});
+    // Sources cochées du mode (D223, D224)
+    document.querySelectorAll("[data-source-opt]").forEach(c => {
+      c.checked = Array.isArray(rech.sources) && rech.sources.includes(c.value);
     });
     const domainesSel = Array.isArray(rech.domaines) ? rech.domaines : [];
     await rendreDomaines(domainesSel, DOMAINES_DU_MODE[mode] || DOMAINES_DU_MODE.alternance,
@@ -745,6 +758,7 @@ export const Profil = {
     rech.permis = [...document.querySelectorAll("[data-permis] input:checked")].map(c => c.value);
     rech.certifications = avecSaisieEnCours("certifications");
     if (_modeProfilCourant === "job") rech.experience_domaines = lireExperiences();
+    rech.sources = [...document.querySelectorAll("[data-source-opt]:checked")].map(c => c.value);
     data.recherche = rech;
     return data;
   },
@@ -768,7 +782,8 @@ export const Profil = {
       if (ok) {
         _reference = JSON.stringify(data);
         CopieProfil.masquerGarde();
-        api.profil().then(p => { afficherNiveau(p.niveau_profil); afficherManquesIA(p.manques_ia); }, () => {});
+        api.profil().then(p => { afficherNiveau(p.niveau_profil); afficherManquesIA(p.manques_ia);
+          afficherPointsDepart(p.recherche?.points_depart || {}); }, () => {});
         afficherCompletude();
       }
       return ok;

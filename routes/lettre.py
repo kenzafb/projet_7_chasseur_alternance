@@ -104,7 +104,9 @@ def api_lettre_apercu(body: Apercu, user: User = Depends(utilisateur_requis), mo
     else:
         exiger_lettre_type(profil)
         lettre = assembler_lettre(offre, profil, paragraphe)
-    return {"html": construire_html(offre, lettre, profil, apercu=True, surligner=paragraphe),
+    # Paragraphe surligné tel qu'il est dans la lettre, typographie comprise (D222)
+    from shared.typographie import typographier
+    return {"html": construire_html(offre, lettre, profil, apercu=True, surligner=typographier(paragraphe)),
             "lettre": lettre if body.paragraphe.strip() or body.lettre else "",
             "a_completer": marqueurs_a_completer(lettre), "infos": infos_lettre(offre, profil.get("lettre_type") or "")}
 

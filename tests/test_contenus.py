@@ -12,6 +12,7 @@ from lettres import redaction as generateur
 from offres import analyse as analyseur
 from lettres.pdf import construire_html
 from shared import config
+from shared.typographie import typographier  # textes attendus en typographie française (D222)
 
 # Traces d'utilisateurs réels (identité, établissements, expériences,
 # préférences personnelles autrefois écrites en dur)
@@ -219,7 +220,7 @@ def test_route_renvoie_l_avertissement(utilisateur, ia):
 def test_assemblage_en_python():
     profil = {**PROFIL, "lettre_type": LETTRE_TYPE}
     lettre = generateur.assembler_lettre({**OFFRE, "lieu": "Lyon"}, profil, "  Mon   paragraphe.  ")
-    assert lettre == "ACME\nLyon\nObjet : Vendeur\nMadame, Monsieur,\nJ'aime ACME.\nMon paragraphe.\nCordialement."
+    assert lettre == typographier("ACME\nLyon\nObjet : Vendeur\nMadame, Monsieur,\nJ'aime ACME.\nMon paragraphe.\nCordialement.")
     ancienne = {**PROFIL, "lettre_type": "Le {date}\n{paragraphe_entreprise}"}       # ancien nom de la balise
     assert generateur.assembler_lettre(OFFRE, ancienne, "P.").endswith("\nP.")
 
@@ -240,7 +241,7 @@ def test_sans_lettre_type_ni_paragraphe_rien_n_est_genere(ia, lettre_type, messa
 # ─── Mail de candidature spontanée ────────────────────────────────────────────
 def test_objet_et_corps_tires_du_profil_du_mode():
     profil = {**PROFIL, "email_objet": "Mon objet\nBcc: x@y.fr", "email_type": "Mon message."}
-    assert envoyeur.objet_et_corps(profil, "job") == ("Mon objet\nBcc: x@y.fr", "Mon message.")
+    assert envoyeur.objet_et_corps(profil, "job") == (typographier("Mon objet\nBcc: x@y.fr"), "Mon message.")
     objet, corps = envoyeur.objet_et_corps(PROFIL, "job")
     assert objet == "Candidature spontanée"
     assert corps.startswith(envoyeur.TRAMES_PAR_DEFAUT["job"])
@@ -265,7 +266,7 @@ def test_objet_du_profil_dans_le_mail_envoye(utilisateur, smtp_simule, monkeypat
     envoyeur.main(user_id, limite=1, mode="job")
     (_, _, to, message), = smtp_simule.messages
     assert to == ["rh@acme.fr"]
-    assert message["Subject"] == "Objet job Bcc: espion@x.fr"   # une seule ligne : pas d'en-tête injecté
+    assert message["Subject"] == typographier("Objet job Bcc: espion@x.fr")   # une seule ligne : pas d'en-tête injecté
     assert message["Bcc"] is None
     assert message.get_content().strip() == "Corps job"
 
@@ -353,8 +354,8 @@ def test_points_forts_tires_du_profil_seulement(mode):
 def test_entreprise_inconnue_formulations_neutres(nom):
     profil = {**PROFIL, "lettre_type": LETTRE_TYPE}
     lettre = generateur.assembler_lettre({**OFFRE, "entreprise": nom, "lieu": "Lyon"}, profil, "P.")
-    assert lettre.startswith("À l'attention du service recrutement\nObjet : Vendeur")
-    assert "J'aime votre entreprise." in lettre and "{" not in lettre
+    assert lettre.startswith(typographier("À l'attention du service recrutement\nObjet : Vendeur"))
+    assert typographier("J'aime votre entreprise.") in lettre and "{" not in lettre
     assert generateur.marqueurs_a_completer(lettre) == []
     assert generateur.infos_lettre({"entreprise": nom}, LETTRE_TYPE) == [
         "Contact de l'entreprise inconnu : la lettre est adressée au service recrutement. Tu peux modifier cette ligne.",

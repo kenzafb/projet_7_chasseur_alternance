@@ -22,6 +22,7 @@ from database.connexion import SessionLocal
 from database.dates import JOUR, JOUR_HEURE, depuis_base, en_texte, maintenant_utc, vers_utc
 from database.models import EmailContacte, Entreprise, EntrepriseMode
 from offres.pages_lba import page_entreprise
+from shared.geo import distances, lieu_entreprise, points_du_profil
 from shared.emails_exclus import email_exclu, filtrer as filtrer_emails_exclus
 from shared.modes import MODE_DEFAUT
 from shared.validation_emails import MANUELLE
@@ -182,6 +183,37 @@ def noms_affiches(e) -> tuple[str, str]:
     return principal or "?", secondaire
 
 
+def lieu_de_l_entreprise(e: Entreprise) -> dict | None:
+    """Lieu de l'établissement (D220) : enregistré à la récupération
+    (geopoint LBA, commune Sirene), sinon d'après son code postal."""
+    extra = e.extra or {}
+    lieu = extra.get("geo")
+    if isinstance(lieu, dict) and lieu.get("latitude") is not None:
+        return lieu
+    return lieu_entreprise(extra.get("code_commune"), e.code_postal, extra.get("departement"))
+
+
+def entreprises_avec_ats(user_id: int) -> list[dict]:
+    """Entreprises de l'utilisateur (tous modes) dont le logiciel de
+    recrutement est connu (D224) : détecté par la recherche d'emails, ou
+    nommé par la page carrières ou le site vérifié déjà enregistrés.
+    [{"id", "nom", "ats"}], dans l'ordre d'insertion."""
+    from offres.ats import detecter_dans_pages
+    db = SessionLocal()
+    try:
+        out = []
+        for e in db.query(Entreprise).filter_by(user_id=user_id).order_by(Entreprise.id):
+            extra = e.extra or {}
+            ats = list(extra.get("ats") or []) or detecter_dans_pages(
+                {}, [extra.get("page_carrieres") or "", ((extra.get("site_verifie") or {}).get("url") or ""),
+                     e.site_web or ""])
+            if ats:
+                out.append({"id": e.id, "nom": noms_affiches(e)[0], "ats": ats})
+        return out
+    finally:
+        db.close()
+
+
 def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
     """Statistiques des entreprises sélectionnées dans un mode."""
     db = SessionLocal()
@@ -205,7 +237,11 @@ def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
         from database.profil_db import lire_profil
         from shared.naf import codes_par_origine, origines
         from shared.tailles import grande_entreprise
-        codes = codes_par_origine(lire_profil(user_id, mode=mode))
+        profil = lire_profil(user_id, mode=mode)
+        codes = codes_par_origine(profil)
+        # Distance aux points de départ du profil (D220)
+        points = points_du_profil(profil)
+        distance = (lambda e: distances(lieu_de_l_entreprise(e), points)) if points else (lambda e: None)
 
         # 5 dernières entreprises contactées : les plus récentes par date d'envoi
         # (à date égale, la dernière sélectionnée d'abord)
@@ -222,6 +258,7 @@ def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
                 "sources": list(e.sources or []),
                 "origines": origines(e.sources, e.naf_rev2, e.naf_2025, codes),
                 "contacts_autres_modes": ailleurs.get(e.id, []),
+                "distance": distance(e),
             }
             for e, m in recentes
         ]
@@ -240,6 +277,7 @@ def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
                 "email_lba": bool(set(e.emails_trouves or []) & set((e.extra or {}).get("emails_lba") or [])),
                 "adresses":  adresses(e),
                 "contacts_autres_modes": ailleurs.get(e.id, []),
+                "distance":  distance(e),
                 "lba":       candidature_lba(e),
                 # Phase 15 : site vérifié (D160), formulaire de contact du site (D161)
                 "site":      ((e.extra or {}).get("site_verifie") or {}).get("url") or "",
@@ -283,7 +321,8 @@ _CHAMPS_EXTRA_SCRAPER = ("telephone", "url_scrapee", "source_recherche", "tentat
                          "autres_noms",   # D167 : sigle, dénominations usuelles, enseignes
                          "denomination",  # D192 : dénomination de l'unité légale (annuaire)
                          "adresse_siege",  # D173 : preuve du site par l'adresse
-                         "page_carrieres")  # D191 : site carrières des grandes entreprises
+                         "page_carrieres",  # D191 : site carrières des grandes entreprises
+                         "ats")             # D224 : logiciel de recrutement (Lever, Greenhouse...)
 
 
 def _codes_naf(d: dict) -> dict:
@@ -721,6 +760,8 @@ def ajouter_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DEFAUT
                 "categorie_juridique": d.get("categorie_juridique", ""),
                 "siege":       d.get("siege"),
                 "autres_noms": d.get("autres_noms") or [],   # D167
+                "code_commune": d.get("code_commune", ""),
+                "geo":         d.get("geo"),                  # D220
             }
             e = Entreprise(
                 user_id        = user_id,
@@ -827,6 +868,7 @@ def _nouvelle_entreprise_lba(user_id: int, d: dict, infos_lba: dict, email: str)
         "departement": d.get("departement", ""),
         "taille":      d.get("taille", ""),
         "lba":         infos_lba,
+        "geo":         d.get("geo"),                          # D220
     }
     if email:
         extra["emails_lba"] = [email]

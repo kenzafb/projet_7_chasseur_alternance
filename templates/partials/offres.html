@@ -27,6 +27,8 @@
               <option value="all">Toutes</option>
               <option value="ft">France Travail</option>
               <option value="lba">La Bonne Alternance</option>
+              <option value="jooble">Jooble</option>
+              <option value="ats">Sites carrières des entreprises</option>
             </select></label>
           <label class="filtre"><span>Lieu</span>
             <select class="filtre-menu" data-foffre="zone">
@@ -51,6 +53,23 @@
               <option value="moyen">Moyen (4 et 5)</option>
               <option value="bas">Faible (moins de 4)</option>
             </select></label>
+          <!-- Distance au domicile ou à l'école (D220) -->
+          <label class="filtre"><span>Distance</span>
+            <select class="filtre-menu" data-foffre="distance">
+              <option value="all">Toutes distances</option>
+              <option value="5">Moins de 5 km</option>
+              <option value="10">Moins de 10 km</option>
+              <option value="15">Moins de 15 km</option>
+              <option value="20">Moins de 20 km</option>
+              <option value="30">Moins de 30 km</option>
+              <option value="50">Moins de 50 km</option>
+            </select></label>
+          <label class="filtre"><span>Trier</span>
+            <select class="filtre-menu" data-tri-offres>
+              <option value="note">Les mieux notées</option>
+              <option value="proches">Plus proches</option>
+            </select></label>
+          <p class="filtre__aide" data-distance-aide hidden>Pour trier et filtrer par distance, indique ton adresse ou celle de ton école dans Mon profil, Ce que tu cherches.</p>
           <!-- Onglet Écartées : par toi (« Pas pour moi ») ou par le Chasseur, avec sa raison -->
           <label class="filtre" data-filtre-ecartees hidden><span>Écartées</span>
             <select class="filtre-menu" data-foffre="ecartees">

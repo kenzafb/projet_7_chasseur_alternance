@@ -112,7 +112,13 @@ def etape_1(profil: dict, mode: str) -> str:
     return ETAPE_1[mode] + (EVITER_STAGE if eviter else "")
 
 
-def messages_jugement(offre: dict, profil: dict, mode: str, longueur: int) -> list[dict]:
+CONSIGNE_FICHE = (
+    "La fiche ci-dessous a été préparée sans IA, par des règles simples : elle peut se tromper. Vérifie-la contre "
+    "le texte de l'offre ; si une compétence est mal lue ou une mission absente du texte, corrige-la dans ton "
+    "jugement. Le texte de l'offre fait foi.")
+
+
+def messages_jugement(offre: dict, profil: dict, mode: str, longueur: int, fiche: dict | None = None) -> list[dict]:
     intro, contexte, _ = REGLES.get(mode, REGLES["alternance"])
     regles = (
         "Décide en suivant ces étapes dans l'ordre ; arrête-toi à la première qui décide.\n"
@@ -128,7 +134,7 @@ def messages_jugement(offre: dict, profil: dict, mode: str, longueur: int) -> li
         f"{intro}\n\n=== PROFIL DU CANDIDAT ===\n{contexte(profil)}\n\n"
         f"=== OFFRE ===\nTitre : {offre.get('titre', '')}\nEntreprise : {offre.get('entreprise', '') or 'non précisée'}\n"
         f"Lieu : {offre.get('lieu', '') or 'non précisé'}\nDescription : {_court(offre.get('description'), longueur)}\n"
-        f"=== FIN ===\n\n{regles}\n\n{POINTS_FORTS}\n"
+        f"=== FIN ===\n\n{_bloc_fiche(fiche)}{regles}\n\n{POINTS_FORTS}\n"
         "domaine : catégorie métier courte, ou exactement « Hors domaine » si l'étape 1 décide.\n"
         "hors_sujet_car : si tu choisis Hors sujet, recopie mot pour mot la phrase du profil qui l'impose "
         "(domaines recherchés, ce qu'il préfère éviter, types de jobs à éviter) ; sinon « aucune ».\n\n"
@@ -138,6 +144,15 @@ def messages_jugement(offre: dict, profil: dict, mode: str, longueur: int) -> li
         '"domaine": "<2 à 4 mots>", "resume": "<12 mots au plus>"}'
     )
     return [{"role": "system", "content": SYSTEME}, {"role": "user", "content": texte}]
+
+
+def _bloc_fiche(fiche: dict | None) -> str:
+    """Fiche préparée sans IA (D225, variante C du banc), ou rien."""
+    if not fiche:
+        return ""
+    from shared.fiche_offre import texte_pour_le_jugement
+    return (f"=== FICHE PRÉPARÉE PAR LE CHASSEUR ===\n{texte_pour_le_jugement(fiche)}\n=== FIN DE LA FICHE ===\n"
+            f"{CONSIGNE_FICHE}\n\n")
 
 
 # ─── Python : contrôle, éligibilité, note, plafonds ───────────────────────────
@@ -277,7 +292,7 @@ def num_ctx_offre(messages_par_appel) -> int:
 
 
 def analyser_offre_v2(offre, profil, mode="alternance", modele=None, essais=2, temperature=0.1,
-                      longueur_jugement=None, longueur_extraction=None, num_ctx=None) -> dict:
+                      longueur_jugement=None, longueur_extraction=None, num_ctx=None, avec_fiche=False) -> dict:
     """Analyse v2 : même format de résultat que offres.analyse.analyser_offre,
     plus « categorie », « extraction », « secondes » (des deux appels). Les
     deux appels lisent la description entière, sous le plafond de sécurité
@@ -289,7 +304,12 @@ def analyser_offre_v2(offre, profil, mode="alternance", modele=None, essais=2, t
     longueur_jugement = longueur_jugement or ia_longueur_description()
     longueur_extraction = longueur_extraction or ia_longueur_description()
     m_extraction = messages_extraction(offre, longueur_extraction)
-    m_jugement = messages_jugement(offre, profil, mode, longueur_jugement)
+    # avec_fiche (D225, banc seulement tant que le défaut ne change pas) : fiche sans IA envoyée au jugement
+    fiche = None
+    if avec_fiche:
+        from shared.fiche_offre import fiche as preparer_fiche
+        fiche = preparer_fiche(offre, profil, mode)
+    m_jugement = messages_jugement(offre, profil, mode, longueur_jugement, fiche=fiche)
     num_ctx = num_ctx_offre((m_extraction, m_jugement)) if num_ctx is None else num_ctx
     extraction = appeler_structure(m_extraction, ExtractionOffre, usage="analyse", modele=modele, essais=essais,
                                    temperature=temperature, num_ctx=num_ctx).model_dump()

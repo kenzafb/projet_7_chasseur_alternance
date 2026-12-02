@@ -10,6 +10,7 @@ import pytest
 
 from lettres import redaction as generateur
 from lettres import pdf
+from shared.typographie import typographier  # textes attendus en typographie française (D222)
 
 PROFIL = {"prenom": "Hélène", "nom": "Dupont", "email": "helene@exemple.fr", "telephone": "06 12 34 56 78",
           "ville": "Paris", "linkedin": "linkedin.com/in/helene", "portfolio": "https://helene.exemple.fr",
@@ -30,7 +31,7 @@ def test_le_pdf_reprend_la_lettre_de_la_page(offre):
     lettre = generateur.assembler_lettre(offre, PROFIL, "Votre projet m'attire.")
     parties = pdf.decouper_lettre(offre, lettre, PROFIL)
     assert parties["destinataire"] == generateur.contact_entreprise(offre)
-    assert parties["objet"] == "Objet : Candidature en alternance, Alternance Business Analyst"
+    assert parties["objet"] == typographier("Objet : Candidature en alternance, Alternance Business Analyst")
     assert parties["date"] == f"Le {generateur.date_du_jour()}"
     assert parties["corps"][0] == "Madame, Monsieur," and parties["autres"] == []
     html = pdf.construire_html(offre, lettre, PROFIL)
@@ -42,10 +43,10 @@ def test_le_pdf_reprend_la_lettre_de_la_page(offre):
 
 def test_entreprise_inconnue_meme_formulation_partout():
     lettre = generateur.assembler_lettre(INCONNUE, PROFIL, "P.")
-    assert lettre.startswith("À l'attention du service recrutement\n\nLe ")
+    assert lettre.startswith(typographier("À l'attention du service recrutement\n\nLe "))
     assert "rejoindre votre entreprise." in lettre and "Inconnue" not in lettre
     html = pdf.construire_html(INCONNUE, lettre, PROFIL)
-    assert html.count("À l&#x27;attention du service recrutement") == 1
+    assert html.count("À l\u2019attention du service recrutement") == 1   # en-tête du PDF et lettre : même texte
     assert "Inconnue" not in html and "{" not in _texte_html(html)
 
 
@@ -54,7 +55,7 @@ def test_lettre_type_sans_en_tete_le_pdf_l_ajoute():
     objet ajoutés, avec les mêmes règles que la page."""
     lettre = "Madame, Monsieur,\n\nTexte de la lettre.\n\nCordialement."
     parties = pdf.decouper_lettre(INCONNUE, lettre, PROFIL)
-    assert parties["destinataire"] == "À l'attention du service recrutement"
+    assert parties["destinataire"] == typographier("À l'attention du service recrutement")
     assert parties["date"] == f"Paris, le {generateur.date_du_jour()}"
     assert parties["objet"] == "Candidature : Alternance Business Analyst"
     assert pdf.decouper_lettre({"titre": ""}, lettre, {})["objet"] == "Candidature"
@@ -95,7 +96,7 @@ def test_portfolio_toujours_possible_dans_le_texte():
     lettre = generateur.assembler_lettre(OFFRE, profil, "P.")
     html = pdf.construire_html(OFFRE, lettre, profil)
     corps = html[html.index('class="corps"'):]
-    assert "Mon portfolio : https://helene.exemple.fr" in corps
+    assert typographier("Mon portfolio : https://helene.exemple.fr") in corps
     assert "https://helene.exemple.fr" not in html[:html.index('class="corps"')]
 
 
@@ -131,7 +132,7 @@ def test_pdf_genere(tmp_path):
     if shutil.which("pdftotext"):
         texte = subprocess.run(["pdftotext", "-layout", str(tmp_path / relatif), "-"],
                                capture_output=True, text=True).stdout
-        assert "À l'attention du service recrutement" in texte and "Inconnue" not in texte
+        assert typographier("À l'attention du service recrutement") in texte and "Inconnue" not in texte
         assert texte.index("Hélène Dupont") < texte.index("service recrutement") < texte.index("Objet :")
 
 

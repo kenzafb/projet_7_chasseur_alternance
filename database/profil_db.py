@@ -129,7 +129,15 @@ def sauvegarder_profil(user_id: int, donnees: dict, mode: str = "alternance") ->
         if "email" in donnees and "email_contact" not in donnees:
             donnees = {**donnees, "email_contact": donnees["email"]}
         if "recherche" in donnees:
-            donnees = {**donnees, "recherche": normaliser_recherche(donnees["recherche"])}
+            from shared.geocodage import points_depart
+            rech = normaliser_recherche(donnees["recherche"])
+            # Points de départ situés ici seulement, adresse nouvelle ou modifiée (D220) ;
+            # adresse non reconnue : ErreurUtilisateur, rien n'est écrit
+            if points := points_depart(p.recherche or {}, rech):
+                rech["points_depart"] = points
+            else:
+                rech.pop("points_depart", None)
+            donnees = {**donnees, "recherche": rech}
         for champ in champs_texte:
             if champ in donnees:
                 setattr(p, champ, donnees[champ] or "")

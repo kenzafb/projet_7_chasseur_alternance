@@ -225,8 +225,9 @@ def envoyer_message(compte: dict, message: EmailMessage, destinataires: list[str
 
 # ─── Message ──────────────────────────────────────────────────────────────────
 def _une_ligne(texte: str) -> str:
-    """Pas de retour à la ligne dans un en-tête (injection d'en-têtes)."""
-    return " ".join((texte or "").split())
+    """Pas de retour à la ligne dans un en-tête (injection d'en-têtes) : tout
+    blanc réduit à une espace, sauf l'espace insécable de la typographie (D222)."""
+    return " ".join(m for m in re.split(r"[^\S\u00a0\u202f]+", texte or "") if m)
 
 
 def construire_message(compte: dict, destinataires: list[str], objet: str, corps: str,

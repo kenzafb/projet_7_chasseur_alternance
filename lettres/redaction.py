@@ -27,6 +27,7 @@ from shared.ia import appeler_structure
 from shared.offres import DESTINATAIRE_INCONNU, ENTREPRISE_INCONNUE, INFO_DESTINATAIRE_INCONNU, \
     INFO_ENTREPRISE_INCONNUE, entreprise_connue
 from shared.schemas_ia import ParagrapheIA
+from shared.typographie import typographier
 
 # Exemples de lettre type par mode, proposés dans le profil (bouton « Partir
 # d'un exemple ») : génériques, sans date, sans diplôme, sans accord de genre.
@@ -161,9 +162,11 @@ def contact_entreprise(offre) -> str:
     """Bloc destinataire écrit en Python, le même dans la lettre et dans son
     PDF : nom de l'entreprise puis lieu ; entreprise inconnue : « À
     l'attention du service recrutement » (D138, remplace D108)."""
+    # Typographie de la lettre (D222) : le même texte dans l'en-tête du PDF et dans la lettre
     if not entreprise_connue(offre):
-        return DESTINATAIRE_INCONNU
-    return "\n".join(x for x in ((offre.get("entreprise") or "").strip(), (offre.get("lieu") or "").strip()) if x)
+        return typographier(DESTINATAIRE_INCONNU)
+    return typographier("\n".join(x for x in ((offre.get("entreprise") or "").strip(),
+                                               (offre.get("lieu") or "").strip()) if x))
 
 
 def infos_lettre(offre, modele: str) -> list[str]:
@@ -297,25 +300,58 @@ def nombre_de_mots(texte: str) -> int:
     return len((texte or "").split())
 
 
+class ParagrapheRefuse(ErreurUtilisateur):
+    """Paragraphe qui cite, même au second essai, une entreprise, un outil,
+    un langage ou une compétence absents du profil (D221)."""
+
+    def __init__(self, trouvees: list[dict]):
+        from shared.anti_invention import message_refus
+        self.trouvees = trouvees
+        super().__init__(message_refus(trouvees))
+
+
+def consigne_sans_invention(trouvees: list[dict]) -> str:
+    """Ajout au prompt du second essai : termes à ne plus citer (D221)."""
+    termes = ", ".join(f"« {t['terme']} »" for t in trouvees)
+    return (f"\n\nIMPORTANT : ta réponse précédente citait {termes}, que le profil ne contient pas. N'emploie "
+            "aucun de ces mots, ni aucune entreprise, aucun outil, aucun langage ou aucune compétence absents "
+            "du profil. Tu peux parler des missions de l'offre sans dire que la personne les maîtrise déjà.")
+
+
 def rediger_paragraphe_verifie(offre, profil, mode="alternance", modele=None, essais=2,
-                               lettre_type=None) -> tuple[str, str]:
-    """(paragraphe nettoyé, avertissement). Plus de MOTS_MAX mots : redemandé
-    une fois ; encore trop long, gardé avec un avertissement. Profil
-    incomplet ou lettre type sans {paragraphe} : erreur 400 AVANT tout
+                               lettre_type=None, controle=True) -> tuple[str, str]:
+    """(paragraphe nettoyé, avertissement). Deux rédactions au plus :
+      - le paragraphe cite une entreprise, un outil, un langage ou une
+        compétence absents du profil (shared/anti_invention.py, D221) :
+        redemandé une fois, avec ces termes interdits ; encore inventé :
+        ParagrapheRefuse (400), rien n'est proposé ;
+      - plus de MOTS_MAX mots : redemandé une fois ; encore trop long, gardé
+        avec un avertissement (D109).
+    Profil incomplet ou lettre type sans {paragraphe} : erreur 400 AVANT tout
     appel à l'IA (lettre_type donnée : pas de contrôle du profil, pour le
-    script de vérification). Les erreurs de l'IA remontent."""
+    script de vérification). controle=False : pas de contrôle des
+    inventions (scripts qui comparent la sortie brute des modèles). Les
+    erreurs de l'IA remontent."""
+    from shared.anti_invention import inventions
     if lettre_type is None:
         exiger_profil(profil, CHAMPS_IDENTITE)
         lettre_type = exiger_lettre_type(profil)
     messages = construire_messages_paragraphe(offre, profil, mode, lettre_type)
-    texte = ""
-    for _ in range(2):
+    texte, trouvees = "", []
+    for essai in range(2):
         reponse = appeler_structure(messages, ParagrapheIA, usage="lettre", modele=modele, essais=essais,
                                     temperature=0.6)
         texte = nettoyer_paragraphe(reponse.paragraphe) or reponse.paragraphe
+        trouvees = inventions(texte, profil, offre, lettre_type) if controle else []
+        if trouvees:
+            messages = messages[:-1] + [{**messages[-1], "content": messages[-1]["content"]
+                                         + consigne_sans_invention(trouvees)}]
+            continue
         if nombre_de_mots(texte) <= MOTS_MAX:
-            return texte, ""
-    return texte, (f"Paragraphe long ({nombre_de_mots(texte)} mots, {MOTS_MAX} au plus attendus) : "
+            return typographier(texte), ""
+    if trouvees:
+        raise ParagrapheRefuse(trouvees)
+    return typographier(texte), (f"Paragraphe long ({nombre_de_mots(texte)} mots, {MOTS_MAX} au plus attendus) : "
                    "raccourcis-le avant de l'insérer, ou régénère-le.")
 
 
@@ -328,11 +364,12 @@ def assembler_lettre(offre, profil, paragraphe: str) -> str:
     if not paragraphe:
         raise ErreurUtilisateur("Le paragraphe personnalisé est vide : écris-le ou fais-le rédiger avant de "
                                 "l'insérer dans la lettre.")
-    # Nom inconnu (« Inconnue », vide) : formulations neutres (D138)
-    return modele.format(entreprise=(offre.get("entreprise") or "").strip() if entreprise_connue(offre)
+    # Nom inconnu (« Inconnue », vide) : formulations neutres (D138) ; typographie
+    # française sur toute la lettre, balises et adresses à l'abri (D222)
+    return typographier(modele.format(entreprise=(offre.get("entreprise") or "").strip() if entreprise_connue(offre)
                          else ENTREPRISE_INCONNUE,
                          poste=(offre.get("titre") or "").strip() or "le poste proposé",
                          date=date_du_jour(), contact_entreprise=contact_entreprise(offre),
                          paragraphe=paragraphe, paragraphe_entreprise=paragraphe,
                          # Portfolio vide : la balise reste visible, à compléter (D125, comme D108)
-                         portfolio=(profil.get("portfolio") or "").strip() or "{portfolio}")
+                         portfolio=(profil.get("portfolio") or "").strip() or "{portfolio}"))

@@ -36,9 +36,15 @@ réponse brute du modèle et le résultat final, par offre et par essai).
 """
 
 import argparse
+import os
 import statistics
+import sys
 import time
 from collections import Counter
+
+# --sans-env : aucun .env lu (shared/config.py le charge à l'import), réglages IA par défaut
+if "--sans-env" in sys.argv:
+    os.environ["CHASSEUR_ENV_FILE"] = os.devnull
 
 from commun import (RANG, activer_ia, categorie_du_resultat, charger_prompt, charger_reference,
                     ecart_type, moyenne, profil_de)  # noqa: E402
@@ -72,6 +78,29 @@ def analyser_v2(offre, profil, mode, modele, temperature, construire=None):
     res["score_modele"] = res["categorie"]
     brut = {"extraction": res.pop("extraction"), "categorie": res["categorie"]}
     return res, brut, res.pop("secondes")
+
+
+def analyser_v2_fiche(offre, profil, mode, modele, temperature, construire=None):
+    """Variante C (D225) : v2, la fiche sans IA envoyée au jugement, à vérifier contre le texte."""
+    from offres.analyse_v2 import analyser_offre_v2
+    res = analyser_offre_v2(offre, profil, mode, modele=modele, essais=1, temperature=temperature, avec_fiche=True)
+    res["score_modele"] = res["categorie"]
+    brut = {"extraction": res.pop("extraction"), "categorie": res["categorie"]}
+    return res, brut, res.pop("secondes")
+
+
+def analyser_fiche(offre, profil, mode, modele=None, temperature=None, construire=None):
+    """Variante B (D225) : note déterministe de la fiche seule, règles Python seules, sans IA."""
+    from shared.eligibilite import extraits_python, raisons_sans_ia
+    from shared.fiche_offre import fiche
+    debut = time.monotonic()
+    f = fiche(offre, profil, mode)
+    raisons = raisons_sans_ia(offre, profil, mode)
+    ex = extraits_python(offre, profil, mode)
+    res = {"score": f["note"], "eligible": not raisons, "points_faibles": [f"Inéligible : {r}" for r in raisons],
+           "niveau_requis": ex["niveau_requis"], "niveau_exigence": ex["niveau_exigence"], "score_modele": f["note"]}
+    return res, {"fiche": {k: f[k] for k in ("competences", "missions", "mesures", "a_eviter", "note")},
+                 "score": f["note"]}, time.monotonic() - debut
 
 
 def mesurer(lignes: list[dict], ref) -> dict:
@@ -125,11 +154,16 @@ def main(argv=None) -> int:
     ap.add_argument("--mode", help="seulement les offres de ce mode")
     ap.add_argument("--max", type=int, help="offres au plus")
     ap.add_argument("--annotees", action="store_true", help="seulement les offres annotées")
-    ap.add_argument("--version", choices=["v1", "v2"], default="v1",
-                    help="prompt d'analyse : v1 (un appel) ou v2 (extraction puis jugement, D170)")
+    ap.add_argument("--version", choices=["v1", "v2", "fiche", "v2_fiche"], default="v1",
+                    help="v1 (un appel), v2 (extraction puis jugement, D170), fiche (note déterministe seule, "
+                         "sans IA, D225), v2_fiche (v2 avec la fiche envoyée au jugement, D225)")
+    ap.add_argument("--sans-env", action="store_true", help="réglages IA par défaut, sans lire le .env")
     args = ap.parse_args(argv)
 
-    activer_ia()
+    if args.sans_env:
+        os.environ["ANALYSE_IA"] = "true"
+    else:
+        activer_ia()
     from shared.config import modele_ia
     from shared.eligibilite import niveau_du_profil
     from shared.ia import ErreurIABloquante, ErreurIAPassagere, verifier_demarrage
@@ -139,12 +173,16 @@ def main(argv=None) -> int:
     offres = [o for o in ref["offres"] if (not args.mode or o["mode"] == args.mode)
               and (not args.annotees or any(v not in (None, "") for v in (o.get("attendu") or {}).values()))]
     offres = offres[:args.max] if args.max else offres
-    print(f"Modèle {modele}, prompt {args.prompt or args.version}, {len(offres)} offres, IA_* du .env lus")
-    print(f"Test de démarrage : {verifier_demarrage(modele):.1f} s")
+    print(f"Modèle {modele}, prompt {args.prompt or args.version}, {len(offres)} offres, "
+          + ("réglages IA par défaut (.env non lu)" if args.sans_env else "IA_* du .env lus"))
+    if args.version != "fiche":
+        print(f"Test de démarrage : {verifier_demarrage(modele):.1f} s")
 
-    appel = analyser_v2 if args.version == "v2" else analyser
+    appel = {"v2": analyser_v2, "fiche": analyser_fiche, "v2_fiche": analyser_v2_fiche}.get(args.version, analyser)
     resultats = {"le": maintenant(), "modele": modele, "version": args.version,
-                 "prompt": args.prompt or ("offres.analyse_v2" if args.version == "v2" else "offres.analyse.construire_messages"),
+                 "prompt": args.prompt or {"v2": "offres.analyse_v2", "fiche": "shared.fiche_offre (sans IA)",
+                                           "v2_fiche": "offres.analyse_v2 avec la fiche"}.get(
+                     args.version, "offres.analyse.construire_messages"),
                  "reference": args.reference, "essais": args.essais, "par_temperature": {}}
     for t in [float(x) for x in args.temperatures.split(",")]:
         lignes = []
