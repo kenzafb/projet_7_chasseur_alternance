@@ -43,6 +43,7 @@ shared/                 Règles sans IA et outils communs
   eligibilite.py          Niveau, durée, dates, diplôme préparé en alternance (D178, D195)
   exigences.py            Permis, expérience, certifications, diplôme d'État lus dans les champs structurés (D169)
   validation_emails.py    Tri des adresses : règles d'abord, l'IA seulement pour les douteuses
+  destinataire.py         Une adresse par entreprise et par envoi : recrutement, contact français, autre ; secours après bounce (D228)
   naf.py, domaines.py     Domaines du profil -> codes NAF Sirene ; origine d'une entreprise (D190)
   geo.py, geocodage.py    Distance au domicile et à l'école (D220) ; adresses situées par l'API Adresse
   anti_invention.py       Paragraphe de lettre : entreprises, outils et compétences absents du profil (D221)
