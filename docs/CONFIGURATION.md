@@ -31,8 +31,9 @@ La base, `UPLOADS_DIR` et `LETTRES_PDF_DIR` sont à sauvegarder ensemble. La bas
 | `LBA_API_KEY` | Clé de l'API de La Bonne Alternance (api.apprentissage.beta.gouv.fr), mode alternance. | vide |
 | `INSEE_API_KEY` | Clé de l'API Sirene 3.11 (portail-api.insee.fr), pour les entreprises à contacter. | vide |
 | `RECHERCHE_BACKENDS` | Moteurs de recherche web (bibliothèque ddgs) essayés dans l'ordre pour trouver le site d'une entreprise, séparés par des virgules ; le suivant seulement si le précédent refuse ou ne trouve rien (D187). Noms : `brave`, `mojeek`, `duckduckgo`, `yahoo`, `yandex`, `google`. | `brave, mojeek, duckduckgo, yahoo, yandex` |
-| `JOOBLE_API_KEY` | Clé de l'API de Jooble pour la France (fr.jooble.org), source cochée dans le profil (D223). | vide |
+| `JOOBLE_API_KEY` | Clé de l'API de Jooble, source cochée dans le profil (D223). | vide |
 | `JOOBLE_URL` | Adresse de l'API Jooble ; la clé y est ajoutée. | `https://jooble.org/api/` (pas `fr.jooble.org`, qui répond 403, D243) |
+| `JOOBLE_LIEUX` | Lieux demandés à Jooble, séparés par des virgules (D246). Chaque lieu est essayé avec chaque mot-clé, dans la limite de 3 requêtes par mode et par recherche ; seules les offres placées en Île-de-France sont gardées (D244). « Île-de-France » ne ramène que des offres « France », sans commune. | `Paris` |
 | `JOOBLE_PLAFOND_JOUR` | Requêtes Jooble par jour au plus, application et campagne confondues, remises à zéro à minuit UTC ; jamais plus de 100 (offre gratuite). | `80` |
 | `GEOCODAGE_URL` | Service d'adresses qui situe les points de départ du profil (domicile, école), une fois à l'enregistrement (D220). Même format que l'API Adresse. | `https://api-adresse.data.gouv.fr/search/` |
 | `NOMENCLATURE_NAF` | `NAFRev2` ou `NAF2025` pour forcer la nomenclature cherchée sur Sirene. Vide (conseillé) : NAF rév. 2 jusqu'au 31 décembre 2026, NAF 2025 à partir du 1er janvier 2027. | vide |

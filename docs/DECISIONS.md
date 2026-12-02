@@ -1504,3 +1504,16 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
   - 167 offres (aucune n'a de coordonnées enregistrées, toutes sont placées par leur lieu affiché) : 0,05 km au plus ;
   - aucun lieu gagné ni perdu ;
   - aucun profil n'a de point de départ géocodé, donc aucune distance affichée ne change aujourd'hui.
+
+### D246. Jooble gardé, interrogé avec le lieu « Paris »
+
+- **Mesure du 2026-12-02**, avec `--lieux "Paris"` :
+  - stage : 46 offres reçues, 2 gardées ;
+  - job : 41 reçues, 5 gardées ;
+  - 0 doublon avec France Travail.
+
+  Avec « Île-de-France », aucune offre n'était gardée : Jooble ne renvoyait que des offres situées « France », sans commune (D244). **Décision : on garde Jooble.**
+- **Réglage `JOOBLE_LIEUX`** : liste séparée par des virgules, défaut `Paris`. La recherche d'offres de l'application essaie chaque lieu avec chaque mot-clé, page par page. `mesurer_jooble.py` prend le même défaut.
+- **Filtre** : celui de la mesure, `jooble.normaliser` (mode, puis lieu d'Île-de-France lu dans le champ, le titre ou l'extrait, D244). « Paris » demandé ne vaut pas lieu : chaque offre doit être placée en Île-de-France.
+- **Quota** : au plus 3 requêtes par mode et par recherche, tous lieux et mots-clés confondus (au lieu de 10), et toujours dans le plafond du jour (`JOOBLE_PLAFOND_JOUR`, compteur partagé). Le journal donne les lieux interrogés.
+- **Campagne** : elle ne fait que des candidatures spontanées et ne cherche pas d'offres. Elle n'appelle donc pas Jooble et n'est pas changée.
