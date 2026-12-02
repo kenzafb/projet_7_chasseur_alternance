@@ -24,6 +24,10 @@ Reprise des réponses déjà en base (D235, D236, D237), en deux temps.
      pas faite pour les candidatures, elle sera invalidée, et sa
      confirmation par l'archive retirée.
 
+   - D241 liens mal coupés : un lien déjà noté qui prolonge le lien de la
+     partie HTML (mot collé à l'URL) est remplacé par le lien juste, la
+     case « fait » gardée.
+
    Sortie : le plan (JSON, droits 600, sans aucun texte de mail) et son
    empreinte. La base est ouverte en lecture seule ; rien n'est écrit.
 
@@ -173,7 +177,7 @@ def construire_plan(base: Path, user_id: int, compte: dict | None, mboxes: list[
     lus = lire_mails({r["message_id"] for r in reponses}, mboxes, compte, fabrique)
     plan = {"utilisateur": user_id, "cree_le": datetime.now().isoformat(timespec="seconds"),
             "sources": lus["sources"], "seen_changes": lus["seen_changes"], "commandes": lus["commandes"],
-            "dates": [], "dates_resume": {}, "actions": [], "non_destinees": [], "autres_examinees": 0,
+            "dates": [], "dates_resume": {}, "actions": [], "liens_corriges": [], "non_destinees": [], "autres_examinees": 0,
             "ia_erreurs": 0, "introuvables": 0}
     resume = {"juste": 0, "a_corriger": 0, "incoherente": 0, "sans_date": 0, "introuvable": 0}
     for r in reponses:
@@ -189,9 +193,19 @@ def construire_plan(base: Path, user_id: int, compte: dict | None, mboxes: list[
         if r["type"] not in ("humaine", "automatique"):
             continue
         texte = mail.texte(msg)
-        if not r["actions"] and r["entreprise_id"]:
-            trouvees = actions_mod.extraire(texte, deja_visees=r["destinataires"], mon_adresse=(compte or {}).get("adresse", ""),
-                                            site=r["site"])
+        trouvees = actions_mod.extraire(texte, deja_visees=r["destinataires"], mon_adresse=(compte or {}).get("adresse", ""),
+                                        site=r["site"], html=mail.texte_html(msg)) if r["entreprise_id"] else []
+        if r["actions"]:
+            # D241 : lien déjà noté mais mal coupé (mot collé à l'URL) → le lien juste, « fait » gardé
+            nouveaux = [a["valeur"] for a in trouvees if a["type"] == "lien"]
+            for i, a in enumerate(r["actions"]):
+                if a.get("type") != "lien" or a["valeur"] in nouveaux:
+                    continue
+                justes = [n for n in nouveaux if a["valeur"].startswith(n) and len(n) < len(a["valeur"])]
+                if len(justes) == 1:
+                    plan["liens_corriges"].append({"id": r["id"], "nom": r["nom"], "index": i,
+                                                   "avant": a["valeur"], "apres": justes[0]})
+        elif r["entreprise_id"]:
             if trouvees:
                 plan["actions"].append({"id": r["id"], "entreprise_id": r["entreprise_id"], "nom": r["nom"],
                                         "mode": r["mode"], "type": r["type"], "actions": trouvees})
@@ -227,6 +241,9 @@ def texte_plan(plan: dict) -> str:
     for a in plan["actions"]:
         t.append(f"  - {a['nom'] or '?'} [{a['mode']} {a['type']}] : "
                  + " ; ".join(f"{x['type']} {x['valeur'] or '(site de l’entreprise inconnu)'}" for x in a["actions"]))
+    t.append(f"D241 liens mal coupés déjà en base : {len(plan.get('liens_corriges', []))}")
+    for c in plan.get("liens_corriges", []):
+        t.append(f"  - {c['nom'] or '?'} : {c['avant']} → {c['apres']}")
     t.append(f"D237 adresse non destinée : {plan['autres_examinees']} réponse(s) « autre » ou « redirection » relue(s) par l'IA, "
              f"{len(plan['non_destinees'])} à invalider" + (f", {plan['ia_erreurs']} erreur(s) d'IA" if plan["ia_erreurs"] else ""))
     for n in plan["non_destinees"]:
@@ -271,7 +288,7 @@ def appliquer_plan(user_id: int, plan: dict) -> dict:
     from database.connexion import SessionLocal
     from database.models import ReponseMail
     bilan = {"dates": 0, "dates_changees_depuis": 0, "actions": 0, "adresses_donnees": 0, "invalidees": 0,
-             "confirmations_retirees": 0}
+             "confirmations_retirees": 0, "liens_corriges": 0}
     db = SessionLocal()
     try:
         for d in plan["dates"]:
@@ -289,6 +306,13 @@ def appliquer_plan(user_id: int, plan: dict) -> dict:
             bilan["actions"] += 1
             if r.entreprise_id:
                 bilan["adresses_donnees"] += boite_db.noter_adresses_donnees(db, user_id, r.entreprise_id, r.actions)
+        for c in plan.get("liens_corriges", []):
+            r = db.get(ReponseMail, c["id"])
+            acts = [dict(a) for a in (r.actions or [])] if r is not None and r.user_id == user_id else []
+            if c["index"] < len(acts) and acts[c["index"]].get("valeur") == c["avant"]:
+                acts[c["index"]]["valeur"] = c["apres"]
+                r.actions = acts
+                bilan["liens_corriges"] += 1
         for n in plan["non_destinees"]:
             r = db.get(ReponseMail, n["id"])
             if r is None or r.user_id != user_id or not n["adresse"]:

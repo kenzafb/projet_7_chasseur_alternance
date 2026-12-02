@@ -229,6 +229,17 @@ def _sans_html(html: str) -> str:
     return _html.unescape(texte)
 
 
+def texte_html(msg: Message) -> str:
+    """Texte de la première partie HTML ("" sans HTML), balises remplacées
+    par des blancs : sert à couper les liens au bon endroit (D241), la
+    partie texte générée par certains logiciels collant le mot suivant à
+    l'URL. Jamais gardé."""
+    for partie in msg.walk():
+        if partie.get_content_type() == "text/html" and not str(partie.get("Content-Disposition") or "").startswith("attachment"):
+            return _sans_html(_texte_brut(partie))
+    return ""
+
+
 def texte_complet(msg: Message) -> str:
     """Tout le texte du mail, citation comprise (jamais gardé : sert à
     retrouver l'adresse visée, D237)."""
