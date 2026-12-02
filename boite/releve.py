@@ -185,7 +185,8 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
         d = _base(uid, msg, type_, r, maintenant)
         c = r["candidature"]
         d["actions"] = actions.extraire(mail.texte(msg), deja_visees=c["adresses"] if c else (),
-                                        mon_adresse=mon_adresse, site=c.get("site", "") if c else "")
+                                        mon_adresse=mon_adresse, site=c.get("site", "") if c else "",
+                                        html=mail.texte_html(msg))
         if type_ == mail.AUTOMATIQUE:
             compteurs["automatiques"] += 1
             decisions.append(d)

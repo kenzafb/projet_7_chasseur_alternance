@@ -442,7 +442,9 @@ def test_releve_complet_telegram_positive_actions_et_relance_une_fois(suivi):
                          entetes={"Auto-Submitted": "auto-replied"}))
     tg = FauxTelegram()
     r = lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
-    assert r["sauvegarde"] is None or r["sauvegarde"].exists()
+    # Sauvegarde de la base faite (du nouveau), dans le DATA_DIR du test, jamais dans data/ (D241)
+    assert r["sauvegarde"].exists() and r["sauvegarde"].is_relative_to(config.DATA_DIR)
+    assert not r["sauvegarde"].is_relative_to(config.BASE_DIR / "data")
     assert len(tg.textes) == 3 and not any("Secret" in t for t in tg.textes)
     assert tg.textes[0].startswith("🎉") and "recrutement@mc2i.fr" in tg.textes[1] and tg.textes[2].startswith("🔁")
     tg2 = FauxTelegram()
@@ -540,3 +542,76 @@ def test_reprise_plan_depuis_la_boite_puis_la_sauvegarde(suivi, tmp_path):
     mbox.with_suffix(".manifeste.json").write_text(json.dumps([{"message_id": r.message_id, "sha256": "0" * 64}]))
     with pytest.raises(SystemExit, match="manifeste"):
         construire_plan(chemin_sqlite(), uid, _compte_complet(uid), [str(mbox)], serveur.fabrique)
+
+
+# ─── D241 : lien coupé au bon endroit ─────────────────────────────────────────
+def test_lien_colle_au_mot_suivant_coupe_par_la_partie_html():
+    texte = "Postulez ici https://jobs.fiducial.fr/Nous rejoindre, ou https://sonos.wd1.myworkdayjobs.com/Sonos merci"
+    html = mail_mod_html('Postulez ici <a href="x">https://jobs.fiducial.fr/</a><br />Nous rejoindre, '
+                         'ou https://sonos.wd1.myworkdayjobs.com/Sonos merci')
+    assert [a["valeur"] for a in actions.extraire(texte, html=html)] == [
+        "https://jobs.fiducial.fr/", "https://sonos.wd1.myworkdayjobs.com/Sonos"]   # l'URL juste n'est pas coupée
+    assert [a["valeur"] for a in actions.extraire(texte)][0] == "https://jobs.fiducial.fr/Nous"   # sans HTML : inchangé
+
+
+def mail_mod_html(html: str) -> str:
+    from email.message import EmailMessage
+
+    from boite import mail as mail_mod
+    m = EmailMessage()
+    m.set_content("texte")
+    m.add_alternative(html, subtype="html")
+    return mail_mod.texte_html(m)
+
+
+def test_releve_coupe_le_lien_d_un_mail_texte_et_html(suivi):
+    from email.message import EmailMessage
+    from email.utils import format_datetime, make_msgid
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Fiducial", ["contact@fiducial.fr"])
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"], m["Date"] = "contact@fiducial.fr", MOI, "Re", format_datetime(IL_Y_A_2J)
+    m["Message-ID"], m["In-Reply-To"] = make_msgid(domain="fiducial.fr"), ids["stage"]
+    m["Auto-Submitted"] = "auto-replied"
+    m.set_content("Candidatez sur https://jobs.fiducial.fr/Nous rejoindre")
+    m.add_alternative('<p>Candidatez sur https://jobs.fiducial.fr/<br/>Nous rejoindre</p>', subtype="html")
+    serveur.ajouter(m.as_bytes())
+    (d,) = faire(uid, serveur)["decisions"]
+    assert d["actions"] == [{"type": "lien", "valeur": "https://jobs.fiducial.fr/", "faite": False}]
+
+
+def test_reprise_corrige_un_lien_deja_en_base_en_gardant_fait(suivi):
+    from scripts.reprendre_reponses import appliquer_plan
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Fiducial", ["contact@fiducial.fr"])
+    serveur.ajouter(mail("contact@fiducial.fr", "Re", "Bonjour", repond_a=ids["stage"],
+                         entetes={"Auto-Submitted": "auto-replied"}))
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    (r,) = _reponses(uid)
+    with SessionLocal() as db:
+        db.get(ReponseMail, r.id).actions = [{"type": "lien", "valeur": "https://jobs.fiducial.fr/Nous", "faite": True}]
+        db.commit()
+    plan = {"dates": [], "actions": [], "non_destinees": [], "liens_corriges": [
+        {"id": r.id, "index": 0, "avant": "https://jobs.fiducial.fr/Nous", "apres": "https://jobs.fiducial.fr/"},
+        {"id": r.id, "index": 0, "avant": "https://autre.fr/x", "apres": "https://autre.fr/"}]}   # changé depuis : rien
+    assert appliquer_plan(uid, plan)["liens_corriges"] == 1
+    (r,) = _reponses(uid)
+    assert r.actions == [{"type": "lien", "valeur": "https://jobs.fiducial.fr/", "faite": True}]
+
+
+def test_minuteur_telegram_en_envoi_seulement(suivi, monkeypatch):
+    """scripts/boite.py --appliquer --telegram (le minuteur) : sendMessage
+    seulement, jamais getUpdates (les clics restent à la campagne)."""
+    from scripts import boite as script
+    from shared import telegram
+    uid, serveur, _ = suivi
+    _, a = entreprise(uid, "Delta", ["jobs@delta.fr"])
+    entreprise(uid, "Vieille", ["rh@vieille.fr"], quand=IL_Y_A_20J)
+    serveur.ajouter(mail("jobs@delta.fr", "Re", "Pouvons-nous convenir d'un entretien jeudi ? Voir https://jobs.delta.fr",
+                         repond_a=a["stage"]))
+    methodes = []
+    client = telegram.Telegram("J", "42")
+    monkeypatch.setattr(client, "_appeler", lambda methode, charge, attente=0: methodes.append(methode) or {"message_id": 1})
+    monkeypatch.setattr(telegram, "depuis_env", lambda: client)
+    assert script.main(["--utilisateur", str(uid), "--appliquer", "--telegram"], fabrique=serveur.fabrique) == 0
+    assert methodes and set(methodes) == {"sendMessage"}

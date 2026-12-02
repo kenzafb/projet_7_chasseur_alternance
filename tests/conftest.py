@@ -7,7 +7,8 @@ Isolation complète :
     par `alembic upgrade head` dans un modèle, recopié avant chaque test ;
   - IA, SMTP et tout accès réseau sont neutralisés : un appel non prévu
     fait échouer le test au lieu de partir sur Internet ;
-  - PDF et pièces jointes écrits dans un dossier temporaire, jamais dans data/.
+  - DATA_DIR, PDF, pièces jointes, sauvegardes de la base : dossiers
+    temporaires, jamais dans data/ (D241).
 
 Ces variables doivent être posées AVANT tout import du projet : shared.config
 lit l'environnement à l'import.
@@ -25,6 +26,11 @@ from pathlib import Path
 _TMP = Path(tempfile.mkdtemp(prefix="chasseur_tests_"))
 os.environ["CHASSEUR_ENV_FILE"] = str(_TMP / "absent.env")
 os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
+# DATA_DIR temporaire (D241) : tout ce qui s'en déduit à l'import (export LBA, verrous...) aussi ;
+# chaque test reçoit en plus le sien (dossiers_temporaires)
+os.environ["DATA_DIR"] = str(_TMP / "data")
+for _var in ("UPLOADS_DIR", "LETTRES_PDF_DIR"):
+    os.environ.pop(_var, None)
 os.environ["SECRET_KEY"] = "cle-de-test-" + "x" * 40
 os.environ["COOKIE_SECURE"] = "false"
 for _var in ("CODE_INVITATION", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "LBA_API_KEY", "JOOBLE_API_KEY",
@@ -108,9 +114,10 @@ def pytest_sessionfinish(session, exitstatus):
 def pytest_terminal_summary(terminalreporter, exitstatus, config):
     ecarts = getattr(config, "_ecarts_data", None)
     if ecarts:
-        terminalreporter.section("data/ modifié par les tests", red=True)
+        terminalreporter.section("ÉCHEC : data/ modifié par les tests", red=True)
         for ligne in ecarts:
             terminalreporter.line(ligne, red=True)
+        terminalreporter.line("La suite échoue (code de sortie 1) même si tous les tests passent.", red=True, bold=True)
 
 
 @pytest.fixture(autouse=True)
@@ -230,7 +237,9 @@ def ia(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def dossiers_temporaires(monkeypatch, tmp_path):
-    """PDF et pièces jointes dans tmp_path, jamais dans le projet."""
+    """DATA_DIR (sauvegardes de la base comprises), PDF et pièces jointes
+    dans tmp_path, jamais dans le projet."""
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(config, "LETTRES_PDF_DIR", tmp_path / "pdf")
     monkeypatch.setattr(config, "UPLOADS_DIR", tmp_path / "uploads")
     monkeypatch.setattr(config, "VERROUS_DIR", tmp_path / "verrous")

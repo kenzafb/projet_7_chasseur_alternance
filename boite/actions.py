@@ -87,15 +87,29 @@ def _ne_pas_repondre(adresse: str) -> bool:
     return any(x in local for x in _NE_PAS_REPONDRE)
 
 
-def extraire(texte: str, *, deja_visees=(), mon_adresse: str = "", site: str = "") -> list[dict]:
+def _coupe_par_le_html(url: str, liens_html: set[str]) -> str:
+    """Un lien de la partie texte qui prolonge un lien de la partie HTML
+    (« https://jobs.acme.fr/Nous » pour « https://jobs.acme.fr/ » suivi
+    d'une balise) est ramené au lien du HTML, le plus long s'il y en a
+    plusieurs ; identique dans les deux parties : inchangé."""
+    if url in liens_html:
+        return url
+    prefixes = [h for h in liens_html if url.startswith(h) and len(h) < len(url)]
+    return max(prefixes, key=len) if prefixes else url
+
+
+def extraire(texte: str, *, deja_visees=(), mon_adresse: str = "", site: str = "", html: str = "") -> list[dict]:
     """[{"type": "lien" | "site" | "adresse", "valeur", "faite": False}],
     sans doublon, dans l'ordre du mail. site : site web de l'entreprise,
-    proposé quand le mail cite un site carrières sans lien."""
+    proposé quand le mail cite un site carrières sans lien. html : texte
+    de la partie HTML (mail.texte_html), pour couper les liens au bon
+    endroit (D241)."""
     texte = texte or ""
     exclues = {a.strip().lower() for a in deja_visees or () if a} | {(mon_adresse or "").strip().lower()}
     actions, vus = [], set()
+    liens_html = {sans_suivi(_propre(m.group(0))) for m in _URL.finditer(html or "")}
     for m in _URL.finditer(texte):
-        url = sans_suivi(_propre(m.group(0)))
+        url = _coupe_par_le_html(sans_suivi(_propre(m.group(0))), liens_html)
         cle = url.lower().rstrip("/")
         if cle in vus or not lien_de_recrutement(url):
             continue
