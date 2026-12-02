@@ -1,0 +1,11 @@
+[Unit]
+Description=Chasseur : relevé de la boîte toutes les heures (NON INSTALLÉ, D229)
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+# Pas de rattrapage ni de réveil : un relevé manqué est fait à l'heure suivante
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -206,3 +206,34 @@ def test_mesure_en_lecture_seule(tmp_path):
     assert r["par_mode"]["stage"]["adresses_avant"] == 4 and r["par_mode"]["stage"]["adresses_apres"] == 1
     assert {x["adresse"] for x in r["exclues"]} == {"marketing@i.com", "infos-my@i.com"}
     assert r["plusieurs_adresses"][0]["retenue"] == "rh@i.com"
+
+
+# ─── Avec la boîte de réception (D229) : adresse invalidée par un bounce définitif
+def _invalider(user_id, email):
+    from database.connexion import SessionLocal
+    from database.models import EtatAdresse
+    with SessionLocal() as db:
+        db.add(EtatAdresse(user_id=user_id, email=email, etat="invalide", code="5.1.1", raison="adresse inconnue"))
+        db.commit()
+
+
+def test_adresse_retenue_invalidee_passe_au_secours(alice, smtp_simule):
+    """rh@ invalidée (bounce définitif, autre candidature) : contact@ est visée,
+    jamais rh@, et l'entreprise n'est pas marquée « déjà contactée »."""
+    _, user_id, ident = alice
+    _invalider(user_id, "rh@itr.com")
+    (p,) = envoyeur.pretes(user_id, "alternance")
+    assert p["adresses"] == ["contact@itr.com"] and p["raison"] == RAISON_SECOURS
+    assert envoyeur.compter_a_envoyer(user_id, "alternance") == 1
+    assert envoyeur.main(user_id, limite=10)["envoyes"] == 1
+    assert [to for _, _, to, _ in smtp_simule.messages] == [["contact@itr.com"]]
+    assert lire_entreprises(user_id)[0]["mail_destinataires"] == ["contact@itr.com"]
+
+
+def test_toutes_adresses_invalidees_rien_et_pas_marquee(alice, smtp_simule):
+    _, user_id, _ = alice
+    for a in ("rh@itr.com", "contact@itr.com", "info@itr.com"):
+        _invalider(user_id, a)
+    assert envoyeur.pretes(user_id, "alternance") == []
+    assert envoyeur.main(user_id, limite=10)["envoyes"] == 0 and smtp_simule.messages == []
+    assert not lire_entreprises(user_id)[0]["mail_envoye"]

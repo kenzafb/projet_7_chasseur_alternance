@@ -130,3 +130,20 @@ def modele_avis_emails(douteuses: list[str], trouvees: list[str]) -> type[_Repon
                     "required": ["valides", "meilleur_contact"]}
 
     return AvisEmails
+
+
+CATEGORIES_REPONSE = ("positive", "refus", "demande_infos", "redirection", "autre")
+
+
+class TriReponse(_Reponse):
+    """Catégorie d'une réponse humaine à une candidature (D229) et la phrase
+    du mail qui la justifie, recopiée ; vérifiée en Python (présente telle
+    quelle dans le mail, sinon « à trier à la main »)."""
+    categorie: Literal[CATEGORIES_REPONSE] = Field(
+        description="positive, refus, demande_infos, redirection ou autre")
+    phrase: str = Field(description="Phrase du mail, recopiée mot pour mot, qui justifie la catégorie")
+
+
+class BrouillonReponse(_Reponse):
+    """Brouillon de réponse au mail reçu (D229), jamais envoyé seul."""
+    texte: str = Field(min_length=1, description="Corps du mail de réponse, sans objet")

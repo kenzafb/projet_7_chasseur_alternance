@@ -56,6 +56,7 @@
       <a class="menu__lien" href="#accueil" data-page="accueil">Accueil</a>
       <a class="menu__lien" href="#offres" data-page="offres">Offres <span class="compteur" data-count="offres" hidden>0</span></a>
       <a class="menu__lien" href="#candidatures" data-page="candidatures">Candidatures <span class="compteur compteur--attention" data-count="candidatures" hidden>0</span></a>
+      <a class="menu__lien" href="#reponses" data-page="reponses">Réponses</a>
       <a class="menu__lien" href="#spontanees" data-page="spontanees">Entreprises à contacter <span class="compteur" data-count="spontanees" hidden>0</span></a>
       <a class="menu__lien" href="#profil" data-page="profil">Mon profil</a>
     </nav>
@@ -118,6 +119,7 @@
       {% include "partials/accueil.html" %}
       {% include "partials/offres.html" %}
       {% include "partials/candidatures.html" %}
+      {% include "partials/reponses.html" %}
       {% include "partials/spontanees.html" %}
       {% include "partials/profil.html" %}
       {% include "partials/parametres.html" %}
@@ -138,6 +140,7 @@
 </nav>
 <div class="plus-tel" id="plus-tel" data-plus-menu hidden>
   <a class="plus-tel__lien" href="#spontanees" data-page="spontanees">Entreprises à contacter <span class="compteur" data-count="spontanees" hidden>0</span></a>
+  <a class="plus-tel__lien" href="#reponses" data-page="reponses">Réponses</a>
   <a class="plus-tel__lien" href="#profil" data-page="profil">Mon profil</a>
   <a class="plus-tel__lien" href="#parametres" data-page="parametres">Paramètres</a>
   <form method="post" action="/logout"><button type="submit" class="plus-tel__lien">Se déconnecter</button></form>

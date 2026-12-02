@@ -1,0 +1,87 @@
+"""
+routes/reponses.py
+==================
+Onglet Réponses (D229) : réponses rattachées aux candidatures spontanées,
+filtres par catégorie et par mode, brouillon modifiable, annulation d'un
+changement, rattachement à la main d'une réponse à trier, dépôt du
+brouillon dans Gmail (coupé par défaut).
+"""
+
+from fastapi import Depends, Query
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from auth.securite import utilisateur_requis
+from database.models import User
+from routes.commun import mode_requis, routeur_prive
+from shared import config
+from shared.modes import MODES
+
+router = routeur_prive()
+
+CATEGORIES = ("positive", "refus", "demande_infos", "redirection", "autre", "a_trier", "bounce", "automatique")
+
+
+class ReponseId(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: int
+
+
+class Brouillon(ReponseId):
+    texte: str = Field(max_length=8000)
+
+
+class Rattachement(ReponseId):
+    entreprise_id: int
+    mode_candidature: str = Field(max_length=20)
+
+
+@router.get("/api/reponses")
+def api_reponses(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis),
+                 categorie: str | None = Query(None), tous_modes: bool = Query(False)):
+    if categorie not in (None, "", *CATEGORIES):
+        return JSONResponse({"erreur": "Catégorie inconnue"}, status_code=400)
+    from database.boite_db import lire_reponses
+    return {"reponses": lire_reponses(user.id, None if tous_modes else mode, categorie or None),
+            "brouillons_gmail": config.brouillons_gmail_actifs()}
+
+
+@router.post("/api/reponses/brouillon")
+def api_reponses_brouillon(body: Brouillon, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    from database.boite_db import modifier_brouillon
+    if not modifier_brouillon(user.id, body.id, body.texte):
+        return JSONResponse({"erreur": "Réponse introuvable"}, status_code=404)
+    return {"ok": True}
+
+
+@router.post("/api/reponses/annuler")
+def api_reponses_annuler(body: ReponseId, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    from database.boite_db import annuler
+    return annuler(user.id, body.id)
+
+
+@router.post("/api/reponses/rattacher")
+def api_reponses_rattacher(body: Rattachement, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    from database.boite_db import rattacher_a_la_main
+    if body.mode_candidature not in MODES or not rattacher_a_la_main(user.id, body.id, body.entreprise_id,
+                                                                     body.mode_candidature):
+        return JSONResponse({"erreur": "Réponse ou candidature introuvable"}, status_code=404)
+    return {"ok": True}
+
+
+@router.post("/api/reponses/brouillon_gmail")
+def api_reponses_brouillon_gmail(body: ReponseId, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    from boite.brouillons import deposer
+    from boite.imap import CommandeInterdite, ErreurImap
+    from shared.erreurs import ErreurUtilisateur
+    try:
+        dossier = deposer(user.id, body.id)
+    except CommandeInterdite as e:
+        return JSONResponse({"erreur": str(e)}, status_code=403)
+    except (ErreurImap, ErreurUtilisateur) as e:
+        return JSONResponse({"erreur": str(e)}, status_code=400)
+    return {"ok": True, "dossier": dossier}

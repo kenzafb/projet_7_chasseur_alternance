@@ -1,0 +1,339 @@
+"""
+database/boite_db.py
+====================
+Boîte de réception en base (D229) : envois et leur Message-ID, index de
+rattachement, réponses rattachées, historique des statuts et état des
+adresses.
+
+Règles de statut (D229) :
+  - une réponse ne change qu'une candidature spontanée (entreprise, mode) ;
+  - la boîte ne change un statut que s'il vaut envoye, a_relancer ou
+    relancee (étapes du suivi), ou a_repondre posé par la boîte elle-même ;
+    tout autre statut (posé à la main, entretien, refus, acceptee...) est
+    protégé : la réponse passe « à trier à la main » ;
+  - un statut ne recule jamais : depuis a_repondre, seulement entretien ou
+    refus ;
+  - chaque changement est écrit dans historique_statuts, et s'annule.
+"""
+
+from datetime import datetime
+
+from database.connexion import SessionLocal
+from database.dates import JOUR_HEURE, depuis_base, en_texte, maintenant_utc
+from database.dedup_db import normaliser_email
+from database.models import (Entreprise, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut,
+                             ReponseMail)
+
+STATUTS_LIBRES = ("envoye", "a_relancer", "relancee")   # étapes du suivi : la boîte peut les faire avancer
+STATUT_PAR_CATEGORIE = {"positive": "entretien", "refus": "refus",
+                        "demande_infos": "a_repondre", "redirection": "a_repondre"}
+SUITES_DE_A_REPONDRE = ("entretien", "refus")
+INVALIDE, VALIDE_CONFIRMEE = "invalide", "valide_confirmee"
+
+
+# ─── Envois ───────────────────────────────────────────────────────────────────
+def enregistrer_envoi(user_id: int, entreprise_id: int, mode: str, message_id: str, destinataires,
+                      instant: datetime | None = None, origine: str = "application", db=None) -> bool:
+    """Note un mail de candidature envoyé et son Message-ID. False si ce
+    Message-ID est déjà noté (rien n'est modifié)."""
+    if not message_id:
+        return False
+    propre = db is None
+    db = db or SessionLocal()
+    try:
+        if db.query(Envoi.id).filter_by(user_id=user_id, message_id=message_id).first():
+            return False
+        db.add(Envoi(user_id=user_id, entreprise_id=entreprise_id, mode=mode, message_id=message_id,
+                     destinataires=[normaliser_email(a) for a in destinataires or []],
+                     envoye_le=instant or maintenant_utc(), origine=origine))
+        if propre:
+            db.commit()
+        return True
+    finally:
+        if propre:
+            db.close()
+
+
+def adresses_invalides(user_id: int) -> set[str]:
+    """Adresses invalidées par un bounce définitif, tous modes confondus :
+    jamais réutilisées."""
+    db = SessionLocal()
+    try:
+        return {e for (e,) in db.query(EtatAdresse.email).filter_by(user_id=user_id, etat=INVALIDE)}
+    finally:
+        db.close()
+
+
+# ─── Index de rattachement ────────────────────────────────────────────────────
+def charger_index(user_id: int) -> dict:
+    """Ce qu'il faut pour rattacher une réponse, lu en une fois :
+    envois (Message-ID), candidatures (entreprise × mode envoyée, adresses,
+    date, statut), Message-ID des réponses déjà notées."""
+    db = SessionLocal()
+    try:
+        envois = [{"id": v.id, "entreprise_id": v.entreprise_id, "mode": v.mode, "message_id": v.message_id,
+                   "destinataires": list(v.destinataires or []), "envoye_le": depuis_base(v.envoye_le)}
+                  for v in db.query(Envoi).filter_by(user_id=user_id)]
+        candidatures = {}
+        lignes = (db.query(Entreprise, EntrepriseMode)
+                    .join(EntrepriseMode, EntrepriseMode.entreprise_id == Entreprise.id)
+                    .filter(EntrepriseMode.user_id == user_id, EntrepriseMode.mail_envoye.is_(True)))
+        for e, m in lignes:
+            candidatures[(e.id, m.mode)] = {
+                "entreprise_id": e.id, "mode": m.mode, "nom": (e.nom_commercial or "?")[:80],
+                "adresses": sorted({normaliser_email(a) for a in (m.mail_destinataires or []) if a}),
+                "envoye_le": depuis_base(m.mail_envoye_le), "statut": m.statut_suivi or "envoye",
+                "historique": bool(m.historique)}
+        for v in envois:   # adresses et date des envois notés (relances comprises)
+            c = candidatures.get((v["entreprise_id"], v["mode"]))
+            if c is not None:
+                c["adresses"] = sorted(set(c["adresses"]) | set(v["destinataires"]))
+                if not c["envoye_le"] or v["envoye_le"] > c["envoye_le"]:
+                    c["envoye_le"] = v["envoye_le"]
+        connus = {r for (r,) in db.query(ReponseMail.message_id).filter_by(user_id=user_id)}
+        return {"envois": envois, "candidatures": list(candidatures.values()), "reponses_connues": connus}
+    finally:
+        db.close()
+
+
+# ─── Statuts ──────────────────────────────────────────────────────────────────
+def _pose_par_la_boite(db, user_id: int, entreprise_id: int, mode: str, statut: str) -> bool:
+    dernier = (db.query(HistoriqueStatut)
+                 .filter_by(user_id=user_id, entreprise_id=entreprise_id, mode=mode)
+                 .order_by(HistoriqueStatut.id.desc()).first())
+    return bool(dernier and dernier.nouveau == statut and dernier.source == "boite" and not dernier.annule_le)
+
+
+def decider_statut(db, user_id: int, entreprise_id: int, mode: str, nouveau: str | None) -> dict:
+    """{"avant", "apres", "raison"} : apres vide si le statut ne change pas,
+    raison dit pourquoi (protégé, recul...)."""
+    m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=entreprise_id, mode=mode).first()
+    if m is None:
+        return {"avant": "", "apres": "", "raison": "candidature introuvable"}
+    avant = m.statut_suivi or "envoye"
+    if not nouveau or nouveau == avant:
+        return {"avant": avant, "apres": "", "raison": ""}
+    if avant in STATUTS_LIBRES:
+        return {"avant": avant, "apres": nouveau, "raison": ""}
+    if avant == "a_repondre" and _pose_par_la_boite(db, user_id, entreprise_id, mode, avant):
+        if nouveau in SUITES_DE_A_REPONDRE:
+            return {"avant": avant, "apres": nouveau, "raison": ""}
+        return {"avant": avant, "apres": "", "raison": f"le statut ne recule pas ({avant} → {nouveau})"}
+    return {"avant": avant, "apres": "", "raison": f"statut « {avant} » protégé (posé à la main ou définitif)"}
+
+
+def noter_changement_manuel(db, user_id: int, entreprise_id: int, mode: str, ancien: str, nouveau: str):
+    """Appelé par modifier_statut_suivi : un statut posé à la main est noté,
+    donc protégé."""
+    if ancien != nouveau:
+        db.add(HistoriqueStatut(user_id=user_id, entreprise_id=entreprise_id, mode=mode, ancien=ancien or "",
+                                nouveau=nouveau, source="manuel", le=maintenant_utc()))
+
+
+def statuts_actuels(user_id: int) -> dict:
+    db = SessionLocal()
+    try:
+        return {(m.entreprise_id, m.mode): m.statut_suivi or "envoye"
+                for m in db.query(EntrepriseMode).filter_by(user_id=user_id, mail_envoye=True)}
+    finally:
+        db.close()
+
+
+def apercu_statut(user_id: int, entreprise_id: int, mode: str, nouveau: str | None) -> dict:
+    db = SessionLocal()
+    try:
+        return decider_statut(db, user_id, entreprise_id, mode, nouveau)
+    finally:
+        db.close()
+
+
+# ─── Application d'un relevé ──────────────────────────────────────────────────
+_CHAMPS_REPONSE = ("message_id", "expediteur", "objet", "type", "categorie", "justification", "texte",
+                   "brouillon", "brouillon_note", "etat", "raison_a_trier", "candidats", "adresse",
+                   "code_bounce", "raison_bounce")
+
+
+def _adresses_restantes(db, user_id: int, entreprise_id: int) -> list[str]:
+    e = db.get(Entreprise, entreprise_id)
+    invalides = {x for (x,) in db.query(EtatAdresse.email).filter_by(user_id=user_id, etat=INVALIDE)}
+    return [a for a in {normaliser_email(x) for x in (e.emails_trouves or []) if x} if a not in invalides] if e else []
+
+
+def appliquer(user_id: int, decisions: list[dict]) -> dict:
+    """Écrit les décisions d'un relevé en UNE transaction (tout ou rien).
+    Chaque statut est redécidé ici, sur l'état de la base au moment de
+    l'écriture. Retourne le bilan de ce qui a été écrit."""
+    bilan = {"reponses": 0, "statuts": 0, "invalidees": 0, "deja_notees": 0, "sans_contact": [], "a_renvoyer": []}
+    db = SessionLocal()
+    try:
+        for d in decisions:
+            if db.query(ReponseMail.id).filter_by(user_id=user_id, message_id=d["message_id"]).first():
+                bilan["deja_notees"] += 1
+                continue
+            r = ReponseMail(user_id=user_id, recu_le=d["recu_le"], envoi_id=d.get("envoi_id"),
+                            entreprise_id=d.get("entreprise_id"), mode=d.get("mode") or "",
+                            note_le=maintenant_utc(), **{k: d.get(k) if d.get(k) is not None else ""
+                                                        for k in _CHAMPS_REPONSE if k != "candidats"},
+                            candidats=d.get("candidats") or [])
+            db.add(r)
+            db.flush()
+            bilan["reponses"] += 1
+            if d.get("invalider") and d.get("adresse"):
+                etat = db.query(EtatAdresse).filter_by(user_id=user_id, email=d["adresse"]).first()
+                if etat is None:
+                    db.add(EtatAdresse(user_id=user_id, email=d["adresse"], etat=INVALIDE, code=d.get("code_bounce", ""),
+                                       raison=d.get("raison_bounce", ""), reponse_id=r.id, note_le=maintenant_utc()))
+                    bilan["invalidees"] += 1
+                elif etat.etat != INVALIDE:
+                    etat.etat, etat.code, etat.raison, etat.reponse_id = INVALIDE, d.get("code_bounce", ""), d.get("raison_bounce", ""), r.id
+                    bilan["invalidees"] += 1
+                db.flush()
+                # Sans contact : plus aucune adresse, ou aucune que l'envoi viserait (D228 : secours vide)
+                if d.get("entreprise_id") and (not _adresses_restantes(db, user_id, d["entreprise_id"])
+                                               or d.get("secours_vise") == ""):
+                    bilan["sans_contact"].append(d.get("nom") or str(d["entreprise_id"]))
+            if d.get("statut_vise") and d.get("entreprise_id") and d.get("mode") and r.etat == "traitee":
+                choix = decider_statut(db, user_id, d["entreprise_id"], d["mode"], d["statut_vise"])
+                r.statut_avant = choix["avant"]
+                if choix["apres"]:
+                    m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=d["entreprise_id"],
+                                                           mode=d["mode"]).first()
+                    m.statut_suivi = choix["apres"]
+                    r.statut_apres = choix["apres"]
+                    db.add(HistoriqueStatut(user_id=user_id, entreprise_id=d["entreprise_id"], mode=d["mode"],
+                                            ancien=choix["avant"], nouveau=choix["apres"], source="boite",
+                                            reponse_id=r.id, le=maintenant_utc()))
+                    bilan["statuts"] += 1
+                    if choix["apres"] == "bounce" and d.get("secours_vise"):
+                        bilan["a_renvoyer"].append(f"{d.get('nom') or d['entreprise_id']} → {d['secours_vise']}")
+                elif choix["raison"]:
+                    r.etat, r.raison_a_trier = "a_trier", choix["raison"]
+        db.commit()
+        return bilan
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+# ─── Interface ────────────────────────────────────────────────────────────────
+def _vers_dict(r: ReponseMail, noms: dict) -> dict:
+    return {"id": r.id, "recu_le": en_texte(r.recu_le, JOUR_HEURE), "expediteur": r.expediteur, "objet": r.objet,
+            "type": r.type, "categorie": r.categorie, "justification": r.justification, "texte": r.texte,
+            "brouillon": r.brouillon, "brouillon_note": r.brouillon_note, "etat": r.etat,
+            "raison_a_trier": r.raison_a_trier, "candidats": r.candidats or [], "mode": r.mode,
+            "entreprise_id": r.entreprise_id, "entreprise": noms.get(r.entreprise_id, ""),
+            "adresse": r.adresse, "code_bounce": r.code_bounce, "raison_bounce": r.raison_bounce,
+            "statut_avant": r.statut_avant, "statut_apres": r.statut_apres,
+            "annulable": bool(r.statut_apres) or (r.type == "bounce" and bool(r.adresse))}
+
+
+def lire_reponses(user_id: int, mode: str | None = None, categorie: str | None = None) -> list[dict]:
+    """Réponses rattachées, les plus récentes d'abord. mode : celles de ce
+    mode, plus celles à trier qui l'ont parmi leurs candidates."""
+    db = SessionLocal()
+    try:
+        q = db.query(ReponseMail).filter_by(user_id=user_id)
+        if categorie == "a_trier":
+            q = q.filter(ReponseMail.etat == "a_trier")
+        elif categorie in ("bounce", "automatique"):
+            q = q.filter(ReponseMail.type == categorie)
+        elif categorie:
+            q = q.filter(ReponseMail.categorie == categorie)
+        lignes = q.order_by(ReponseMail.recu_le.desc()).all()
+        if mode:
+            lignes = [r for r in lignes if r.mode == mode
+                      or (not r.mode and any(c.get("mode") == mode for c in r.candidats or []))]
+        ids = {r.entreprise_id for r in lignes if r.entreprise_id}
+        noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
+        return [_vers_dict(r, noms) for r in lignes]
+    finally:
+        db.close()
+
+
+def modifier_brouillon(user_id: int, reponse_id: int, texte: str) -> bool:
+    db = SessionLocal()
+    try:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        if r is None:
+            return False
+        r.brouillon = texte
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def lire_reponse(user_id: int, reponse_id: int) -> dict | None:
+    db = SessionLocal()
+    try:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        if r is None:
+            return None
+        d = _vers_dict(r, {})
+        d["message_id"] = r.message_id
+        return d
+    finally:
+        db.close()
+
+
+def rattacher_a_la_main(user_id: int, reponse_id: int, entreprise_id: int, mode: str) -> bool:
+    """Réponse à trier : la candidature choisie parmi les candidates. Le
+    statut n'est pas changé : il se change dans Candidatures."""
+    db = SessionLocal()
+    try:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id, etat="a_trier").first()
+        if r is None or not any(c.get("entreprise_id") == entreprise_id and c.get("mode") == mode
+                                for c in r.candidats or []):
+            return False
+        r.entreprise_id, r.mode, r.etat, r.raison_a_trier = entreprise_id, mode, "traitee", ""
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def annuler(user_id: int, reponse_id: int) -> dict:
+    """Défait ce que la réponse a changé : le statut revient à l'ancien (si
+    personne ne l'a changé depuis), l'adresse invalidée redevient
+    utilisable. Retourne {"ok", "message"}."""
+    db = SessionLocal()
+    try:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        if r is None:
+            return {"ok": False, "message": "Réponse introuvable."}
+        fait = []
+        if r.statut_apres and r.entreprise_id and r.mode:
+            m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=r.entreprise_id, mode=r.mode).first()
+            if m is None or (m.statut_suivi or "envoye") != r.statut_apres:
+                return {"ok": False, "message": "Le statut a changé depuis : rien n'est annulé."}
+            m.statut_suivi = r.statut_avant
+            for h in db.query(HistoriqueStatut).filter_by(user_id=user_id, reponse_id=r.id, annule_le=None):
+                h.annule_le = maintenant_utc()
+            db.add(HistoriqueStatut(user_id=user_id, entreprise_id=r.entreprise_id, mode=r.mode, ancien=r.statut_apres,
+                                    nouveau=r.statut_avant, source="annulation", reponse_id=r.id, le=maintenant_utc()))
+            fait.append(f"statut remis à « {r.statut_avant} »")
+            r.statut_apres = ""
+        etat = db.query(EtatAdresse).filter_by(user_id=user_id, reponse_id=r.id, etat=INVALIDE).first()
+        if etat is not None:
+            db.delete(etat)
+            fait.append(f"adresse {etat.email} de nouveau utilisable")
+        db.commit()
+        return {"ok": bool(fait), "message": " ; ".join(fait).capitalize() + "." if fait else "Rien à annuler."}
+    finally:
+        db.close()
+
+
+def compter_nouvelles(user_id: int) -> dict:
+    """Pour le bilan de campagne : réponses notées par catégorie et par type."""
+    db = SessionLocal()
+    try:
+        out = {}
+        for r in db.query(ReponseMail).filter_by(user_id=user_id):
+            cle = r.categorie or r.type
+            out[cle] = out.get(cle, 0) + 1
+        return out
+    finally:
+        db.close()
+

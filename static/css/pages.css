@@ -696,3 +696,13 @@
   .lettre__barre .btn { flex: 1 1 100%; min-height: 44px; }
   .lettre__gauche { max-width: none; }
 }
+
+/* ── Réponses reçues (D229) ───────────────────────────────────────────────── */
+.rep-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.rep-carte { background: var(--surface, #fff); border: 1px solid var(--bordure, #ddd); border-radius: 10px; padding: 14px; }
+.rep-carte__tete { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
+.rep-carte__quoi { margin: 0 0 6px; font-weight: 600; }
+.rep-carte__phrase { margin: 6px 0; font-style: italic; }
+.rep-carte__brouillon { width: 100%; min-height: 140px; font: inherit; margin-top: 6px; }
+.rep-carte__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.rep-carte__note { color: var(--attention, #a60); margin: 6px 0; }

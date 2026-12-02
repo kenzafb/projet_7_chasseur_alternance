@@ -53,6 +53,7 @@ from shared.compte_envoi import exiger_compte_verifie
 from shared.erreurs import ErreurUtilisateur
 from shared.destinataire import RAISON_SECOURS, choisir, suivante
 from shared.validation_emails import emails_douteux, emails_valides
+from database.boite_db import adresses_invalides, enregistrer_envoi
 from database.compte_envoi_db import liberer_envoi, marquer_verification, reserver_envoi
 from database.dedup_db import ajouter_emails_contactes, lire_emails_contactes, normaliser_email
 from database.entreprises_db import etat_envoi, lire_entreprises, sauvegarder_entreprises
@@ -159,6 +160,8 @@ def adresses_deja_contactees(user_id, mode, entreprises) -> set:
     Un contact dans un autre mode ne compte pas : il est seulement signalé
     dans la page Spontanées."""
     deja = lire_emails_contactes(user_id, mode)
+    # Adresses invalidées par un bounce définitif, tous modes (D229) : jamais réutilisées
+    deja.update(adresses_invalides(user_id))
     for e in entreprises:
         if e.get("mode") == mode and e.get("mail_envoye") and e.get("mail_destinataires"):
             deja.update(normaliser_email(a) for a in e["mail_destinataires"])
@@ -177,22 +180,41 @@ def a_renvoyer(e) -> bool:
     return bool(e.get("mail_envoye")) and e.get("statut_suivi") == "bounce" and not e.get("historique")
 
 
-def adresses_nouvelles(entreprise, deja) -> list[str]:
+def _retenue_invalide(choix, invalides) -> bool:
+    return bool(choix["adresse"]) and normaliser_email(choix["adresse"]) in invalides
+
+
+def adresses_nouvelles(entreprise, deja, invalides=frozenset()) -> list[str]:
     """Destinataire de cet envoi, une seule adresse validée (D228), ou [] :
     l'adresse retenue si elle n'est pas déjà contactée dans le mode ; après
     un bounce, le secours suivant pas encore visé. Une adresse douteuse
-    (non validée) n'est jamais visée."""
+    (non validée) n'est jamais visée. Adresse retenue invalidée par un bounce
+    définitif lu dans la boîte (invalides, D229) : le secours suivant ni
+    invalide ni déjà contacté, comme après un bounce."""
     choix = choix_destinataire(entreprise)
     if a_renvoyer(entreprise):
         vues = {normaliser_email(a) for a in entreprise.get("mail_destinataires") or []} | set(deja)
         adresse = suivante(choix, vues)
+    elif _retenue_invalide(choix, invalides):
+        adresse = suivante(choix, set(deja) | set(invalides))
     else:
         adresse = choix["adresse"] if choix["adresse"] and normaliser_email(choix["adresse"]) not in deja else None
     return [normaliser_email(adresse)] if adresse else []
 
 
-def raison_destinataire(entreprise) -> str:
-    return RAISON_SECOURS if a_renvoyer(entreprise) else choix_destinataire(entreprise)["raison"]
+def raison_destinataire(entreprise, invalides=frozenset()) -> str:
+    if a_renvoyer(entreprise) or _retenue_invalide(choix_destinataire(entreprise), invalides):
+        return RAISON_SECOURS
+    return choix_destinataire(entreprise)["raison"]
+
+
+def toutes_invalides(entreprise, invalides) -> bool:
+    """Toutes les adresses que D228 pourrait viser (retenue et secours) sont
+    invalidées par un bounce définitif (D229) : l'entreprise attend une
+    nouvelle adresse, sans être marquée envoyée."""
+    choix = choix_destinataire(entreprise)
+    visables = [normaliser_email(a) for a in [choix["adresse"], *choix["secours"]] if a]
+    return bool(visables) and all(a in invalides for a in visables)
 
 
 def envoyable(e) -> bool:
@@ -210,8 +232,9 @@ def compter_a_envoyer(user_id, mode) -> int:
     n'a pas été contactée dans ce mode : le maximum utile d'un envoi."""
     entreprises = charger_json(user_id, mode)
     deja = adresses_deja_contactees(user_id, mode, entreprises)
+    invalides = adresses_invalides(user_id)
     return sum(1 for e in entreprises
-               if envoyable(e) and adresses_nouvelles(e, deja))
+               if envoyable(e) and adresses_nouvelles(e, deja, invalides))
 
 
 def pretes(user_id, mode, maximum=None) -> list[dict]:
@@ -221,18 +244,64 @@ def pretes(user_id, mode, maximum=None) -> list[dict]:
     compte qu'une fois."""
     entreprises = charger_json(user_id, mode)
     deja = adresses_deja_contactees(user_id, mode, entreprises)
+    invalides = adresses_invalides(user_id)
     out = []
     for e in entreprises:
         if maximum is not None and len(out) >= maximum:
             break
-        nouvelles = adresses_nouvelles(e, deja) if envoyable(e) else []
+        nouvelles = adresses_nouvelles(e, deja, invalides) if envoyable(e) else []
         if nouvelles:
             deja.update(nouvelles)
             choix = choix_destinataire(e)
             out.append({"id": e["_id"], "nom": (e.get("nom_commercial") or e.get("nom") or "?")[:50],
                         "ville": e.get("ville") or "", "adresses": nouvelles,
-                        "raison": raison_destinataire(e),
+                        "raison": raison_destinataire(e, invalides),
                         "secours": [a for a in choix["secours"] if a not in nouvelles]})
+    return out
+
+
+def secours_apres_bounce(user_id, mode, entreprise_id, adresse) -> str:
+    """Adresse que le prochain envoi viserait si ce bounce définitif est
+    enregistré (statut « bounce », adresse invalidée), "" sans secours ; mêmes
+    règles que l'envoi. Lecture seule : sert à l'aperçu de la boîte (D229)."""
+    entreprises = charger_json(user_id, mode)
+    e = next((x for x in entreprises if x["_id"] == entreprise_id), None)
+    if e is None:
+        return ""
+    e = {**e, "statut_suivi": "bounce"}
+    invalides = adresses_invalides(user_id) | {normaliser_email(adresse)}
+    deja = adresses_deja_contactees(user_id, mode, entreprises) | invalides
+    nouvelles = adresses_nouvelles(e, deja, invalides) if a_renvoyer(e) else []
+    return nouvelles[0] if nouvelles else ""
+
+
+RAISON_SANS_SECOURS = "toutes ses adresses validées sont invalides (bounce définitif) : à compléter à la main"
+
+
+def visees_apres_invalides(user_id, mode) -> dict:
+    """Pour l'interface : entreprises dont l'adresse retenue (D228) est
+    invalidée par un bounce définitif (D229), ou revenues « adresse
+    invalide » : {id: {"id", "nom", "envoyee", "adresse" réellement visée au
+    prochain envoi (le secours, "" sans secours), "raison", "invalides"}}.
+    Mêmes règles que l'envoi (adresses_nouvelles) : ce qui est affiché est ce
+    qui partira. Rien n'est écrit ni envoyé."""
+    entreprises = charger_json(user_id, mode)
+    deja = adresses_deja_contactees(user_id, mode, entreprises)
+    invalides = adresses_invalides(user_id)
+    out = {}
+    for e in entreprises:
+        choix = choix_destinataire(e)
+        renvoi = a_renvoyer(e)
+        if not renvoi and (e.get("mail_envoye") or not _retenue_invalide(choix, invalides)):
+            continue
+        nouvelles = adresses_nouvelles(e, deja, invalides) if emails_valides(e) else []
+        visees = [choix["adresse"], *choix["secours"], *(e.get("mail_destinataires") or [] if renvoi else [])]
+        mauvaises = list(dict.fromkeys(normaliser_email(a) for a in visees if a and normaliser_email(a) in invalides))
+        if renvoi:   # statut « adresse invalide » : la ou les adresses déjà visées
+            mauvaises = list(dict.fromkeys([*mauvaises, *(normaliser_email(a) for a in e.get("mail_destinataires") or [])]))
+        out[e["_id"]] = {"id": e["_id"], "nom": (e.get("nom_commercial") or e.get("nom") or "?")[:50],
+                         "envoyee": bool(e.get("mail_envoye")), "adresse": nouvelles[0] if nouvelles else "",
+                         "raison": RAISON_SECOURS if nouvelles else RAISON_SANS_SECOURS, "invalides": mauvaises}
     return out
 
 
@@ -271,10 +340,13 @@ def charger_pieces_jointes(pieces_jointes, log_fn=journaliser) -> list[tuple[str
     return pieces
 
 
-def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=()):
-    """Envoie un mail avec le compte de l'utilisateur. Lève smtp.ErreurSmtp."""
+def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=()) -> str:
+    """Envoie un mail avec le compte de l'utilisateur ; retourne son
+    Message-ID (noté en base pour rattacher les réponses, D229). Lève
+    smtp.ErreurSmtp."""
     message = smtp.construire_message(compte, destinataires, objet, corps, pieces)
     smtp.envoyer_message(compte, message, destinataires)
+    return str(message["Message-ID"])
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
@@ -316,10 +388,11 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
 
     # ── Déduplication : adresses contactées + champ mail_destinataires ───────
     nb_contactes = len(lire_emails_contactes(user_id, mode))
+    invalides = adresses_invalides(user_id)
     emails_deja_envoyes = adresses_deja_contactees(user_id, mode, entreprises)
 
     _log(f"Déduplication : {nb_contactes} adresses déjà contactées + "
-         f"{len(emails_deja_envoyes) - nb_contactes} depuis les entreprises "
+         f"{len(emails_deja_envoyes) - nb_contactes} depuis les entreprises et les adresses invalides "
          f"= {len(emails_deja_envoyes)} total")
 
     # ── Queue ─────────────────────────────────────────────────────────────────
@@ -376,11 +449,15 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
             normaliser_email(addr) for addr in e.get("emails_trouves", [])
             if addr and addr.strip()
         ))
-        emails_nouveaux = adresses_nouvelles(e, emails_deja_envoyes)
+        emails_nouveaux = adresses_nouvelles(e, emails_deja_envoyes, invalides)
         if autorises is not None and emails_nouveaux:
             emails_nouveaux = [a for a in emails_nouveaux if a in autorises[e["_id"]]]
             if not emails_nouveaux:
                 continue   # ses adresses ne sont plus celles approuvées
+
+        if not emails_nouveaux and toutes_invalides(e, invalides):
+            _log(f"  ⏭️  {nom} — adresses invalides (bounce définitif) : sans contact, skip")
+            continue   # jamais marquée envoyée : elle attend une nouvelle adresse
 
         if not emails_nouveaux:
             _log(f"  ⏭️  {nom} — tous les emails déjà contactés, skip")
@@ -411,7 +488,7 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
 
         idx   = deja_envoyes + traites + 1
         total = deja_envoyes + len(a_envoyer)
-        raison = raison_destinataire(e)
+        raison = raison_destinataire(e, invalides)
         if test:
             _log(f"[{idx}/{total}] 🧪 [TEST] {nom} → {compte['adresse']} "
                  f"(vrai destinataire : {', '.join(emails_nouveaux)}, {raison})")
@@ -420,7 +497,7 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
 
         while True:
             try:
-                envoyer_mail(compte, destinataires, objet, corps_mail, pieces)
+                message_id = envoyer_mail(compte, destinataires, objet, corps_mail, pieces)
                 ok = True
                 break
             except smtp.ErreurSmtp as erreur:
@@ -462,6 +539,8 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
 
                 # Mise à jour immédiate de la déduplication (en base)
                 ajouter_emails_contactes(user_id, mode, destinataires)
+                # Message-ID noté : une réponse s'y rattachera (D229)
+                enregistrer_envoi(user_id, e["_id"], mode, message_id, destinataires, e["mail_envoye_le"])
                 touchees.append(e)
                 enregistrer()
             # En mémoire seulement en mode test : le lancement reste fidèle à un

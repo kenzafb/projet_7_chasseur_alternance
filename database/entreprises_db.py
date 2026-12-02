@@ -40,7 +40,7 @@ SOURCE_SIRENE = "sirene"
 SOURCES = (SOURCE_SIRENE, SOURCE_LBA)
 PROCHAINES_AFFICHEES = 30
 # Statuts de suivi comptés comme une réponse de l'entreprise
-STATUTS_REPONSE = {"reponse", "entretien", "refus", "acceptee"}
+STATUTS_REPONSE = {"reponse", "a_repondre", "entretien", "refus", "acceptee"}
 
 
 def _siren(e) -> str:
@@ -1043,6 +1043,8 @@ def modifier_statut_suivi(user_id: int, entreprise_id: int, statut: str, mode: s
                .filter_by(user_id=user_id, entreprise_id=entreprise_id, mode=mode).first())
         if not m:
             return False
+        from database.boite_db import noter_changement_manuel
+        noter_changement_manuel(db, user_id, entreprise_id, mode, m.statut_suivi or "envoye", statut)
         m.statut_suivi = statut
         db.commit()
         return True

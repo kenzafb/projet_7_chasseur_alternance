@@ -34,6 +34,16 @@ Tous les modes sont préparés avant d'attendre les réponses : attendre le
 premier bloquerait le suivant. Verrous : la campagne (une seule à la fois) et
 « spontanees » de l'utilisateur, partagé avec l'interface et tenu seulement
 pendant une recherche ou un envoi, pas pendant l'attente d'une réponse.
+
+Envoi en parallèle (D230, CAMPAGNE_ENVOI_PARALLELE, oui par défaut) : un
+mode validé (« Envoyer », ou validation auto) part tout de suite dans un fil
+à part, pendant que les modes suivants se préparent. Un seul envoi à la fois
+(file, un seul fil) ; le plafond du jour reste réservé mail par mail en base
+(compte_envoi_db.reserver_envoi) ; l'envoi n'écrit que les lignes envoyées
+(D213). « spontanees » est tenu tant que la préparation OU l'envoi tourne
+(compteur), jamais pris deux fois. Un message Telegram d'avancement pour
+l'envoi, distinct de celui de la préparation ; /etat montre les deux. Arrêt :
+les deux s'arrêtent ; pas d'extinction ni de veille tant que l'un tourne.
 """
 
 import os
@@ -97,6 +107,7 @@ class Reglages:
     fin: str = "demander"
     fin_attente_min: int = 60
     heure_butoir: str = HEURE_BUTOIR
+    envoi_parallele: bool = True   # envoi d'un mode validé pendant la préparation des suivants
 
     def verifier(self) -> "Reglages":
         if self.validation not in VALIDATIONS:
@@ -117,7 +128,7 @@ class Reglages:
 _VARIABLES = {"validation": "CAMPAGNE_VALIDATION", "heure_limite": "CAMPAGNE_HEURE_LIMITE",
               "duree_max_min": "CAMPAGNE_DUREE_MAX_MODE", "max_entreprises": "CAMPAGNE_ENTREPRISES_MAX_MODE",
               "fin": "CAMPAGNE_FIN", "fin_attente_min": "CAMPAGNE_FIN_ATTENTE_MIN",
-              "heure_butoir": "CAMPAGNE_HEURE_BUTOIR"}
+              "heure_butoir": "CAMPAGNE_HEURE_BUTOIR", "envoi_parallele": "CAMPAGNE_ENVOI_PARALLELE"}
 
 
 _ANCIENNES = {"CAMPAGNE_DUREE_MAX_MIN": "CAMPAGNE_DUREE_MAX_MODE",
@@ -136,7 +147,11 @@ def reglages_env(cible: int = 30) -> Reglages:
         texte = os.getenv(variable, "").strip()
         if not texte:
             continue
-        if isinstance(getattr(r, champ), int):
+        if isinstance(getattr(r, champ), bool):
+            if texte.lower() not in ("oui", "non", "true", "false", "1", "0", "yes", "no"):
+                raise ErreurUtilisateur(f"{variable} : oui ou non, pas « {texte} ».")
+            valeur = texte.lower() in ("oui", "true", "1", "yes")
+        elif isinstance(getattr(r, champ), int):
             try:
                 valeur = int(texte)
             except ValueError:
@@ -190,6 +205,24 @@ class _Suivi:
     maj: datetime | None = None
 
 
+@dataclass
+class _SuiviEnvoi:
+    """Avancement de l'envoi d'un mode : son propre message Telegram (/etat aussi)."""
+    mode: str
+    debut: datetime
+    total: int
+    test: bool = False
+    message_id: int = 0
+    envoyes: int = 0
+    en_cours: str = ""
+    fin: str = ""
+    envoye: str = ""
+    maj: datetime | None = None
+
+
+_LIGNE_ENVOI = re.compile(r"^\[\d+/\d+\] (?:🧪 \[TEST\] )?(.+?) → ")   # « [3/30] ACME → rh@acme.fr » (envoi)
+
+
 class _ArretRecherche:
     """stop_event d'une recherche : arrêt demandé, durée écoulée, ou recherche
     web en panne (D187). Regardé entre deux entreprises."""
@@ -209,21 +242,58 @@ class _ArretRecherche:
         return ""
 
     def is_set(self) -> bool:
+        self.campagne.relever_en_passant()      # entre deux entreprises : un « Envoyer » part tout de suite
         return bool(self.raison())
 
 
 class _ArretEnvoi:
-    """stop_event d'un envoi : sa pause relève les clics Telegram."""
+    """stop_event d'un envoi. Dans la boucle principale, sa pause relève les
+    clics Telegram ; dans le fil d'envoi, elle dort seulement (les clics
+    restent à la boucle principale), en regardant l'arrêt chaque seconde."""
 
-    def __init__(self, campagne: "Campagne"):
-        self.campagne = campagne
+    def __init__(self, campagne: "Campagne", dans_fil: bool = False):
+        self.campagne, self.dans_fil = campagne, dans_fil
 
     def is_set(self) -> bool:
         return self.campagne.arret
 
     def wait(self, secondes: float) -> bool:
-        self.campagne.patienter(secondes)
+        if self.dans_fil:
+            self.campagne.dormir_fil(secondes)
+        else:
+            self.campagne.patienter(secondes)
         return self.is_set()
+
+
+class _FilEnvoi(threading.Thread):
+    """Envois des modes validés, un à la fois, dans l'ordre des validations,
+    pendant que la boucle principale prépare les modes suivants."""
+
+    def __init__(self, campagne: "Campagne"):
+        super().__init__(name="envoi-campagne", daemon=True)
+        self.campagne, self.file = campagne, queue.Queue()
+
+    def run(self):
+        c = self.campagne
+        while (attente := self.file.get()) is not None:
+            try:
+                if c.arret:
+                    c.abandonner_envoi(attente, "campagne arrêtée")
+                else:
+                    c._envoyer(attente, dans_fil=True)
+            except Exception as e:   # le fil ne doit jamais mourir en silence
+                c.log(f"❌ {attente.mode} : envoi interrompu par une erreur ({type(e).__name__})")
+                c._noter(attente.mode, erreur=f"erreur pendant l'envoi ({type(e).__name__})")
+            finally:
+                c._fin_d_un_envoi(attente.mode)
+
+
+class _JetonSpontanees:
+    def __init__(self, campagne: "Campagne"):
+        self.campagne = campagne
+
+    def liberer(self):
+        self.campagne._rendre_spontanees()
 
 
 class _Ecoute(threading.Thread):
@@ -273,7 +343,6 @@ class Campagne:
         self._ecoute: _Ecoute | None = None
         self._jeton_fin = secrets.token_hex(6)
         self._message_fin = 0
-        self._envoi_en_cours = False
         self._parti = False                # extinction ou veille demandée au système
         self._id = None
         self._debut = None
@@ -281,7 +350,25 @@ class Campagne:
         self._verrou_suivi = threading.Lock()
         self._telegram_pause_jusqua: datetime | None = None   # 429 : plus de modification avant
         self._raison_vide: dict[str, str] = {}                 # mode -> pourquoi rien n'est à chercher
+        # Envoi en parallèle
+        self.suivis_envoi: dict[str, _SuiviEnvoi] = {}
+        self._fil_envoi: _FilEnvoi | None = None
+        self._en_releve = False
+        self._fil_principal: threading.Thread | None = None   # celui qui exécute la campagne
+        self._envois_a_finir = 0                  # validés, pas encore finis (en file ou en cours)
+        self._envois_finis = threading.Event()    # levé quand _envois_a_finir retombe à 0
+        self._envois_finis.set()
+        # Plafond : listes validées en file (mode -> mails) et envoi en cours
+        # (mails de sa liste, envois du jour à son début) ; voir _engages()
+        self._en_file: dict[str, int] = {}
+        self._actif: tuple[int, int] | None = None
+        self._verrou_etat = threading.Lock()      # bilan, compteurs d'envoi
+        self._porteurs = 0                        # préparation et envoi qui tiennent « spontanees »
+        self._spontanees: Verrou | None = None
 
+    @property
+    def _envoi_en_cours(self) -> bool:
+        return self._envois_a_finir > 0
     # ─── Arrêt ────────────────────────────────────────────────────────────────
     @property
     def arret(self) -> bool:
@@ -392,6 +479,8 @@ class Campagne:
         for mode in self.modes:
             blocs.append(self._texte_suivi(self.suivis[mode]) if mode in self.suivis
                          else f"⏳ {mode} : pas encore commencé")
+        for se in list(self.suivis_envoi.values()):
+            blocs.append(self._texte_envoi(se))
         if self.attentes:
             blocs.append(f"Réponse attendue avant {self.reglages.heure_limite} : "
                          + ", ".join(self.attentes))
@@ -415,14 +504,15 @@ class Campagne:
             return                               # l'autre fil s'en occupe
         try:
             maintenant = self.horloge.maintenant()
-            for suivi in [s] if s else [x for x in list(self.suivis.values()) if not x.fin]:
+            tous = list(self.suivis.values()) + list(self.suivis_envoi.values())
+            for suivi in [s] if s else [x for x in tous if not x.fin]:
                 if not suivi.message_id:
                     continue
                 if self._telegram_pause_jusqua and maintenant < self._telegram_pause_jusqua:
                     return
                 if not force and suivi.maj and (maintenant - suivi.maj).total_seconds() < AVANCEMENT_S:
                     continue
-                texte = self._texte_suivi(suivi)
+                texte = self._texte_envoi(suivi) if isinstance(suivi, _SuiviEnvoi) else self._texte_suivi(suivi)
                 if texte == suivi.envoye:
                     continue
                 suivi.maj = maintenant
@@ -479,11 +569,32 @@ class Campagne:
             self.avancer()
         self._ranger_recus()
 
+    def relever_en_passant(self):
+        """Pendant une recherche (entre deux entreprises), en parallèle et
+        avec une liste en attente : relève les clics sans attendre, pour que
+        « Envoyer » parte tout de suite et pas au lot suivant."""
+        if (not self.reglages.envoi_parallele or not self.attentes or not self.telegram or self._en_releve
+                or threading.current_thread() is not self._fil_principal):
+            return
+        self._en_releve = True
+        try:
+            self.relever(0)
+        finally:
+            self._en_releve = False
+
     def _ranger_recus(self):
+        """Boucle principale seulement. En parallèle, « Envoyer » part tout
+        de suite au fil d'envoi, même pendant la préparation d'un autre mode."""
         while not self._recus.empty():
             clic = self._recus.get()
             action, _, jeton = clic.donnee.partition(":")
-            if action != "voir":
+            if action == "envoyer" and self.reglages.envoi_parallele:
+                attente = self._attente_du(jeton)
+                if attente and self.attentes.get(attente.mode) is attente:   # un second clic n'y trouve rien
+                    del self.attentes[attente.mode]
+                    self._sans_boutons(attente.message_id)
+                    self._lancer_envoi(attente)
+            elif action != "voir":
                 self._clics.append(clic)
             elif vue := self._attente_du(jeton):
                 self._voir(vue)
@@ -508,14 +619,37 @@ class Campagne:
                 self.horloge.dormir(min(reste, 5))
 
     # ─── Verrou partagé avec l'interface ──────────────────────────────────────
-    def _verrou_spontanees(self) -> Verrou | None:
+    def _verrou_spontanees(self, attendre=None) -> _JetonSpontanees | None:
+        """« spontanees » pour la préparation ou l'envoi : pris une fois pour
+        les deux (compteur), rendu quand le dernier a fini. Interface occupée :
+        attente, ATTENTE_INTERFACE_S au plus. attendre(secondes) : patienter
+        (boucle principale) ou dormir_fil (fil d'envoi)."""
+        attendre = attendre or self.patienter
         verrou = Verrou(nom_pipeline(SPONTANEES, self.user_id))
         fin = self.horloge.maintenant() + timedelta(seconds=ATTENTE_INTERFACE_S)
-        while not verrou.prendre():
+        while True:
+            with self._verrou_etat:
+                if self._porteurs or verrou.prendre():
+                    if not self._porteurs:
+                        self._spontanees = verrou
+                    self._porteurs += 1
+                    return _JetonSpontanees(self)
             if self.arret or self.horloge.maintenant() >= fin:
                 return None
-            self.patienter(20)
-        return verrou
+            attendre(20)
+
+    def _rendre_spontanees(self):
+        with self._verrou_etat:
+            self._porteurs -= 1
+            if self._porteurs == 0 and self._spontanees is not None:
+                self._spontanees.liberer()
+                self._spontanees = None
+
+    def dormir_fil(self, secondes: float):
+        """Pause du fil d'envoi : l'arrêt est regardé chaque seconde."""
+        fin = self.horloge.maintenant() + timedelta(seconds=secondes)
+        while not self.arret and (reste := (fin - self.horloge.maintenant()).total_seconds()) > 0:
+            self.horloge.dormir(min(1.0, reste))
 
     # ─── Déroulé ──────────────────────────────────────────────────────────────
     def executer(self) -> dict:
@@ -523,9 +657,11 @@ class Campagne:
         verrou = Verrou(CAMPAGNE)
         if not verrou.prendre():
             raise CampagneEnCours("Une campagne est déjà en cours.")
+        self._fil_principal = threading.current_thread()
         try:
             self._deroule()
         finally:
+            self._arreter_fil_envoi()
             self._arreter_ecoute()
             verrou.liberer()
         if self.hors_ligne and not self._arret:
@@ -564,6 +700,7 @@ class Campagne:
             if self.attentes and not self.arret:
                 self._proposer_fin()
                 self._attendre_validations()
+            self._attendre_envois()
             etat = "arretee" if self.arret else "terminee"
             campagnes_db.enregistrer_bilan(self._id, self.bilan, etat)
             if self.hors_ligne:
@@ -674,8 +811,9 @@ class Campagne:
         self.log("Message de fin non envoyé : " + raison)
 
     def _noter(self, mode: str, **champs):
-        self.bilan.setdefault(mode, {}).update(champs)
-        campagnes_db.enregistrer_bilan(self._id, self.bilan)
+        with self._verrou_etat:
+            self.bilan.setdefault(mode, {}).update(champs)
+            campagnes_db.enregistrer_bilan(self._id, self.bilan)
 
     def _un_mode(self, mode: str):
         try:
@@ -690,8 +828,9 @@ class Campagne:
             self._finir_suivi(mode, "campagne arrêtée")
             return
         # Plafond du jour : ce qui reste, moins ce qui attend déjà une réponse
-        reste = config.PLAFOND_ENVOIS_JOUR - envois_du_jour(self.user_id) - sum(
-            len(a.liste) for a in self.attentes.values())
+        with self._verrou_etat:
+            deja, engages = self._engages()
+        reste = config.PLAFOND_ENVOIS_JOUR - deja - sum(len(a.liste) for a in self.attentes.values()) - engages
         maximum = min(self.reglages.cible, max(0, reste), config.LIMITE_ENVOIS_PAR_LANCEMENT)
         if maximum == 0:
             self._noter(mode, plafond=True)
@@ -709,7 +848,7 @@ class Campagne:
             self.log(f"{mode} : {maximum} mails possibles aujourd'hui (plafond de {config.PLAFOND_ENVOIS_JOUR})")
         attente = Attente(mode, liste, bool(compte["mode_test"]))
         if self.reglages.validation == "auto":
-            self._envoyer(attente)
+            self._lancer_envoi(attente)
         else:
             self._demander(attente)
 
@@ -852,7 +991,7 @@ class Campagne:
                 if attente:      # un second clic n'y trouve plus rien
                     del self.attentes[attente.mode]
                     self._sans_boutons(attente.message_id)
-                    self._envoyer(attente)
+                    self._lancer_envoi(attente)
             elif action in LIBELLES_FIN and self._compte_a_rebours(action):
                 return
         self._abandonner("sans réponse" if not self.arret else "campagne arrêtée")
@@ -867,24 +1006,122 @@ class Campagne:
         self.attentes.clear()
 
     # ─── 3. Envoi ─────────────────────────────────────────────────────────────
-    def _envoyer(self, attente: Attente):
+    def _lancer_envoi(self, attente: Attente):
+        """Envoi d'une liste validée : dans le fil d'envoi (parallèle), sinon
+        tout de suite dans la boucle principale."""
+        with self._verrou_etat:
+            self._envois_a_finir += 1
+            self._envois_finis.clear()
+            self._en_file[attente.mode] = len(attente.liste)
+        if not self.reglages.envoi_parallele:
+            try:
+                self._envoyer(attente)
+            finally:
+                self._fin_d_un_envoi(attente.mode)
+            return
+        if s := self.suivis.get(attente.mode):
+            s.etape = f"{len(attente.liste)} emails validés, envoi lancé"
+            self.avancer(s, force=True)
+        if self._fil_envoi is None:
+            self._fil_envoi = _FilEnvoi(self)
+            self._fil_envoi.start()
+        self._fil_envoi.file.put(attente)
+
+    def _engages(self) -> tuple[int, int]:
+        """(envois du jour, mails validés pas encore réservés), d'une seule
+        lecture de la base : ce que l'envoi en cours a réservé depuis son
+        début y est déjà compté, quel que soit le moment (pas de compteur
+        en retard sur la réservation faite dans envoi.main). Pendant un envoi
+        de la campagne, l'interface ne peut pas envoyer (« spontanees »)."""
+        deja = envois_du_jour(self.user_id)
+        engages = sum(self._en_file.values())
+        if self._actif:
+            total, debut = self._actif
+            engages += max(0, total - (deja - debut))
+        return deja, engages
+
+    def _fin_d_un_envoi(self, mode: str):
+        with self._verrou_etat:
+            self._envois_a_finir -= 1
+            self._en_file.pop(mode, None)
+            self._actif = None
+            if self._envois_a_finir == 0:
+                self._envois_finis.set()
+
+    def abandonner_envoi(self, attente: Attente, raison: str):
+        """Liste validée jamais partie (arrêt avant son tour)."""
+        self._noter(attente.mode, validation=raison)
+        self._finir_suivi(attente.mode, f"{raison}, rien n'est envoyé")
+        self.notifier(f"⏹️ {attente.mode} : {raison}, rien n'est envoyé. Les {len(attente.liste)} entreprises "
+                      "restent prêtes dans l'interface.")
+
+    def _attendre_envois(self):
+        """Fin de campagne : attend que le fil d'envoi ait tout fini, en
+        relevant les clics ; arrêt demandé : il s'arrête au mail suivant."""
+        while not self.arret and not self._envois_finis.wait(0.2):   # temps réel : l'horloge peut être figée
+            if self.telegram:
+                self.relever(0)
+        self._arreter_fil_envoi()
+
+    def _arreter_fil_envoi(self):
+        fil, self._fil_envoi = self._fil_envoi, None
+        if fil is None:
+            return
+        fil.file.put(None)
+        fil.join(timeout=120)
+        if fil.is_alive():
+            self.log("⚠️  Fil d'envoi encore actif deux minutes après l'arrêt (mail en cours ?).")
+
+    def _log_envoi(self, message: str):
+        """Journal de l'envoi : sa ligne « [i/N] nom → adresse » va à son
+        propre message d'avancement, jamais à celui de la préparation."""
+        journaliser(f"[campagne] {message}")
+        if (m := _LIGNE_ENVOI.match(message.strip())):
+            for se in list(self.suivis_envoi.values()):
+                if not se.fin:
+                    se.en_cours = m.group(1)
+        if self._id is not None:
+            try:
+                campagnes_db.noter(self._id, message)
+            except Exception as e:
+                journaliser(f"[campagne] journal non écrit ({type(e).__name__})")
+
+    def _texte_envoi(self, se: _SuiviEnvoi) -> str:
+        titre = f"🏁 Envoi {se.mode} : {se.fin}" if se.fin else f"📤 Envoi {se.mode}" + (" (mode essai)" if se.test else "")
+        duree = round((self.horloge.maintenant() - se.debut).total_seconds() / 60)
+        lignes = [titre, f"Mails envoyés : {se.envoyes} / {se.total}", f"Depuis : {duree} min"]
+        if se.en_cours and not se.fin:
+            lignes.append(f"En cours : {se.en_cours}")
+        return "\n".join(lignes)
+
+    def _envoyer(self, attente: Attente, dans_fil: bool = False):
         mode = attente.mode
-        verrou = self._verrou_spontanees()
+        verrou = self._verrou_spontanees(self.dormir_fil if dans_fil else None)
         if verrou is None:
             self._noter(mode, erreur="interface occupée")
             self._finir_suivi(mode, "interface occupée, rien n'est envoyé")
             self.notifier(f"⚠️ {mode} : une recherche ou un envoi tourne dans l'interface, rien n'est envoyé.")
             return
-        self._envoi_en_cours = True
+        with self._verrou_etat:          # « spontanees » tenu : plus d'envoi de l'interface
+            self._en_file.pop(mode, None)
+            self._actif = (len(attente.liste), envois_du_jour(self.user_id))
         suivi = self.suivis.get(mode)
+        se = self.suivis_envoi[mode] = _SuiviEnvoi(mode, self.horloge.maintenant(), len(attente.liste), attente.test)
+        if self.telegram and not self.hors_ligne:
+            texte = self._texte_envoi(se)
+            se.message_id = self._telegram(lambda: self.telegram.envoyer(texte)) or 0
+            se.envoye, se.maj = texte, self.horloge.maintenant()
 
         def progression(_pct, texte):
+            if m := re.match(r"(\d+)/", texte):
+                se.envoyes = int(m.group(1))
             if suivi:
                 suivi.etape = f"envoi : {texte}"
-                self.avancer()
+            self.avancer()
         if suivi:
             suivi.etape = f"envoi de {len(attente.liste)} mails"
             self.avancer(suivi, force=True)
+        fin = ""
         try:
             if not self.reseau.attendre("envoi"):
                 raise ErreurUtilisateur("pas d'accès internet, rien n'est envoyé.")
@@ -893,21 +1130,26 @@ class Campagne:
                 raise ErreurUtilisateur("le mode essai a été coupé depuis le résumé : relance la campagne pour valider "
                                         "un envoi réel.")
             # Essai annoncé ou activé depuis : essai. Jamais réel sans l'avoir annoncé
-            r = envoi.main(self.user_id, limite=len(attente.liste), test=attente.test, stop_event=_ArretEnvoi(self),
-                           log_fn=self.log, on_progress=progression, mode=mode, pause=PAUSE_ENVOIS,
-                           autorises={e["id"]: e["adresses"] for e in attente.liste}, reseau=self.reseau)
+            r = envoi.main(self.user_id, limite=len(attente.liste), test=attente.test,
+                           stop_event=_ArretEnvoi(self, dans_fil), log_fn=self._log_envoi, on_progress=progression,
+                           mode=mode, pause=PAUSE_ENVOIS, autorises={e["id"]: e["adresses"] for e in attente.liste},
+                           reseau=self.reseau)
             self._noter(mode, envoyes=r["envoyes"], echecs=r["echecs"], essai=bool(compte["mode_test"]))
-            self._finir_suivi(mode, f"{r['envoyes']} emails envoyés, {r['echecs']} échec(s)"
-                              + (" (mode essai)" if compte["mode_test"] else ""))
+            fin = (f"{r['envoyes']} emails envoyés, {r['echecs']} échec(s)"
+                   + (" (mode essai)" if compte["mode_test"] else "") + (" — arrêté" if r["arret"] == "stop" else ""))
+            se.envoyes = r["envoyes"]
+            self._finir_suivi(mode, fin)
             suite = " Plafond du jour atteint." if r["arret"] == "plafond" else ""
             self.notifier(f"✅ {mode} : {r['envoyes']} emails envoyés, {r['echecs']} échec(s)."
                           + (" 🧪 Mode essai." if compte["mode_test"] else "") + suite)
         except (ErreurUtilisateur, ChiffrementIndisponible, envoi.EnvoiInterrompu) as e:
+            fin = f"envoi arrêté : {e}"
             self._noter(mode, erreur=str(e))
-            self._finir_suivi(mode, f"envoi arrêté : {e}")
+            self._finir_suivi(mode, fin)
             self.notifier(f"❌ {mode} : envoi arrêté. {e}")
         finally:
-            self._envoi_en_cours = False
+            se.fin = fin or "envoi interrompu"
+            self.avancer(se, force=True)
             verrou.liberer()
 
     # ─── Fin : extinction ou veille ───────────────────────────────────────────
@@ -954,9 +1196,9 @@ class Campagne:
         return ", ".join(occupes(sauf=(CAMPAGNE,)))
 
     def _annulation(self) -> bool:
-        """« Annuler » cliqué, ou « Envoyer » : le PC doit rester allumé."""
+        """« Annuler » cliqué, ou « Envoyer » (envoi lancé) : le PC doit rester allumé."""
         self._ranger_recus()
-        return any(c.donnee.startswith(("annuler:", "envoyer:")) for c in self._clics)
+        return self._envoi_en_cours or any(c.donnee.startswith(("annuler:", "envoyer:")) for c in self._clics)
 
     def _annulee(self, libelle: str) -> bool:
         annule = self._annulation() or self.arret
@@ -971,6 +1213,8 @@ class Campagne:
         possible. Rien si quelque chose tourne, avant comme après l'attente."""
         libelle = LIBELLES_FIN[action]
         try:
+            if self._envoi_en_cours:
+                raise extinction.ErreurExtinction("un envoi de la campagne tourne encore.")
             if occupe := self._occupe():
                 raise extinction.ErreurExtinction(f"un traitement tourne encore ({occupe}).")
             reveil = extinction.verifier(action)
@@ -986,6 +1230,8 @@ class Campagne:
             self._sans_boutons(message)
             if self._annulee(libelle):
                 return False
+            if self._envoi_en_cours:
+                raise extinction.ErreurExtinction("un envoi de la campagne a démarré entre-temps.")
             if occupe := self._occupe():
                 raise extinction.ErreurExtinction(f"un traitement a démarré entre-temps ({occupe}).")
             extinction.verifier(action)

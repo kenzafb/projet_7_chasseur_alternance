@@ -79,6 +79,25 @@ def api_spontanees_postule_lba(body: dict = Body(...), user: User = Depends(util
     return {"ok": True, "date": jour.isoformat()}
 
 
+def _adresses_invalides(stats: dict, user_id: int, mode: str):
+    """Adresse retenue invalidée par un bounce définitif (D229) : l'interface
+    montre l'adresse réellement visée (le secours) et sa raison, comme
+    l'envoi ; les entreprises revenues « adresse invalide » et prêtes à
+    renvoyer au secours sont listées à part (a_renvoyer)."""
+    from spontanees.envoi import visees_apres_invalides
+    visees = visees_apres_invalides(user_id, mode)
+    for e in stats.get("prochaines") or []:
+        v = visees.get(e["id"])
+        if not v:
+            continue
+        d = e.setdefault("destinataire", {})
+        d.update(adresse=v["adresse"], raison=v["raison"], invalides=v["invalides"],
+                 toutes_invalides=not v["adresse"],
+                 secours=[a for a in d.get("secours") or [] if a not in v["invalides"] and a != v["adresse"]])
+        e["email"] = v["adresse"]
+    stats["a_renvoyer"] = [v for v in visees.values() if v["envoyee"]]
+
+
 @router.get("/api/spontanees/stats")
 def api_spontanees_stats(request: Request, user: User = Depends(utilisateur_requis),
                          mode: str = Depends(mode_requis)):
@@ -89,6 +108,7 @@ def api_spontanees_stats(request: Request, user: User = Depends(utilisateur_requ
     from spontanees.envoi import compter_a_envoyer
     stats["a_scraper"] = compter_a_scraper(user.id, mode)
     stats["a_envoyer"] = compter_a_envoyer(user.id, mode)
+    _adresses_invalides(stats, user.id, mode)
     from database.entreprises_db import compter_a_valider
     stats["a_valider"] = compter_a_valider(user.id, mode)
     # Ce que « Récupérer » ne cherchera pas, dit avant tout lancement

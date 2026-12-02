@@ -22,7 +22,8 @@ from database.entreprises_db import NOTE_LBA, lire_entreprises_envoyees, modifie
 from shared.liens import lien_http
 
 # relancee et acceptee : étapes du tableau en colonnes de la refonte (D146)
-STATUTS_SUIVI = ("envoye", "a_relancer", "relancee", "entretien", "reponse", "acceptee", "refus", "bounce")
+# a_repondre : la réponse demande quelque chose (informations, autre contact), posé par la boîte (D229)
+STATUTS_SUIVI = ("envoye", "a_relancer", "relancee", "a_repondre", "entretien", "reponse", "acceptee", "refus", "bounce")
 STATUTS_OFFRE = ("envoye", "a_relancer", "relancee", "entretien", "reponse", "acceptee", "refus")   # pas de bounce sans mail
 DELAI_RELANCE = timedelta(days=7)
 OFFRE, SPONTANEE = "offre", "spontanee"

@@ -6,12 +6,14 @@ modes (D200), sans toucher aux autres utilisateurs.
 
 Effacé : offres et analyses, lettres (candidatures), offres déjà vues
 (offres_vues), entreprises et résultats du scraper (entreprises), leur
-sélection, leurs envois et leur suivi (entreprises_modes), campagnes
-automatiques (campagnes), lettres PDF de LETTRES_PDF_DIR/user_<id>/.
+sélection, leurs envois et leur suivi (entreprises_modes, envois), réponses
+reçues et historique des statuts (reponses, historique_statuts, D229),
+campagnes automatiques (campagnes), lettres PDF de LETTRES_PDF_DIR/user_<id>/.
 
 Gardé : compte, profils et réglages des trois modes, pièces jointes, compte
 d'envoi (mode essai compris), compteurs d'envoi, adresses déjà contactées,
-fichiers partagés de DATA_DIR. L'anti-doublon de l'envoi lit aussi les
+état des adresses (invalides, valides confirmées : etats_adresses, sans le
+lien vers la réponse effacée), fichiers partagés de DATA_DIR. L'anti-doublon de l'envoi lit aussi les
 destinataires enregistrés sur les entreprises (spontanees/envoi.py) : ceux
 qui manquent à emails_contactes y sont recopiés avant l'effacement.
 
@@ -41,12 +43,13 @@ from sqlalchemy import delete, or_, select, text
 
 from database.dedup_db import normaliser_email
 from database.models import (Base, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
-                             EntrepriseMode, OffreVue, Profil, User)
+                             EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, OffreVue, Profil, ReponseMail,
+                             User)
 from shared import config
 from shared.modes import MODES
 
 # Dans l'ordre d'effacement : l'état par mode avant les entreprises
-EFFACEES = (EntrepriseMode, Entreprise, Candidature, OffreVue, Campagne)
+EFFACEES = (HistoriqueStatut, ReponseMail, Envoi, EntrepriseMode, Entreprise, Candidature, OffreVue, Campagne)
 
 
 class Refus(Exception):
@@ -226,6 +229,9 @@ def effacer(db, user_id: int) -> dict[str, int]:
     """Efface dans la transaction de db, sans la valider : {table: lignes}."""
     for mode, adresse, date in destinataires_a_garder(db, user_id):
         db.add(EmailContacte(user_id=user_id, mode=mode, email=adresse, contacte_le=date))
+    # État des adresses gardé, sans le lien vers la réponse qui va être effacée
+    for etat in _lignes(db, EtatAdresse, user_id):
+        etat.reponse_id = None
     db.flush()
     avant = empreinte_gardee(db, user_id)
     bilan = {m.__tablename__: db.execute(delete(m).where(m.user_id == user_id)

@@ -32,7 +32,7 @@ for _var in ("CODE_INVITATION", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "LBA_API_KEY
              "INSEE_API_KEY", "CLE_CHIFFREMENT", "PLAFOND_ENVOIS_JOUR", "ANALYSE_IA",
              "IA_BASE_URL", "IA_API_KEY", "IA_MODELE_ANALYSE", "IA_MODELE_LETTRE", "IA_MODELE_EXTRACTION",
              "IA_DELAI_S", "IA_LONGUEUR_DESCRIPTION", "IA_REFLEXION", "IA_API", "IA_NUM_CTX",
-             "IA_KEEP_ALIVE"):
+             "IA_KEEP_ALIVE", "BOITE_BROUILLONS_GMAIL"):
     os.environ.pop(_var, None)
 # Les tests de l'analyse simulent la réponse en un appel du prompt v1 ; v2
 # (D170, défaut de l'application) a ses propres tests (test_analyse_v2.py)

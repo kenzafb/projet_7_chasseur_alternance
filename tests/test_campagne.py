@@ -526,8 +526,24 @@ def test_base_wal_et_attente_des_verrous(tmp_path, monkeypatch):
 
 
 # ─── Arrêt, journal, notifications ────────────────────────────────────────────
-def test_arret_propre_pendant_l_envoi(monde):
+def _mail_puis_attendre(monkeypatch, condition):
+    """L'envoi tourne dans son fil (D230) : après le premier mail, il attend
+    (temps réel, 5 s au plus) que la boucle principale ait réagi."""
+    import time
+    vrai = envoi.envoyer_mail
+
+    def mail(*a, **k):
+        r = vrai(*a, **k)
+        fin = time.monotonic() + 5
+        while not condition() and time.monotonic() < fin:
+            time.sleep(0.01)
+        return r
+    monkeypatch.setattr(envoi, "envoyer_mail", mail)
+
+
+def test_arret_propre_pendant_l_envoi(monde, monkeypatch):
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
+    _mail_puis_attendre(monkeypatch, lambda: monde.campagne.arret)
 
     def clic_puis_arret(t):
         if t.boutons.get("Envoyer") and not t.accuses:
@@ -630,8 +646,9 @@ def test_jamais_si_un_traitement_tourne(monde, type_):
     verrou.liberer()
 
 
-def test_jamais_pendant_un_envoi(monde):
+def test_jamais_pendant_un_envoi(monde, monkeypatch):
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
+    _mail_puis_attendre(monkeypatch, lambda: "Campagne en cours : proposé à la fin." in monde.telegram.accuses)
 
     def pendant(t):
         if t.boutons.get("Envoyer") and not t.accuses:
