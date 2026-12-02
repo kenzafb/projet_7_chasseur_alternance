@@ -10,6 +10,12 @@ les UID dont il a envoyé les en-têtes ou le corps sont notés (lus).
 
 marque_lu_au_peek=True : serveur fautif qui pose \\Seen même sur PEEK, pour
 tester l'alerte et la remise en l'état.
+
+Libellés Gmail (D250) : `libelles` d'un mail tels que Gmail les rend (UTF-7
+modifié, \\Inbox...) ; CREATE crée un libellé (rendu par LIST) ; UID STORE
+±X-GM-LABELS[.SILENT] refusé pour un libellé qui n'existe pas ; UID SEARCH
+X-GM-LABELS. marque_lu_au_store=True : serveur fautif qui pose \\Seen sur
+un STORE de libellés.
 """
 
 import imaplib
@@ -36,6 +42,8 @@ class FauxServeurImap:
         self.entetes_lus: set[tuple[str, int]] = set()
         self.marque_lu_au_peek = False
         self.avec_move = True
+        self.marque_lu_au_store = False
+        self.libelles_crees: list[str] = []        # noms encodés, dans l'ordre de création
         self.uidvalidity = 7
         self._uid = 0
 
@@ -123,6 +131,14 @@ class FauxServeurImap:
             for nom in self.dossiers:
                 attr = SPECIAUX.get(nom, "")
                 ecrire(f'* LIST (\\HasNoChildren{" " + attr if attr else ""}) "/" "{nom}"'.encode())
+            for nom in self.libelles_crees:
+                ecrire(f'* LIST (\\HasNoChildren) "/" "{nom}"'.encode())
+            return ok()
+        if commande == "CREATE":
+            nom = _jetons(args)[0]
+            if nom in self.libelles_crees or nom in self.dossiers:
+                return ecrire(f"{tag} NO [ALREADYEXISTS] existe".encode())
+            self.libelles_crees.append(nom)
             return ok()
         if commande in ("EXAMINE", "SELECT"):
             nom = _jetons(args)[0]
@@ -159,6 +175,20 @@ class FauxServeurImap:
             if etat["lecture_seule"]:
                 return ecrire(f"{tag} NO dossier en lecture seule".encode())
             ensemble, operation, drapeaux = args.split(" ", 2)
+            if "X-GM-LABELS" in operation.upper():
+                noms = _jetons(drapeaux.strip()[1:-1])
+                inconnus = [n for n in noms if not n.startswith("\\") and n not in self.libelles_crees]
+                if inconnus and operation.startswith("+"):
+                    return ecrire(f"{tag} NO libelle inconnu {inconnus[0]}".encode())
+                for m in boite:
+                    if str(m["uid"]) in ensemble.split(","):
+                        if operation.startswith("-"):
+                            m["libelles"] = [x for x in m["libelles"] if x not in noms]
+                        else:
+                            m["libelles"] += [n for n in noms if n not in m["libelles"]]
+                        if self.marque_lu_au_store:
+                            m["drapeaux"].add("\\Seen")
+                return ok()
             noms = set(re.findall(r"\\\w+", drapeaux))
             for m in boite:
                 if str(m["uid"]) in ensemble.split(","):
@@ -203,7 +233,8 @@ class FauxServeurImap:
             d = parsedate_to_datetime(message_from_bytes(m["octets"])["Date"])
             parties.append(f'INTERNALDATE "{d.strftime("%d-%b-%Y %H:%M:%S %z")}"')
         if "X-GM-LABELS" in e:
-            libelles = " ".join('"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"' for x in m.get("libelles", []))
+            libelles = " ".join(x if x.startswith("\\") else '"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                                for x in m.get("libelles", []))
             parties.append(f"X-GM-LABELS ({libelles})")
         if litteral is not None:
             nom = section.group(0).replace(".PEEK", "")
@@ -282,6 +313,8 @@ def _verifie(jetons: list[str], m: dict) -> bool:
             return valeur in str(msg.get(nom) or "").lower()
         if cle == "ALL":
             return True
+        if cle == "X-GM-LABELS":
+            return pile.pop(0) in m.get("libelles", [])
         raise ValueError(f"critère non pris en charge : {cle}")
 
     resultat = True

@@ -64,6 +64,7 @@ Sur une machine avec peu de mémoire, Ollama peut être limité à un modèle ch
 |---|---|---|
 | `CLE_CHIFFREMENT` | Clé Fernet qui chiffre les mots de passe SMTP des comptes d'envoi. Absente : l'application démarre, mais l'envoi de mails est désactivé. Ne plus la changer une fois des comptes enregistrés. Générer : `venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` | vide |
 | `PLAFOND_ENVOIS_JOUR` | Mails envoyés au plus par utilisateur et par jour, tous lancements confondus. | `50` |
+| `BOITE_LIBELLES_GMAIL` | `true` : le relevé horaire de la boîte range dans Gmail les mails rattachés nouveaux ou de catégorie changée (libellé `Chasseur/<Mode>/<Catégorie>`, archivage ; D250). Le premier rangement se fait à la main : `scripts/libelles_gmail.py --appliquer` ; annulation : `scripts/annuler_libelles_gmail.py`. | `false` |
 | `DEBUG_SCRAPER` | `true` pour des journaux détaillés de la recherche d'emails. | `false` |
 
 Chaque utilisateur configure son propre compte d'envoi (Gmail avec un mot de passe d'application, ou un serveur SMTP sur le port 465 ou 587) dans Paramètres. Les plafonds de chaque lancement se règlent par mode dans Paramètres, section Réglages avancés.

@@ -280,6 +280,12 @@ def brouillons_gmail_actifs() -> bool:
     return os.getenv("BOITE_BROUILLONS_GMAIL", "").strip().lower() in ("1", "true", "oui", "yes")
 
 
+def libelles_gmail_actifs() -> bool:
+    """Rangement Gmail au fil du relevé horaire (D250 : libellés Chasseur/...,
+    archivage) : coupé sauf BOITE_LIBELLES_GMAIL=true, à poser à la main."""
+    return os.getenv("BOITE_LIBELLES_GMAIL", "").strip().lower() in ("1", "true", "oui", "yes")
+
+
 # Départements IDF (filtre des offres FT et LBA, calcul de la zone)
 DEPTS_IDF             = {"75", "77", "78", "91", "92", "93", "94", "95"}
 DEPTS_PETITE_COURONNE = {"92", "93", "94"}

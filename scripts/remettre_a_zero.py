@@ -14,7 +14,8 @@ campagnes automatiques (campagnes), lettres PDF de LETTRES_PDF_DIR/user_<id>/.
 Gardé : compte, profils et réglages des trois modes, pièces jointes, compte
 d'envoi (mode essai compris), compteurs d'envoi, adresses déjà contactées,
 état des adresses (invalides, valides confirmées : etats_adresses, sans le
-lien vers la réponse effacée), fichiers partagés de DATA_DIR. L'anti-doublon de l'envoi lit aussi les
+lien vers la réponse effacée), rangement Gmail (libelles_gmail, D250 :
+l'annulation en a besoin), fichiers partagés de DATA_DIR. L'anti-doublon de l'envoi lit aussi les
 destinataires enregistrés sur les entreprises (spontanees/envoi.py) : ceux
 qui manquent à emails_contactes y sont recopiés avant l'effacement.
 

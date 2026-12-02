@@ -1557,3 +1557,22 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Jamais deux fois** : `candidatures.notifiee_le` (migration 0025). Une offre analysée sous le seuil, inéligible ou archivée est marquée vue tout de suite : changer le seuil plus tard ne fait pas revenir les anciennes. Une offre de l'alerte n'est marquée qu'une fois le message parti ; Telegram injoignable, elle revient à la campagne suivante. Une offre pas encore analysée attend.
 - **Reprise** : la migration marque vues toutes les offres déjà en base (167 sur la copie de la vraie base), pour éviter une rafale à la première campagne.
 - `/etat` et le message de fin montrent l'étape « offres » (étape en cours, puis nouvelles, analysées, dans l'alerte).
+
+### D250. Rangement Gmail des mails du Chasseur (libellés, archivage)
+
+- **Avant** : les réponses, bounces, réponses automatiques et mes envois restaient dans la boîte de réception ; la boîte n'était jamais modifiée hors nettoyage (D233).
+- **Maintenant** (`boite/libelles.py`) : chaque mail RATTACHÉ (ligne d'`envois` ou de `reponses`), retrouvé par son Message-ID dans « Tous les messages », reçoit le libellé `Chasseur/<Mode>/<Catégorie>` (créé s'il n'existe pas, parents compris), puis perd le libellé Boîte de réception (archivé). Sans mode (candidature à choisir) : `Chasseur/À trier`.
+- **Catégories** (dans cet ordre) : bounce → Bounce ; à trier → À trier ; positive ou entretien → Positif ; refus → Refus ; action restante (lien, adresse donnée) ou redirection → Action à faire ; demande d'informations ou « à répondre » → À répondre ; automatique → Automatique ; mes envois → Envoyés. Une réponse humaine sans rien à faire (« autre », ou à laquelle j'ai déjà répondu) → À trier.
+- **Catégorie changée** : l'ancien libellé Chasseur est retiré, le nouveau posé. Un mail est archivé une seule fois : remis dans la boîte de réception par moi, il y reste.
+- **Garde-fous** :
+  - uniquement `UID STORE ±X-GM-LABELS.SILENT`, dans une méthode qui refuse avant le serveur tout libellé autre que `Chasseur/...` et `\Inbox` ;
+  - `\Seen` relevé avant et après chaque lot de 50 : un changement est remis comme avant et tout s'arrête ;
+  - UIDVALIDITY vérifiée ; chaque mail relu juste avant l'écriture ;
+  - jamais de suppression, de Corbeille, de MOVE, d'EXPUNGE ni de CLOSE ;
+  - jamais un mail non rattaché : il n'est même pas cherché ;
+  - étoilé, important ou portant un libellé personnel (les libellés Chasseur ne comptent pas) : libellé ajouté, reste dans la boîte de réception.
+- **Lecture seule par défaut** : `scripts/libelles_gmail.py` liste chaque mail (date, entreprise, mode, sens, libellé, archivé ou non et pourquoi) et les écartés avec leur raison, jamais l'objet ni le texte ; `--appliquer` écrit, refusé si un relevé tourne.
+- **Au fil de l'eau** : coupé par défaut (`BOITE_LIBELLES_GMAIL`). Activé, le relevé horaire (et celui du début de campagne) range les mails dont le libellé visé n'est pas encore noté ; rien de nouveau : aucune connexion. Une erreur n'arrête jamais le relevé (alerte, nouvel essai au suivant).
+- **Noté en base** (`libelles_gmail`, migration 0026) : libellé, état (rangé, introuvable), archivé par nous. Un mail introuvable n'est pas recherché toutes les heures. Gardé par la remise à zéro (D200) : l'annulation en a besoin.
+- **Annulation** (`scripts/annuler_libelles_gmail.py`, lecture seule par défaut) : retire les libellés Chasseur de tous les mails qui en portent, remet dans la boîte de réception les seuls mails que le rangement en a sortis (jamais mes envois), puis oublie le rangement en base. Les libellés vides restent dans Gmail.
+- **Mesure en lecture seule** sur la vraie boîte (copie de la base migrée) : 35 mails rattachés retrouvés, tous en stage (9 Action à faire, 10 Automatique, 6 Bounce, 1 Envoyés, 3 Refus, 6 À trier), dont 23 à archiver et 12 déjà hors de la boîte de réception ; aucun étoilé, important ou à libellé personnel. 686 introuvables : les mails d'alternance mis à la Corbeille par le nettoyage (D233).
