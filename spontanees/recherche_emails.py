@@ -273,6 +273,9 @@ def deobfusquer_emails_texte(texte):
 
 
 def extraire_emails_html(html, domaine_entreprise=None):
+    # Échappements JSON des scripts (« \u003edatenschutz@doctolib.de » donnait
+    # « u003edatenschutz@... », D227) : remis en caractères avant la lecture
+    html = re.sub(r"\\u00([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), html or "")
     emails_texte  = re.findall(r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}', html)
     emails_mailto = re.findall(r'mailto:([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})', html)
     emails_cf     = extraire_emails_cf_protection(html)
