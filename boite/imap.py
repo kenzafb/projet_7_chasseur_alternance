@@ -13,11 +13,13 @@ Deux classes, jamais mélangées :
     refusé). La recherche se fait sur le serveur : un mail qui ne
     correspond à aucun critère (pub, perso) n'est jamais lu, même ses
     en-têtes ;
-  - Ecriture : deux opérations, et seulement elles : remettre le drapeau
-    \\Seen tel qu'il était (si un passage l'a changé malgré EXAMINE) et
+  - Ecriture : trois opérations, et seulement elles : remettre le drapeau
+    \\Seen tel qu'il était (si un passage l'a changé malgré EXAMINE),
     déposer un brouillon (APPEND dans le dossier \\Drafts), ce dernier
-    coupé tant que BOITE_BROUILLONS_GMAIL n'est pas activé. Jamais de
-    STORE d'un autre drapeau, COPY, MOVE, EXPUNGE ni envoi.
+    coupé tant que BOITE_BROUILLONS_GMAIL n'est pas activé, et déplacer
+    dans la Corbeille (UID MOVE vers \\Trash) des mails choisis par le
+    nettoyage (D233). Jamais de STORE d'un autre drapeau, COPY, EXPUNGE
+    ni envoi.
 
 Les erreurs deviennent ErreurImap, dont le message ne contient jamais le
 mot de passe.
@@ -41,6 +43,10 @@ COMMANDES_LECTURE = frozenset({"CAPABILITY", "LOGIN", "LIST", "EXAMINE", "SEARCH
 # Éléments FETCH permis : jamais BODY[...] sans PEEK, RFC822 ni RFC822.TEXT
 # (ils posent \Seen), jamais X-GM-LABELS (libellés)
 _FETCH_PERMIS = re.compile(r"^\((?:\s*(?:UID|FLAGS|INTERNALDATE|RFC822\.SIZE|BODY\.PEEK\[[^\]]*\](?:<\d+\.\d+>)?))+\s*\)$")
+# Libellés Gmail : lus seulement par le nettoyage (D233), pour ne jamais
+# toucher un mail portant un libellé posé par l'utilisateur
+_FETCH_PERMIS_LIBELLES = re.compile(
+    r"^\((?:\s*(?:UID|FLAGS|INTERNALDATE|RFC822\.SIZE|X-GM-LABELS|BODY\.PEEK\[[^\]]*\](?:<\d+\.\d+>)?))+\s*\)$")
 
 
 class ErreurImap(Exception):
@@ -87,6 +93,64 @@ def ou(criteres: list[str]) -> str:
 _LISTE = re.compile(rb'^\((?P<attributs>[^)]*)\)\s+(?:"(?:[^"\\]|\\.)*"|NIL)\s+(?P<nom>.+)$')
 _UID = re.compile(rb"\bUID\s+(\d+)")
 _FLAGS = re.compile(rb"\bFLAGS\s+\(([^)]*)\)")
+
+
+_UIDVALIDITY = re.compile(rb"UIDVALIDITY\s+(\d+)")
+_DATE_INTERNE = re.compile(rb'INTERNALDATE\s+"([^"]+)"')
+
+
+def _uidvalidity(conn) -> str | None:
+    try:
+        _, data = conn.response("UIDVALIDITY")
+        valeur = (data or [None])[-1]
+        return valeur.decode() if isinstance(valeur, bytes) else valeur
+    except Exception:
+        return None
+
+
+def _liste_entre_parentheses(texte: str) -> list[str]:
+    """Éléments d'une liste IMAP « (a "b c" \\d) » : guillemets et
+    échappements compris."""
+    out, i = [], 0
+    while i < len(texte):
+        c = texte[i]
+        if c in " ":
+            i += 1
+        elif c == '"':
+            j, buf = i + 1, []
+            while j < len(texte) and texte[j] != '"':
+                if texte[j] == "\\" and j + 1 < len(texte):
+                    j += 1
+                buf.append(texte[j])
+                j += 1
+            out.append("".join(buf))
+            i = j + 1
+        else:
+            j = i
+            while j < len(texte) and texte[j] != " ":
+                j += 1
+            out.append(texte[i:j])
+            i = j
+    return out
+
+
+def analyser_fetch(entete: bytes) -> dict:
+    """Drapeaux, libellés Gmail et date interne d'une réponse FETCH."""
+    texte = entete.decode("utf-8", "replace")
+    drapeaux = _FLAGS.search(entete)
+    libelles = re.search(r"X-GM-LABELS \(((?:[^()\"]|\"(?:[^\"\\\\]|\\\\.)*\")*)\)", texte)
+    date_interne = _DATE_INTERNE.search(entete)
+    return {"drapeaux": frozenset(drapeaux.group(1).decode("ascii", "replace").split()) if drapeaux else frozenset(),
+            "libelles": _liste_entre_parentheses(libelles.group(1)) if libelles else [],
+            "date_interne": _date_interne(date_interne.group(1).decode()) if date_interne else None}
+
+
+def _date_interne(texte: str):
+    """« 26-Nov-2026 10:00:00 +0100 » → datetime avec fuseau (None si illisible)."""
+    try:
+        return datetime.strptime(texte.strip(), "%d-%b-%Y %H:%M:%S %z")
+    except ValueError:
+        return None
 
 
 def _uid(entete: bytes) -> int | None:
@@ -161,12 +225,19 @@ class _Base:
 
 # ─── Lecture seule ────────────────────────────────────────────────────────────
 class Lecture(_Base):
-    """Connexion en lecture seule (voir le module)."""
+    """Connexion en lecture seule (voir le module). libelles=True : permet
+    aussi de lire les libellés Gmail (X-GM-LABELS), pour le nettoyage seul."""
+
+    def __init__(self, compte: dict, fabrique=None, libelles: bool = False):
+        super().__init__(compte, fabrique)
+        self._libelles = libelles
+        self.uidvalidity: str | None = None
 
     def _verifier(self, commande: str, *args):
         if commande not in COMMANDES_LECTURE:
             raise CommandeInterdite(f"Commande {commande} refusée : la lecture de la boîte est en lecture seule.")
-        if commande == "FETCH" and not _FETCH_PERMIS.match(args[1].upper()):
+        permis = _FETCH_PERMIS_LIBELLES if self._libelles else _FETCH_PERMIS
+        if commande == "FETCH" and not permis.match(args[1].upper()):
             raise CommandeInterdite(f"FETCH {args[1]} refusé : seuls FLAGS et BODY.PEEK sont permis.")
 
     def examiner(self, dossier: str) -> int:
@@ -176,6 +247,7 @@ class Lecture(_Base):
         data = self._appel("EXAMINE", self._conn.select, nom, True)
         if not getattr(self._conn, "is_readonly", True):
             raise ErreurImap("Le dossier ne s'est pas ouvert en lecture seule : arrêt.")
+        self.uidvalidity = _uidvalidity(self._conn)
         try:
             return int(data[0])
         except (TypeError, ValueError, IndexError):
@@ -223,6 +295,19 @@ class Lecture(_Base):
                     out[uid] = ligne[1]
         return out
 
+    def drapeaux_et_libelles(self, uids: list[int]) -> dict[int, dict]:
+        """{uid: {"drapeaux", "libelles", "date_interne"}} : FETCH FLAGS,
+        X-GM-LABELS et INTERNALDATE (ne change rien). Connexion ouverte
+        avec libelles=True seulement."""
+        if not self._libelles:
+            raise CommandeInterdite("Libellés Gmail non demandés pour cette connexion.")
+        out = {}
+        for ligne in self._fetch(uids, "(UID FLAGS INTERNALDATE X-GM-LABELS)") if uids else []:
+            entete = ligne[0] if isinstance(ligne, tuple) else ligne
+            if isinstance(entete, bytes) and _uid(entete) is not None:
+                out[_uid(entete)] = analyser_fetch(entete)
+        return out
+
     def entetes(self, uids: list[int], champs) -> dict[int, bytes]:
         """En-têtes choisis seulement, sans le corps (BODY.PEEK[HEADER.FIELDS (...)])."""
         return self._contenus(uids, f"HEADER.FIELDS ({' '.join(champs)})")
@@ -234,7 +319,7 @@ class Lecture(_Base):
 
 # ─── Écritures permises ───────────────────────────────────────────────────────
 class Ecriture(_Base):
-    """Les deux seules écritures (voir le module), chacune dans sa méthode."""
+    """Les seules écritures (voir le module), chacune dans sa méthode."""
 
     def restaurer_vu(self, dossier: str, a_retirer: list[int], a_remettre: list[int]):
         """Remet \\Seen comme avant le passage : retiré des mails qu'il a
@@ -245,7 +330,8 @@ class Ecriture(_Base):
             self._appel("STORE", self._conn.uid, "STORE", ",".join(map(str, a_retirer)), "-FLAGS.SILENT", "(\\Seen)")
         if a_remettre:
             self._appel("STORE", self._conn.uid, "STORE", ",".join(map(str, a_remettre)), "+FLAGS.SILENT", "(\\Seen)")
-        self._appel("CLOSE", self._conn.close)   # CLOSE n'efface rien sans \Deleted, jamais posé ici
+        # Jamais CLOSE : il effacerait pour de bon tout mail déjà marqué \Deleted dans ce dossier (D233)
+        self._liberer()
 
     def deposer_brouillon(self, message: bytes) -> str:
         """APPEND dans le dossier \\Drafts ; refusé si BOITE_BROUILLONS_GMAIL
@@ -258,3 +344,51 @@ class Ecriture(_Base):
         nom = dossier if dossier.startswith('"') else chaine(dossier)
         self._appel("APPEND", self._conn.append, nom, "(\\Draft)", imaplib.Time2Internaldate(time.time()), message)
         return dossier
+
+    def deplacer_vers_corbeille(self, dossier: str, uids: list[int], uidvalidity: str | None,
+                                controle=None) -> dict:
+        """Déplace ces mails (UID du dossier) dans la Corbeille (\\Trash) par
+        UID MOVE (RFC 6851), et rien d'autre (D233) : jamais STORE \\Deleted,
+        EXPUNGE ni CLOSE (qui effacerait pour de bon un mail déjà marqué
+        \\Deleted). Refusé si le serveur n'offre pas MOVE, si le dossier a
+        changé de numérotation (UIDVALIDITY) depuis la lecture, ou si
+        controle(infos par uid) écarte un mail au dernier moment (relu dans
+        la même session, sans rien changer). Retourne {"deplaces", "ecartes"}."""
+        if not uids:
+            return {"deplaces": [], "ecartes": {}}
+        if "MOVE" not in {c.upper() for c in getattr(self._conn, "capabilities", ())}:
+            raise CommandeInterdite("Le serveur n'offre pas MOVE : rien n'est déplacé.")
+        corbeille = self.dossiers_speciaux().get("\\Trash")
+        if not corbeille:
+            raise ErreurImap("Corbeille (\\Trash) introuvable sur le serveur : rien n'est déplacé.")
+        if dossier == corbeille:
+            raise CommandeInterdite("Les mails sont déjà dans la corbeille.")
+        nom = dossier if dossier.startswith('"') else chaine(dossier)
+        self._appel("SELECT", self._conn.select, nom, False)
+        if uidvalidity is None or _uidvalidity(self._conn) != uidvalidity:
+            self._liberer()
+            raise ErreurImap("La numérotation du dossier a changé depuis la lecture (UIDVALIDITY) : rien n'est déplacé.")
+        ecartes = {}
+        if controle is not None:
+            infos = {}
+            lot_uid = ",".join(map(str, uids))
+            for ligne in self._appel("FETCH", self._conn.uid, "FETCH", lot_uid, "(UID FLAGS X-GM-LABELS)") or []:
+                entete = ligne[0] if isinstance(ligne, tuple) else ligne
+                if isinstance(entete, bytes) and _uid(entete) is not None:
+                    infos[_uid(entete)] = analyser_fetch(entete)
+            for u in uids:
+                raison = "introuvable" if u not in infos else controle(infos[u])
+                if raison:
+                    ecartes[u] = raison
+        a_deplacer = [u for u in uids if u not in ecartes]
+        cible = corbeille if corbeille.startswith('"') else chaine(corbeille)
+        for i in range(0, len(a_deplacer), LOT_FETCH):
+            self._appel("MOVE", self._conn.uid, "MOVE", ",".join(map(str, a_deplacer[i:i + LOT_FETCH])), cible)
+        self._liberer()
+        return {"deplaces": a_deplacer, "ecartes": ecartes}
+
+    def _liberer(self):
+        """Quitte le dossier sans rien effacer : UNSELECT si le serveur
+        l'offre, sinon rien (la déconnexion n'efface rien) ; jamais CLOSE."""
+        if "UNSELECT" in {c.upper() for c in getattr(self._conn, "capabilities", ())}:
+            self._appel("UNSELECT", self._conn.unselect)
