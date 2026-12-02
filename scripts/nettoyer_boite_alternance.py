@@ -33,8 +33,9 @@ sélection.
 --appliquer --empreinte E : refait la sélection, refuse si elle diffère de
 celle validée (empreinte E), puis
   1. sauvegarde .mbox complète de ces mails dans ~/sauvegardes_chasseur/
-     (BODY.PEEK[]), relue et vérifiée (nombre, Message-ID, taille) avant
-     toute écriture ;
+     (BODY.PEEK[], format mboxrd aux octets exacts, plus un manifeste
+     .manifeste.json), relue et vérifiée avant toute écriture : nombre,
+     Message-ID, SHA-256 de chaque mail égal à celui de l'original IMAP ;
   2. déplacement dans la Corbeille Gmail (\\Trash) par UID MOVE, après un
      dernier contrôle des libellés et drapeaux dans la même session ;
      jamais EXPUNGE, jamais CLOSE ; aucun autre mail touché ;
@@ -261,47 +262,113 @@ def seen_changes(avant: dict, apres: dict, ignores=()) -> int:
 
 
 # ─── Sauvegarde .mbox ─────────────────────────────────────────────────────────
+_LIGNE_FROM = re.compile(rb"(?m)^(>*From )")
+SEPARATEUR = b"From MAILER-DAEMON Thu Jan  1 00:00:00 1970\n"
+
+
+class SauvegardeInvalide(SystemExit):
+    """La sauvegarde ne se relit pas à l'identique : rien n'est déplacé."""
+
+
+def echapper(octets: bytes) -> bytes:
+    """mboxrd : une ligne qui commence par « From » (après des « > »
+    éventuels) reçoit un « > » de plus ; rien d'autre ne change (fins de
+    ligne CRLF gardées)."""
+    return _LIGNE_FROM.sub(rb">\1", octets)
+
+
+def _desechapper_ligne(ligne: bytes) -> bytes:
+    return ligne[1:] if ligne.startswith(b">") and ligne.lstrip(b">").startswith(b"From ") else ligne
+
+
+def ecrire_mboxrd(f, octets: bytes):
+    """Un mail tel quel (octets exacts, seul l'échappement mboxrd), précédé
+    de sa ligne « From » et suivi d'un saut de ligne séparateur."""
+    f.write(SEPARATEUR)
+    f.write(echapper(octets))
+    f.write(b"\n")
+
+
+def empreintes_mboxrd(chemin: Path) -> list[str]:
+    """Relit le fichier ligne à ligne (sans tout charger) et rend le SHA-256
+    de chaque mail après annulation de l'échappement et retrait du
+    séparateur : égal à celui des octets IMAP si rien n'a changé."""
+    out, h, precedente = [], None, None
+    with open(chemin, "rb") as f:
+        for ligne in f:
+            if ligne.startswith(b"From "):
+                if h is not None:
+                    if precedente is None or not precedente.endswith(b"\n"):
+                        raise SauvegardeInvalide("❌ Sauvegarde : séparateur manquant : rien n'est déplacé.")
+                    h.update(_desechapper_ligne(precedente)[:-1])
+                    out.append(h.hexdigest())
+                h, precedente = hashlib.sha256(), None
+                continue
+            if h is None:
+                raise SauvegardeInvalide("❌ Sauvegarde : début de fichier illisible : rien n'est déplacé.")
+            if precedente is not None:
+                h.update(_desechapper_ligne(precedente))
+            precedente = ligne
+    if h is not None:
+        if precedente is None or not precedente.endswith(b"\n"):
+            raise SauvegardeInvalide("❌ Sauvegarde : fin de fichier tronquée : rien n'est déplacé.")
+        h.update(_desechapper_ligne(precedente)[:-1])
+        out.append(h.hexdigest())
+    return out
+
+
 def sauvegarder_mbox(lecture, selection: list[dict], chemin: Path) -> dict:
-    """Mails entiers (BODY.PEEK[]) dans un .mbox (droits 600), puis relu :
-    nombre, Message-ID et taille de chacun vérifiés. Lève SystemExit si la
-    relecture ne correspond pas."""
+    """Mails entiers (BODY.PEEK[]) dans un .mbox au format mboxrd qui garde
+    leurs octets exacts (droits 600), plus un manifeste (Message-ID, UID,
+    taille, SHA-256). Puis relu : nombre, Message-ID (lecture par le module
+    mailbox, comme un client mail) et SHA-256 de chaque mail comparé à celui
+    des octets IMAP. Le moindre écart lève SauvegardeInvalide : rien n'est
+    déplacé."""
     from boite import mail
     chemin.parent.mkdir(parents=True, exist_ok=True)
-    os.close(os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-    attendus = {}
-    boite = mailbox.mbox(chemin, create=False)
-    boite.lock()
-    try:
+    manifeste = []
+    fd = os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
         uids = [s["uid"] for s in selection]
         for i in range(0, len(uids), LOT_CORPS):
             corps = lecture.messages(uids[i:i + LOT_CORPS])
             for u in uids[i:i + LOT_CORPS]:
                 octets = corps.get(u)
                 if not octets:
-                    raise SystemExit(f"❌ Mail {u} illisible pendant la sauvegarde : rien n'est déplacé.")
-                mid = mail.message_id(message_from_bytes(octets))
-                attendus[mid] = len(octets)
-                boite.add(mailbox.mboxMessage(octets))
-            boite.flush()
-    finally:
-        boite.unlock()
-        boite.close()
+                    raise SauvegardeInvalide(f"❌ Mail {u} illisible pendant la sauvegarde : rien n'est déplacé.")
+                manifeste.append({"message_id": mail.message_id(message_from_bytes(octets)), "uid": u,
+                                  "taille": len(octets), "sha256": hashlib.sha256(octets).hexdigest()})
+                ecrire_mboxrd(f, octets)
+            del corps
+        f.flush()
+        os.fsync(f.fileno())
     os.chmod(chemin, 0o600)
-    relus = {}
+    ecrire_prive(chemin.with_suffix(".manifeste.json"), json.dumps(manifeste, ensure_ascii=False, indent=1))
+    verifier_sauvegarde(chemin, manifeste, {s["message_id"] for s in selection})
+    return {"chemin": str(chemin), "mails": len(manifeste), "octets": chemin.stat().st_size,
+            "manifeste": str(chemin.with_suffix(".manifeste.json"))}
+
+
+def verifier_sauvegarde(chemin: Path, manifeste: list[dict], ids_selection: set[str]):
+    """Nombre, Message-ID et SHA-256 de chaque mail relu : tout ou rien."""
+    from boite import mail
+    if len(manifeste) != len(ids_selection) or {m["message_id"] for m in manifeste} != ids_selection:
+        raise SauvegardeInvalide("❌ La sauvegarde ne contient pas exactement la sélection : rien n'est déplacé.")
     relue = mailbox.mbox(chemin, create=False)
     try:
-        for m in relue:
-            octets = m.as_bytes()
-            relus[mail.message_id(message_from_bytes(octets))] = len(octets)
+        ids_relus = [mail.message_id(message_from_bytes(relue.get_bytes(k))) for k in relue.iterkeys()]
     finally:
         relue.close()
-    ids_selection = {s["message_id"] for s in selection}
-    if len(relus) != len(selection) or set(relus) != ids_selection or set(attendus) != ids_selection:
-        raise SystemExit("❌ La sauvegarde ne se relit pas à l'identique (nombre ou Message-ID) : rien n'est déplacé.")
-    ecarts = [m for m in relus if abs(relus[m] - attendus[m]) > max(200, attendus[m] // 100)]
+    if ids_relus != [m["message_id"] for m in manifeste]:
+        raise SauvegardeInvalide("❌ La sauvegarde ne se relit pas à l'identique (nombre ou Message-ID) : "
+                                 "rien n'est déplacé.")
+    empreintes = empreintes_mboxrd(chemin)
+    ecarts = len(empreintes) != len(manifeste) or \
+        sum(e != m["sha256"] for e, m in zip(empreintes, manifeste))
     if ecarts:
-        raise SystemExit(f"❌ Sauvegarde : taille différente pour {len(ecarts)} mail(s) : rien n'est déplacé.")
-    return {"chemin": str(chemin), "mails": len(relus), "octets": chemin.stat().st_size}
+        raise SauvegardeInvalide(f"❌ Sauvegarde : contenu différent de l'original pour "
+                                 f"{ecarts if ecarts is not True else 'plusieurs'} mail(s) (SHA-256) : "
+                                 "rien n'est déplacé.")
 
 
 # ─── Lancement ────────────────────────────────────────────────────────────────

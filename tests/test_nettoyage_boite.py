@@ -3,6 +3,7 @@ import importlib.util
 import mailbox
 import stat
 from datetime import datetime, timezone
+from email import message_from_bytes
 from pathlib import Path
 
 import pytest
@@ -139,6 +140,14 @@ def test_appliquer_sauvegarde_puis_corbeille(archive, tmp_path):
     assert stat.S_IMODE(mbox.stat().st_mode) == 0o600
     relus = {m["Message-ID"] for m in mailbox.mbox(mbox)}
     assert relus == {"<e1@x>", "<r1@x>", "<r2@x>", "<r3@x>"}
+    # octets exacts : chaque mail relu a le SHA-256 de l'original du serveur
+    import hashlib
+    import json
+    manifeste = json.loads(mbox.with_suffix(".manifeste.json").read_text())
+    originaux = {str(message_from_bytes(m["octets"])["Message-ID"]): m["octets"] for m in s.dossiers[CORBEILLE]}
+    assert [m["sha256"] for m in manifeste] == N.empreintes_mboxrd(mbox)
+    assert {m["message_id"]: m["sha256"] for m in manifeste} == \
+        {k: hashlib.sha256(v).hexdigest() for k, v in originaux.items()}
     # corbeille : exactement eux ; les autres mails sont intacts, drapeaux compris
     assert s.message_ids(CORBEILLE) == relus
     restants = {m["uid"]: m["drapeaux"] for m in s.dossiers[RECEPTION]}
@@ -204,3 +213,55 @@ def test_remise_en_l_etat_du_vu_sans_close(archive):
     with Ecriture(COMPTE, s.fabrique) as e:
         e.restaurer_vu(RECEPTION, a_retirer=[u["e1"]], a_remettre=[])
     assert "CLOSE" not in s.noms() and "\\Seen" not in s.drapeaux(u["e1"])
+
+
+# ─── Sauvegarde aux octets exacts (mboxrd, SHA-256) ───────────────────────────
+PIEGES = [
+    b"From: a@b.fr\r\nX-MS-Has-Attach:\r\nMessage-ID: <p1@x>\r\nContent-Type: multipart/mixed; boundary=Z\r\n\r\n"
+    b"--Z\r\nContent-Type: text/plain\r\n\r\nFrom here\r\n>From there\r\n>>From far\r\n\r\n\r\n--Z--\r\n",
+    b"From: a@b.fr\r\nMessage-ID: <p2@x>\r\n\r\nsans fin de ligne",
+    b"From: a@b.fr\nMessage-ID: <p3@x>\n\nfins LF seules\nFrom the start\n",
+    b"From: a@b.fr\r\nMessage-ID: <p4@x>\r\n\r\nm\xc3\xa9lange\r\nLF seul\nCR seul\r fin\r\n\n",
+]
+
+
+def test_mboxrd_garde_les_octets_exacts(tmp_path):
+    import hashlib
+    chemin = tmp_path / "s.mbox"
+    with open(chemin, "wb") as f:
+        for o in PIEGES:
+            N.ecrire_mboxrd(f, o)
+    assert N.empreintes_mboxrd(chemin) == [hashlib.sha256(o).hexdigest() for o in PIEGES]
+    manifeste = [{"message_id": f"<p{i}@x>", "sha256": hashlib.sha256(o).hexdigest()} for i, o in enumerate(PIEGES, 1)]
+    N.verifier_sauvegarde(chemin, manifeste, {m["message_id"] for m in manifeste})   # lisible par mailbox aussi
+
+
+def test_un_vrai_ecart_bloque_tout(tmp_path):
+    import hashlib
+    chemin = tmp_path / "s.mbox"
+    with open(chemin, "wb") as f:
+        for o in PIEGES:
+            N.ecrire_mboxrd(f, o)
+    manifeste = [{"message_id": f"<p{i}@x>", "sha256": hashlib.sha256(o).hexdigest()} for i, o in enumerate(PIEGES, 1)]
+    ids = {m["message_id"] for m in manifeste}
+    contenu = chemin.read_bytes()
+    for altere in (contenu.replace(b"fins LF seules", b"fins LF seulEs"),      # un octet
+                   contenu.replace(b"X-MS-Has-Attach:\r\n", b"X-MS-Has-Attach: \r\n"),   # réécriture d'un en-tête
+                   contenu.replace(b"\r\nLF seul", b"\nLF seul"),            # une fin de ligne
+                   contenu[:-1]):                                           # fichier tronqué
+        chemin.write_bytes(altere)
+        with pytest.raises(N.SauvegardeInvalide):
+            N.verifier_sauvegarde(chemin, manifeste, ids)
+    chemin.write_bytes(contenu)
+    with pytest.raises(N.SauvegardeInvalide):   # un mail de la sélection manque
+        N.verifier_sauvegarde(chemin, manifeste, ids | {"<absent@x>"})
+
+
+def test_appliquer_ne_deplace_rien_si_la_sauvegarde_differe(archive, tmp_path, monkeypatch):
+    uid, s, u = archive
+    empreinte = _liste(uid, s, tmp_path)["empreinte"]
+    ecrire = N.ecrire_mboxrd
+    monkeypatch.setattr(N, "ecrire_mboxrd", lambda f, o: ecrire(f, o.replace(b"Bonjour", b"Bonsoir")))
+    with pytest.raises(N.SauvegardeInvalide, match="SHA-256"):
+        N.executer_appliquer(_base_chemin(), uid, COMPTE, empreinte, tmp_path / "sauvegardes", s.fabrique)
+    assert not s.dossiers[CORBEILLE] and not {"SELECT", "UID MOVE", "UID STORE"} & set(s.noms())
