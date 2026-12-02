@@ -188,6 +188,16 @@
       </label>
     </div>
 
+    <label class="field">
+      <span class="field__label">Notifier les offres à partir de</span>
+      <select class="field__input" data-reglage="seuil_notification_offres">
+        {% for valeur, libelle in [("tres_bien", "Très bien"), ("bien", "Bien"), ("moyen", "Moyen"), ("desactive", "Désactivé")] %}
+        <option value="{{ valeur }}"{% if reglages.seuil_notification_offres == valeur %} selected{% endif %}>{{ libelle }}</option>
+        {% endfor %}
+      </select>
+      <span class="field__hint">Alerte Telegram de la campagne : nouvelles offres éligibles de ce mode à partir de cette catégorie (défaut : Bien). Rien n'est envoyé ni postulé.</span>
+    </label>
+
     {% if analyse_ia|default(true) %}
     <div class="reglages__cases">
       <label class="case">

@@ -14,12 +14,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from auth.securite import utilisateur_requis
-from database.candidatures_db import (ajouter_candidature, lire_candidature, lire_candidatures, modifier_candidature)
+from database.candidatures_db import (lire_candidature, lire_candidatures, modifier_candidature)
 from database.dates import maintenant_utc
 from database.models import User
 from database.profil_db import (lire_profil)
 from offres.analyse_differee import enregistrer_analyse
-from offres.analyse import analyser_offre, marquer_non_analysee
+from offres.analyse import analyser_offre
 from offres.recherche import lancer_recherche
 from offres.la_bonne_alternance import ignoree_pour_profil as lba_ignoree_pour_profil
 from offres.la_bonne_alternance import rechercher_offres_pour_profil as rechercher_lba
@@ -119,38 +119,10 @@ def api_distance(user: User = Depends(utilisateur_requis), mode: str = Depends(m
 
 # ─── France Travail + La Bonne Alternance ────────────────────────────────────
 
-def _rechercher_lba(cfg_mode: dict, profil: dict, reste: int, max_offres: int, etat, log) -> dict | None:
-    """LBA (mode alternance) : offres seulement, les entreprises à fort
-    potentiel n'entrent que par l'étape « Récupérer » (D46). None : LBA
-    ignorée, raison déjà écrite (pas de « Aucune offre LBA » en plus)."""
-    if "lba" not in cfg_mode["sources"]:
-        log("ℹ️  LBA ignorée (mode sans alternance)")
-        return None
-    if reste <= 0:
-        log(f"ℹ️  LBA ignorée : limite de {max_offres} offres atteinte")
-        return None
-    etat(message="Recherche La Bonne Alternance...", pourcentage=50)
-    log("🔍 Recherche La Bonne Alternance démarrée")
-    return rechercher_lba(profil, log=log)
-
-
 def _ajouter_offres_lba(user_id: int, mode: str, offres_lba: list, reste: int, log):
-    """Offres LBA d'une recherche écrites en base, au plus reste, sans celles
-    déjà présentes (France Travail les relaie parfois)."""
-    # Déduplication : refs déjà présentes en base pour cet utilisateur
-    ids_existants = {c["id"] for c in lire_candidatures(user_id, mode=mode)}
-    nouvelles_lba = [o for o in offres_lba if o["id"] not in ids_existants]
-    log(f"  {len(nouvelles_lba)} nouvelles offres LBA (hors doublons FT)")
-    if len(nouvelles_lba) > reste:
-        # Les suivantes ne sont pas en base : proposées au prochain lancement
-        log(f"  Limite : {reste} offres LBA sur {len(nouvelles_lba)}")
-        nouvelles_lba = nouvelles_lba[:reste]
-    # Écrites « non analysées », archivage par mots-clés seulement
-    for offre in nouvelles_lba:
-        marquer_non_analysee(offre, verbeux=False)
-        ajouter_candidature(user_id, offre, mode=mode)
-    if nouvelles_lba:
-        log(f"✅ {len(nouvelles_lba)} offres LBA ajoutées")
+    """Offres LBA écrites en base (offres/recherche_mode.ajouter_offres_lba)."""
+    from offres.recherche_mode import ajouter_offres_lba
+    return ajouter_offres_lba(user_id, mode, offres_lba, reste, log)
 
 
 @router.post("/api/recherche")
@@ -181,32 +153,10 @@ def api_recherche(request: Request, body: Recherche | None = None, user: User = 
     def lancer():
         termine = False
         try:
-            # Chaque offre est écrite en base au fur et à mesure
-            def ecrire_en_base(offre):
-                ajouter_candidature(user_id, offre, mode=mode)
-
-            etat(message="Recherche France Travail...")
-            log(f"🔍 Recherche France Travail démarrée (au plus {max_offres} offres){note}")
-            ajoutees = lancer_recherche(user_id, profil, max_offres=max_offres,
-                                        on_offre=ecrire_en_base, mode=mode, log_fn=log) or []
-            reste = max_offres - len(ajoutees)
-            log(f"✅ France Travail terminé : {len(ajoutees)} offres ajoutées")
-
-            lba = _rechercher_lba(cfg_mode, profil, reste, max_offres, etat, log)
-            offres_lba = lba["offres"] if lba else []
-
-            if offres_lba:
-                _ajouter_offres_lba(user_id, mode, offres_lba, reste, log)
-            elif lba is not None:
-                log("ℹ️  Aucune offre LBA récupérée")
-
-            # Sources cochées dans le profil du mode : Jooble (D223), sites carrières (D224)
-            from offres import sources_complementaires
-            reste = max(0, reste - min(len(offres_lba), reste))
-            if sources_complementaires.sources_du_profil(profil):
-                etat(message="Jooble et sites carrières...", pourcentage=75)
-                sources_complementaires.rechercher(user_id, mode, profil, reste, log=log)
-
+            from offres.recherche_mode import rechercher_mode
+            # Fonctions de recherche lues ici : remplaçables par les tests
+            rechercher_mode(user_id, mode, profil, max_offres, log=log, etat=etat, note=note,
+                            recherche_ft=lancer_recherche, recherche_lba=rechercher_lba)
             etat(pourcentage=100, message="Terminé !")
             log("✅ Recherche complète terminée")
             termine = True

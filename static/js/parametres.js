@@ -46,13 +46,14 @@ function brancherReglages() {
     const champ = e.target.closest("[data-reglage]");
     if (!champ) return;
     const cle = champ.dataset.reglage;
-    const valeur = champ.type === "checkbox" ? champ.checked : parseInt(champ.value, 10);
+    const choix = champ.tagName === "SELECT";   // liste à choix (seuil de l'alerte des offres, D249)
+    const valeur = champ.type === "checkbox" ? champ.checked : choix ? champ.value : parseInt(champ.value, 10);
     const el = $("[data-reglages-message]");
-    if (champ.type !== "checkbox" && Number.isNaN(valeur)) { el.textContent = "Indique un nombre."; return; }
+    if (champ.type !== "checkbox" && !choix && Number.isNaN(valeur)) { el.textContent = "Indique un nombre."; return; }
     try {
       const r = await api.enregistrerReglages({ [cle]: valeur });
       if (champ.type !== "checkbox") champ.value = r[cle];
-      el.textContent = champ.type !== "checkbox" && r[cle] !== valeur
+      el.textContent = champ.type !== "checkbox" && !choix && r[cle] !== valeur
         ? `Enregistré, ramené à ${r[cle]} (valeurs permises : ${champ.min} à ${champ.max}).` : "Enregistré.";
       el.classList.add("is-ok");
     } catch (err) {
