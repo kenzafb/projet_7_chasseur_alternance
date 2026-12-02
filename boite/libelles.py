@@ -29,9 +29,10 @@ from boite.imap import (BOITE_DE_RECEPTION, RACINE_LIBELLES, Ecriture, ErreurIma
                         libelle_du_chasseur, utf7_imap)
 
 MODES = {"stage": "Stage", "job": "Job", "alternance": "Alternance"}
-A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES = (
-    "À répondre", "Action à faire", "Positif", "Refus", "Bounce", "Automatique", "À trier", "Envoyés")
-CATEGORIES = (A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES)
+A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES, REPONDUE, AUTRE = (
+    "À répondre", "Action à faire", "Positif", "Refus", "Bounce", "Automatique", "À trier", "Envoyés",
+    "Répondue", "Autre")
+CATEGORIES = (A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES, REPONDUE, AUTRE)
 
 
 def _rien(*_a, **_k):
@@ -41,14 +42,19 @@ def _rien(*_a, **_k):
 # ─── Catégorie et libellé ─────────────────────────────────────────────────────
 def categorie_reponse(r) -> str:
     """Catégorie Gmail d'une réponse enregistrée (ligne de reponses), dans
-    l'ordre : bounce, à trier, positif, refus, action à faire (actions
-    restantes, redirection), à répondre, automatique ; une réponse humaine
-    sans rien à faire (« autre », ou déjà répondue) : à trier."""
+    l'ordre : bounce ; à trier (seulement une décision à prendre : mode
+    inconnu, catégorie incertaine) ; répondue (j'ai déjà répondu, sans
+    action restante) ; positif ; refus ; action à faire (actions restantes,
+    redirection) ; à répondre ; automatique ; autre (réponse humaine sans
+    action). Le libellé attendu est recalculé à chaque relevé : si cette
+    table change, les mails déjà libellés sont rerangés (D251)."""
     restantes = [a for a in (r.actions or []) if not a.get("faite")]
     if r.type == "bounce":
         return BOUNCE
     if r.etat == "a_trier" or not r.mode:
         return A_TRIER
+    if r.etat == "repondue" and not restantes:
+        return REPONDUE
     if r.type == "humaine" and (r.categorie == "positive" or r.statut_apres == "entretien"):
         return POSITIF
     if r.type == "humaine" and r.categorie == "refus":
@@ -60,7 +66,7 @@ def categorie_reponse(r) -> str:
         return A_REPONDRE
     if r.type == "automatique":
         return AUTOMATIQUE
-    return A_TRIER
+    return AUTRE
 
 
 def libelle(mode: str, categorie: str) -> str:

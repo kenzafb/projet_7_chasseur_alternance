@@ -1576,3 +1576,13 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Noté en base** (`libelles_gmail`, migration 0026) : libellé, état (rangé, introuvable), archivé par nous. Un mail introuvable n'est pas recherché toutes les heures. Gardé par la remise à zéro (D200) : l'annulation en a besoin.
 - **Annulation** (`scripts/annuler_libelles_gmail.py`, lecture seule par défaut) : retire les libellés Chasseur de tous les mails qui en portent, remet dans la boîte de réception les seuls mails que le rangement en a sortis (jamais mes envois), puis oublie le rangement en base. Les libellés vides restent dans Gmail.
 - **Mesure en lecture seule** sur la vraie boîte (copie de la base migrée) : 35 mails rattachés retrouvés, tous en stage (9 Action à faire, 10 Automatique, 6 Bounce, 1 Envoyés, 3 Refus, 6 À trier), dont 23 à archiver et 12 déjà hors de la boîte de réception ; aucun étoilé, important ou à libellé personnel. 686 introuvables : les mails d'alternance mis à la Corbeille par le nettoyage (D233).
+
+### D251. Libellés Gmail : « Répondue » et « Autre », « À trier » réservé aux décisions
+
+- **Avant** (D250) : une réponse humaine sans rien à faire (« autre », ou à laquelle j'avais déjà répondu) recevait `Chasseur/<Mode>/À trier`.
+- **Maintenant** : « À trier » est réservé aux réponses où j'ai une décision à prendre (mode inconnu, catégorie incertaine : état « à trier »). Deux catégories de libellé en plus :
+  - `Chasseur/<Mode>/Répondue` : réponse à laquelle j'ai déjà répondu, sans action restante (lien, adresse donnée) ; elle passe avant Positif, Refus et À répondre ;
+  - `Chasseur/<Mode>/Autre` : réponse humaine sans action (catégorie « autre », ou sans catégorie).
+- **Ordre** : bounce, à trier, répondue, positif, refus, action à faire, à répondre, automatique, autre ; mes envois : envoyés.
+- **Effet mesuré** (lecture seule, vraie base, stage) : Action à faire 9, Automatique 10, Bounce 6, Envoyés 1, Répondue 3 (les 3 refus, auxquels j'ai répondu), À trier 6 (toutes à l'état « à trier »), Autre 0.
+- **Table changée** : le libellé attendu est recalculé à chaque relevé et comparé à celui noté en base (`libelles_gmail`). Un mail déjà libellé dont le libellé attendu a changé est rerangé, que sa catégorie ait changé ou que la table de correspondance ait changé (comme ici). L'ancien libellé Chasseur est remplacé, le mail n'est pas archivé une seconde fois.
