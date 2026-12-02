@@ -8,6 +8,12 @@
         <option value="spontanee">Entreprises seulement</option>
       </select></label>
     <p class="cand-barre__aide">Sans réponse 7 jours après l'envoi, une candidature passe <strong>à relancer</strong>.</p>
+    <!-- Export du suivi (D253) : candidatures et réponses, CSV ou XLSX -->
+    <div class="cand-export" role="group" aria-label="Exporter le suivi">
+      <label class="filtre filtre--ligne"><input type="checkbox" data-export-tous> <span>Tous les modes</span></label>
+      <a class="btn btn--sm" data-export="csv" href="#" download>Exporter en CSV</a>
+      <a class="btn btn--sm" data-export="xlsx" href="#" download>Exporter en XLSX</a>
+    </div>
   </div>
   <p class="cand-message" data-cand-message role="status"></p>
   <div class="tableau" data-list="candidatures">

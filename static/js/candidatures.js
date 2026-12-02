@@ -6,7 +6,7 @@
    Offres postulées et candidatures spontanées envoyées, lues par une seule
    route (/api/suivi) dans leurs tables d'origine.
    ============================================================================ */
-import { api, esc, lienSur, majCompteur } from "./api.js";
+import { MODE, api, esc, lienSur, majCompteur } from "./api.js";
 import { etiquettesAutresModes } from "./spontanees.js";
 
 const COLONNES = [
@@ -117,6 +117,7 @@ export const Candidatures = {
     const aRelancer = _data.filter(x => x.statut === "a_relancer").length;
     majCompteur("candidatures", aRelancer, `${aRelancer} à relancer`);
     if (this._branche) return;
+    initExport();
     const liste = document.querySelector('[data-list="candidatures"]');
 
     const changer = async (carteEl, statut) => {
@@ -165,3 +166,20 @@ export const Candidatures = {
 
   onOuvrir(fn) { _ouvrir = fn; },
 };
+
+
+/* Export du suivi (D253) : liens de téléchargement, mode de la page ou tous les modes */
+function lienExport(format, tous) {
+  const p = new URLSearchParams({ mode: MODE, format });
+  if (tous) p.set("tous_modes", "true");
+  return `/api/suivi/export?${p}`;
+}
+
+function initExport() {
+  const tous = document.querySelector("[data-export-tous]");
+  const maj = () => document.querySelectorAll("[data-export]").forEach(a => {
+    a.href = lienExport(a.dataset.export, tous?.checked);
+  });
+  tous?.addEventListener("change", maj);
+  maj();
+}

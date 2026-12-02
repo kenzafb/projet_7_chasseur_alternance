@@ -83,6 +83,14 @@ def demande_action(r) -> bool:
 
 def ligne(r, nom: str) -> str:
     """« Entreprise (mode) : catégorie → action », sans le texte du mail."""
+    categorie, quoi = categorie_et_actions(r)
+    qui = f"{nom or '?'} ({r.mode})" if r.mode else "Candidature à choisir"
+    return f"• {qui} : {categorie} → {' ; '.join(quoi)}"
+
+
+def categorie_et_actions(r) -> tuple[str, list[str]]:
+    """(catégorie lisible, actions à faire) d'une réponse : sert au message
+    groupé et à l'export du suivi (D253)."""
     if r.etat == "a_trier":
         categorie, quoi = "à trier à la main", ["choisir la candidature ou la catégorie"]
     else:
@@ -99,8 +107,7 @@ def ligne(r, nom: str) -> str:
             quoi.append(f"site carrières : {a['valeur']}")
         else:
             quoi.append("site carrières cité sans lien" + (f" ({a['valeur']})" if a["valeur"] else ""))
-    qui = f"{nom or '?'} ({r.mode})" if r.mode else "Candidature à choisir"
-    return f"• {qui} : {categorie} → {' ; '.join(quoi)}"
+    return categorie, quoi
 
 
 def notifier_releve(user_id: int, telegram, journal=print) -> int:
