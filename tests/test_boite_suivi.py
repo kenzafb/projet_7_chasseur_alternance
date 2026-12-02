@@ -1,0 +1,542 @@
+"""Suivi des réponses (D235 à D240) : dates en UTC, actions tirées des
+réponses, adresse non destinée, relances, statistiques, activation.
+Faux serveur IMAP, fausse IA, base de test ; aucun accès réseau."""
+
+import json
+import re
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from boite import actions, lancement, relances
+from database import boite_db
+from database.connexion import SessionLocal
+from database.models import Entreprise, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, Relance, ReponseMail
+from shared import config
+from shared.jours_ouvres import ecoules, paques
+from tests.test_boite import IL_Y_A_2J, MAINTENANT, MOI, bounce, entreprise, faire, mail, statut
+from tests.test_boite import boite  # noqa: F401  (fixture)
+
+IL_Y_A_20J = MAINTENANT - timedelta(days=20)
+RELANCE = ("Bonjour,\n\nJe me permets de revenir vers vous au sujet de ma candidature spontanée envoyée le {date}. "
+           "A-t-elle pu être étudiée ?\n\nCordialement,\nAlice Martin")
+REQUISITIONS = "Ce service traite uniquement les réquisitions judiciaires des opérateurs."
+
+
+class IASuivi:
+    """Fausse IA : tri, adresse non destinée, brouillons ; note les consignes."""
+
+    def __init__(self, faux, relance=RELANCE):
+        self.recus, self.relance = [], relance
+        faux.panne = self
+
+    def __call__(self, corps):
+        from tests.conftest import reponse_chat
+        texte = corps["messages"][-1]["content"]
+        self.recus.append(texte)
+        if "Classe-la" in texte:
+            if "réquisitions" in texte:
+                return reponse_chat(json.dumps({"categorie": "autre", "phrase": REQUISITIONS}))
+            if "ne donnerons pas suite" in texte:
+                return reponse_chat(json.dumps({"categorie": "refus", "phrase": "nous ne donnerons pas suite"}))
+            if "recrutement@" in texte:
+                return reponse_chat(json.dumps({"categorie": "redirection", "phrase": "Merci d'écrire à recrutement@gamma.fr"}))
+            if "entretien" in texte:
+                return reponse_chat(json.dumps({"categorie": "positive", "phrase": "Pouvons-nous convenir d'un entretien jeudi ?"}))
+            return reponse_chat(json.dumps({"categorie": "autre", "phrase": "Merci pour votre message"}))
+        if "n'est PAS faite pour recevoir" in texte:
+            if "réquisitions" in texte:
+                return reponse_chat(json.dumps({"non_destinee": True, "phrase": REQUISITIONS}))
+            if "INVENTE" in texte:
+                return reponse_chat(json.dumps({"non_destinee": True, "phrase": "Une phrase absente du mail entier"}))
+            return reponse_chat(json.dumps({"non_destinee": False, "phrase": ""}))
+        if "mail de relance" in texte:
+            jour = re.search(r"le (\d\d/\d\d/\d{4})", texte).group(1)
+            return reponse_chat(json.dumps({"texte": self.relance.format(date=jour)}))
+        if "Écris la réponse" in texte:
+            return reponse_chat(json.dumps({"texte": "Bonjour,\n\nMerci, avec plaisir.\n\nCordialement,\nAlice Martin"}))
+        return None
+
+
+@pytest.fixture
+def suivi(boite, ia):  # noqa: F811
+    uid, serveur, _ = boite
+    return uid, serveur, IASuivi(ia)
+
+
+def _reponses(uid):
+    with SessionLocal() as db:
+        return db.scalars(select(ReponseMail).where(ReponseMail.user_id == uid).order_by(ReponseMail.id)).all()
+
+
+def _etat(uid, adresse):
+    with SessionLocal() as db:
+        e = db.scalars(select(EtatAdresse).where(EtatAdresse.user_id == uid, EtatAdresse.email == adresse)).first()
+        return e.etat if e else None
+
+
+def _validation(eid):
+    with SessionLocal() as db:
+        return (db.get(Entreprise, eid).extra or {}).get("validation_emails") or {}
+
+
+# ─── D235 : dates de réception en UTC ─────────────────────────────────────────
+def test_date_de_reception_stockee_en_utc(suivi):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"])
+    heure_paris = datetime(2026, 11, 30, 10, 0, tzinfo=timezone(timedelta(hours=1)))
+    serveur.ajouter(mail("rh@gamma.fr", "Re", "Bonjour, nous ne donnerons pas suite.", repond_a=ids["stage"],
+                         quand=heure_paris))
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    (r,) = _reponses(uid)
+    with SessionLocal() as db:   # valeur brute en base : 09:00 UTC, pas 10:00
+        brut = db.execute(select(ReponseMail.recu_le)).scalar_one()
+    assert brut.replace(tzinfo=None) == datetime(2026, 11, 30, 9, 0)
+    assert boite_db.lire_reponses(uid)[0]["recu_le"].endswith("10:00")   # affichée à l'heure de Paris
+
+
+def test_verdict_de_reprise_des_dates():
+    from scripts.reprendre_reponses import verdict_date
+    d = datetime(2026, 11, 30, 10, 0, tzinfo=timezone(timedelta(hours=1)))
+    assert verdict_date("2026-11-30 10:00:00.000000", d) == {"etat": "a_corriger", "apres": "2026-11-30 09:00:00"}
+    assert verdict_date("2026-11-30 09:00:00.000000", d)["etat"] == "juste"
+    assert verdict_date("2026-11-30 07:00:00", d)["etat"] == "incoherente"
+    assert verdict_date("2026-11-30 07:00:00", None)["etat"] == "sans_date"
+
+
+def test_reprise_corrige_les_dates_et_ne_touche_pas_une_date_changee_depuis(suivi):
+    from scripts.reprendre_reponses import appliquer_plan
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"])
+    eid2, ids2 = entreprise(uid, "Beta", ["rh@beta.fr"])
+    serveur.ajouter(mail("rh@gamma.fr", "Re", "nous ne donnerons pas suite", repond_a=ids["stage"]))
+    serveur.ajouter(mail("rh@beta.fr", "Re", "nous ne donnerons pas suite", repond_a=ids2["stage"]))
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    r1, r2 = _reponses(uid)
+    plan = {"dates": [{"id": r1.id, "avant": r1.recu_le.isoformat(sep=" "), "apres": "2026-11-30 09:00:00"},
+                      {"id": r2.id, "avant": "2001-01-01 00:00:00", "apres": "2026-11-30 09:00:00"}],
+            "actions": [], "non_destinees": []}
+    bilan = appliquer_plan(uid, plan)
+    assert (bilan["dates"], bilan["dates_changees_depuis"]) == (1, 1)
+    n1, n2 = _reponses(uid)
+    assert n1.recu_le.replace(tzinfo=None) == datetime(2026, 11, 30, 9, 0) and n2.recu_le == r2.recu_le
+
+
+def test_relecture_mboxrd_aux_octets_exacts(tmp_path):
+    from boite import sauvegarde
+    from scripts.nettoyer_boite_alternance import ecrire_mboxrd
+    mails = [b"Message-ID: <a@x>\r\n\r\nFrom here\r\n>From there\r\nfin", b"Message-ID: <b@x>\n\nLF\n"]
+    chemin = tmp_path / "s.mbox"
+    with open(chemin, "wb") as f:
+        for m in mails:
+            ecrire_mboxrd(f, m)
+    assert list(sauvegarde.messages(chemin)) == mails
+    assert sauvegarde.par_message_id([chemin], {"<b@x>"}) == {"<b@x>": mails[1]}
+
+
+# ─── D236 : actions tirées des réponses ───────────────────────────────────────
+def test_extraction_des_liens_et_adresses_de_recrutement():
+    texte = ("Postulez sur https://infomil.gestmax.fr/search ou https://grnh.se/caf001603us. "
+             "Voir aussi www.devoteam.com/join-us/ et https://jobs.acme.fr/?utm_source=mail&id=3.\n"
+             "Notre blog https://acme.fr/blog/job-dating-2026 et https://www.linkedin.com/company/acme, "
+             "désinscription https://acme.fr/careers/unsubscribe.\n"
+             "Écrivez à recrutement@mc2i.fr (pas à noreply-jobs@mc2i.fr ni contact@mc2i.fr) ; "
+             "moi@gmail.com ; rh@deja.fr ; https://track.fr/?to=jobs@acme.fr")
+    a = actions.extraire(texte, deja_visees=["rh@deja.fr"], mon_adresse=MOI)
+    assert [(x["type"], x["valeur"]) for x in a] == [
+        ("lien", "https://infomil.gestmax.fr/search"), ("lien", "https://grnh.se/caf001603us"),
+        ("lien", "https://www.devoteam.com/join-us/"), ("lien", "https://jobs.acme.fr/?id=3"),
+        ("adresse", "recrutement@mc2i.fr")]
+    assert all(x["faite"] is False for x in a)
+
+
+def test_site_carrieres_cite_sans_lien():
+    a = actions.extraire("Please apply through our careers page.", site="www.colt.net")
+    assert a == [{"type": "site", "valeur": "https://www.colt.net", "faite": False}]
+    assert actions.extraire("Merci, bonne journée.", site="colt.net") == []
+
+
+def test_reponse_automatique_adresse_donnee_devient_la_prochaine_visee_sans_envoi(suivi, smtp_simule):
+    uid, serveur, ia = suivi
+    eid, ids = entreprise(uid, "Mc2i", ["contact@mc2i.fr"])
+    serveur.ajouter(mail("contact@mc2i.fr", "Réponse automatique", "Merci. Pour postuler : recrutement@mc2i.fr "
+                         "et https://www.mc2i.fr/carrieres", repond_a=ids["stage"],
+                         entetes={"Auto-Submitted": "auto-replied"}))
+    r = faire(uid, serveur)
+    (d,) = r["decisions"]
+    assert d["type"] == "automatique" and ia.recus == []   # automatique : jamais d'IA
+    assert [(a["type"], a["valeur"]) for a in d["actions"]] == [("lien", "https://www.mc2i.fr/carrieres"),
+                                                                ("adresse", "recrutement@mc2i.fr")]
+    envoyes = len(smtp_simule.messages)
+    assert boite_db.appliquer(uid, r["decisions"])["adresses_donnees"] == 1
+    assert len(smtp_simule.messages) == envoyes                  # rien n'est envoyé
+    assert statut(uid, eid) == "envoye"
+    from database.entreprises_db import lire_entreprises
+    from spontanees.envoi import choix_destinataire
+    e = next(x for x in lire_entreprises(uid, mode="stage") if x["_id"] == eid)
+    choix = choix_destinataire(e)
+    assert (choix["adresse"], choix["rang"]) == ("recrutement@mc2i.fr", "donnee")
+
+
+def test_actions_dans_l_onglet_reponses_et_cochees(suivi):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Delta", ["contact@delta.fr"])
+    serveur.ajouter(mail("contact@delta.fr", "Re", "Merci de postuler sur https://jobs.delta.fr",
+                         repond_a=ids["stage"], entetes={"Auto-Submitted": "auto-replied"}))
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    client = serveur.client
+    client.mode = "stage"
+    (rep,) = client.get("/api/reponses", params={"categorie": "actions"}).json()["reponses"]
+    assert rep["actions"] == [{"type": "lien", "valeur": "https://jobs.delta.fr", "faite": False}]
+    assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 0, "faite": True}).json()["ok"]
+    assert client.get("/api/reponses", params={"categorie": "actions"}).json()["reponses"] == []
+    assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 5, "faite": True}).status_code == 404
+
+
+def test_telegram_pour_les_actions_sans_le_texte_du_mail():
+    d = {"entreprise_id": 1, "nom": "Mc2i", "mode": "stage", "actions": [
+        {"type": "adresse", "valeur": "recrutement@mc2i.fr", "faite": False},
+        {"type": "lien", "valeur": "https://jobs.mc2i.fr", "faite": False}], "texte": "SECRET"}
+    (m,) = lancement.messages_actions([d])
+    assert "recrutement@mc2i.fr" in m and "https://jobs.mc2i.fr" in m and "SECRET" not in m
+    assert "rien n'est envoyé" in m
+
+
+# ─── D237 : adresse non destinée ──────────────────────────────────────────────
+def test_adresse_non_destinee_invalidee_et_jamais_confirmee(suivi):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "La Poste", ["dsa@poste.fr"])
+    serveur.ajouter(mail("agent@poste.fr", "Re", f"Bonjour, {REQUISITIONS} Cordialement", repond_a=ids["stage"]))
+    (d,) = faire(uid, serveur)["decisions"]
+    assert d["categorie"] == "autre" and d["non_destinee"] == REQUISITIONS
+    assert (d["adresse"], d["invalider"], d["adresse_confirmee"]) == ("dsa@poste.fr", True, "")
+    bilan = boite_db.appliquer(uid, [d])
+    assert (bilan["invalidees"], bilan["confirmees"]) == (1, 0)
+    assert _etat(uid, "dsa@poste.fr") == "invalide"
+    from database.boite_db import adresses_invalides
+    assert "dsa@poste.fr" in adresses_invalides(uid)   # l'envoi ne la vise plus (D229)
+    rep = boite_db.lire_reponses(uid)[0]
+    assert rep["annulable"]
+    assert boite_db.annuler(uid, rep["id"])["ok"] and _etat(uid, "dsa@poste.fr") is None
+
+
+def test_phrase_absente_rien_n_est_invalide(suivi):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Omega", ["info@omega.fr"])
+    serveur.ajouter(mail("info@omega.fr", "Re", "Bonjour, INVENTE. Merci pour votre message.", repond_a=ids["stage"]))
+    (d,) = faire(uid, serveur)["decisions"]
+    assert not d["non_destinee"] and not d["invalider"]
+
+
+def test_reponse_humaine_confirme_l_adresse_mais_pas_autre(suivi):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"])
+    eid2, ids2 = entreprise(uid, "Beta", ["info@beta.fr"])
+    serveur.ajouter(mail("rh@gamma.fr", "Re", "Bonjour, nous ne donnerons pas suite.", repond_a=ids["stage"]))
+    serveur.ajouter(mail("info@beta.fr", "Re", "Bonjour. Merci pour votre message.", repond_a=ids2["stage"]))
+    assert boite_db.appliquer(uid, faire(uid, serveur)["decisions"])["confirmees"] == 1
+    assert _etat(uid, "rh@gamma.fr") == "valide_confirmee" and _validation(eid) == {"rh@gamma.fr": "confirmee"}
+    assert _etat(uid, "info@beta.fr") is None
+
+
+def test_reprise_retire_la_confirmation_de_l_archive(suivi):
+    from scripts.reprendre_reponses import appliquer_plan
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "La Poste", ["dsa@poste.fr", "contact@poste.fr"])
+    serveur.ajouter(mail("agent@poste.fr", "Re", "Bonjour, nous ne donnerons pas suite.", repond_a=ids["stage"]))
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    (r,) = _reponses(uid)
+    with SessionLocal() as db:   # confirmée à tort, comme par l'archive (D232)
+        db.add(EtatAdresse(user_id=uid, email="dsa@poste.fr", etat="valide_confirmee", reponse_id=r.id,
+                           note_le=MAINTENANT))
+        e = db.get(Entreprise, eid)
+        e.extra = {**(e.extra or {}), "validation_emails": {"dsa@poste.fr": "confirmee"}}
+        db.commit()
+    bilan = appliquer_plan(uid, {"dates": [], "actions": [], "non_destinees": [
+        {"id": r.id, "entreprise_id": eid, "adresse": "dsa@poste.fr", "etat_avant": "valide_confirmee"}]})
+    assert (bilan["invalidees"], bilan["confirmations_retirees"]) == (1, 1)
+    assert _etat(uid, "dsa@poste.fr") == "invalide" and "dsa@poste.fr" not in _validation(eid)
+
+
+def test_adresse_visee_citee_ou_indeterminable():
+    from boite.rattachement import adresse_visee
+    assert adresse_visee("x@acme.fr", ["rh@acme.fr", "dsa@acme.fr"], "Votre mail à dsa@acme.fr") == "dsa@acme.fr"
+    assert adresse_visee("x@acme.fr", ["rh@acme.fr", "dsa@acme.fr"], "rh@acme.fr et dsa@acme.fr") is None
+    assert adresse_visee("rh@acme.fr", ["rh@acme.fr", "dsa@acme.fr"], "") == "rh@acme.fr"
+
+
+# ─── D238 : relances ──────────────────────────────────────────────────────────
+def test_jours_ouvres():
+    assert paques(2026) == date(2026, 4, 5) and paques(2027) == date(2027, 3, 28)
+    assert ecoules(date(2026, 11, 25), date(2026, 12, 9)) == 10
+    assert ecoules(date(2026, 12, 24), date(2027, 1, 4)) == 5   # 25/12 et 1/1 fériés, week-ends
+
+
+def test_relance_proposee_apres_dix_jours_ouvres_avec_brouillon_controle(suivi):
+    uid, _, _ = suivi
+    eid, _ = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    entreprise(uid, "Recente", ["rh@recente.fr"], quand=IL_Y_A_2J)
+    (n,) = relances.proposer(uid)
+    assert (n["entreprise_id"], n["destinataire"]) == (eid, "rh@gamma.fr")
+    (r,) = relances.lire(uid)
+    assert r["etat"] == "proposee" and r["brouillon"].startswith("Bonjour,") and "Alice Martin" in r["brouillon"]
+    assert "\xa0?" in r["brouillon"]            # typographie française (D222)
+    assert r["objet"].startswith("Re: ") or r["objet"].startswith("Relance")
+    assert relances.proposer(uid) == []        # une seule par entreprise
+
+
+def test_brouillon_de_relance_qui_invente_refuse(suivi):
+    uid, _, ia = suivi
+    ia.relance = "Bonjour,\n\nTitulaire d'un doctorat en Kubernetes, je relance ma candidature du {date}.\n\nAlice Martin"
+    entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    relances.proposer(uid)
+    (r,) = relances.lire(uid)
+    assert r["brouillon"] == "" and "Kubernetes" in r["brouillon_note"]
+
+
+@pytest.mark.parametrize("cas", ["refus", "redirection", "bounce", "humaine", "statut", "historique", "invalide"])
+def test_pas_de_relance(suivi, cas):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    corps = {"refus": "nous ne donnerons pas suite", "redirection": "Merci d'écrire à recrutement@gamma.fr",
+             "humaine": "Bonjour. Merci pour votre message."}
+    if cas in corps:
+        serveur.ajouter(mail("rh@gamma.fr", "Re", corps[cas], repond_a=ids["stage"], quand=IL_Y_A_2J))
+        boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    elif cas == "bounce":
+        serveur.ajouter(bounce("rh@gamma.fr", "4.2.2", ids["stage"]))   # même temporaire : pas de relance
+        boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    with SessionLocal() as db:
+        m = db.scalars(select(EntrepriseMode).where(EntrepriseMode.entreprise_id == eid)).one()
+        if cas == "statut":
+            m.statut_suivi = "entretien"
+        if cas == "historique":
+            m.historique = True
+        if cas == "invalide":
+            db.add(EtatAdresse(user_id=uid, email="rh@gamma.fr", etat="invalide", note_le=MAINTENANT))
+        db.commit()
+    assert relances.eligibles(uid) == []
+
+
+def test_une_relance_par_entreprise_tous_modes(suivi):
+    uid, _, _ = suivi
+    entreprise(uid, "Gamma", ["rh@gamma.fr"], modes=("stage", "job"), quand=IL_Y_A_20J)
+    assert len(relances.proposer(uid)) == 1
+    with SessionLocal() as db:
+        assert db.query(Relance).count() == 1
+
+
+def test_relance_envoyee_seulement_sur_clic_dans_le_fil(suivi, smtp_simule):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    avant = len(smtp_simule.messages)
+    lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
+    assert len(smtp_simule.messages) == avant               # le relevé propose, n'envoie jamais
+    client = serveur.client
+    client.mode = "stage"
+    (r,) = client.get("/api/relances").json()["relances"]
+    res = client.post("/api/relances/envoyer", json={"id": r["id"], "texte": "Bonjour,\nma relance.\nAlice Martin"})
+    assert res.status_code == 200 and "rh@gamma.fr" in res.json()["message"]
+    (_, _, vers, msg) = smtp_simule.messages[-1]
+    assert vers == ["rh@gamma.fr"] and msg["In-Reply-To"] == ids["stage"] and "ma relance" in msg.get_content()
+    assert statut(uid, eid) == "relancee"
+    with SessionLocal() as db:
+        assert db.scalars(select(Envoi.origine).where(Envoi.message_id == msg["Message-ID"])).one() == "relance"
+        assert db.scalars(select(HistoriqueStatut.source)).all()[-1] == "relance"
+    assert client.post("/api/relances/envoyer", json={"id": r["id"], "texte": "x"}).status_code == 400
+    assert len(smtp_simule.messages) == avant + 1
+
+
+def test_relance_annulee_si_reponse_recue_entre_temps(suivi, smtp_simule):
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    (n,) = relances.proposer(uid)
+    serveur.ajouter(mail("rh@gamma.fr", "Re", "nous ne donnerons pas suite", repond_a=ids["stage"]))
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    avant = len(smtp_simule.messages)
+    from shared.erreurs import ErreurUtilisateur
+    with pytest.raises(ErreurUtilisateur, match="statut|refus"):
+        relances.envoyer(uid, n["id"], "Bonjour")
+    assert len(smtp_simule.messages) == avant
+
+
+def test_relance_en_mode_test_vers_moi_et_rien_n_est_note(suivi, smtp_simule):
+    from database import compte_envoi_db
+    uid, _, _ = suivi
+    eid, _ = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    (n,) = relances.proposer(uid)
+    compte_envoi_db.definir_mode_test(uid, True)
+    r = relances.envoyer(uid, n["id"], "Bonjour, relance.")
+    (_, _, vers, msg) = smtp_simule.messages[-1]
+    assert vers == [MOI] and msg["Subject"].startswith("[TEST → rh@gamma.fr]") and "rien n'est noté" in r["message"]
+    assert statut(uid, eid) == "envoye" and relances.lire(uid)[0]["etat"] == "proposee"
+
+
+def test_ne_pas_relancer(suivi):
+    uid, serveur, _ = suivi
+    entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    (n,) = relances.proposer(uid)
+    client = serveur.client
+    client.mode = "stage"
+    assert client.post("/api/relances/ignorer", json={"id": n["id"]}).json()["ok"]
+    assert relances.lire(uid)[0]["etat"] == "ignoree" and relances.proposer(uid) == []
+
+
+def test_a_relancer_affiche_apres_les_jours_ouvres(suivi, monkeypatch):
+    from database.entreprises_db import lire_entreprises_envoyees
+    uid, _, _ = suivi
+    entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    entreprise(uid, "Beta", ["rh@beta.fr"], quand=MAINTENANT - timedelta(days=8))
+    statuts = {e["nom"]: e["statut_suivi"] for e in lire_entreprises_envoyees(uid, "stage")}
+    assert statuts == {"Gamma": "a_relancer", "Beta": "envoye"}   # 8 jours calendaires < 10 jours ouvrés
+    monkeypatch.setattr(config, "RELANCE_JOURS", 3)
+    assert {e["statut_suivi"] for e in lire_entreprises_envoyees(uid, "stage")} == {"a_relancer"}
+
+
+# ─── D239 : statistiques ──────────────────────────────────────────────────────
+def test_statistiques_par_mode_total_et_periode(suivi):
+    from database.statistiques_db import statistiques, texte
+    uid, serveur, _ = suivi
+    _, a = entreprise(uid, "A", ["rh@a.fr"])
+    _, b = entreprise(uid, "B", ["rh@b.fr"])
+    _, c = entreprise(uid, "C", ["rh@c.fr"])
+    entreprise(uid, "D", ["rh@d.fr"])
+    entreprise(uid, "J", ["rh@j.fr"], modes=("job",))
+    serveur.ajouter(mail("rh@a.fr", "Re", "nous ne donnerons pas suite", repond_a=a["stage"]))
+    serveur.ajouter(bounce("rh@b.fr", "5.1.1", b["stage"]))
+    serveur.ajouter(mail("rh@c.fr", "Absence", "Absente", repond_a=c["stage"], entetes={"Auto-Submitted": "auto-replied"}))
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    s = statistiques(uid)
+    st = s["modes"]["stage"]
+    assert (st["contactees"], st["bounces"], st["automatiques"], st["humaines"], st["refus"]) == (4, 1, 1, 1, 1)
+    assert st["taux_reponse"] == 33.3 and s["modes"]["job"]["contactees"] == 1 and s["total"]["contactees"] == 5
+    assert s["total"]["taux_reponse"] == 25.0
+    demain = (MAINTENANT + timedelta(days=1)).date()
+    assert statistiques(uid, debut=demain)["total"]["contactees"] == 0
+    t = texte(s, ["stage"])
+    assert t.startswith("📊 Statistiques du ") and "stage : " in t and "job : " not in t and "Total : " in t
+    client = serveur.client
+    client.mode = "stage"
+    assert client.get("/api/statistiques").json()["total"]["contactees"] == 5
+    assert client.get("/api/statistiques", params={"depuis": "2026-13-45"}).status_code == 400
+
+
+# ─── D240 : activation ────────────────────────────────────────────────────────
+class FauxTelegram:
+    def __init__(self):
+        self.textes = []
+
+    def envoyer(self, texte, boutons=None):
+        self.textes.append(texte)
+        return len(self.textes)
+
+
+def test_releve_complet_telegram_positive_actions_et_relance_une_fois(suivi):
+    uid, serveur, _ = suivi
+    _, a = entreprise(uid, "Delta", ["jobs@delta.fr"])
+    _, b = entreprise(uid, "Mc2i", ["contact@mc2i.fr"])
+    entreprise(uid, "Vieille", ["rh@vieille.fr"], quand=IL_Y_A_20J)
+    serveur.ajouter(mail("jobs@delta.fr", "Re", "Secret. Pouvons-nous convenir d'un entretien jeudi ?", repond_a=a["stage"]))
+    serveur.ajouter(mail("contact@mc2i.fr", "Auto", "Écrivez à recrutement@mc2i.fr", repond_a=b["stage"],
+                         entetes={"Auto-Submitted": "auto-replied"}))
+    tg = FauxTelegram()
+    r = lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
+    assert r["sauvegarde"] is None or r["sauvegarde"].exists()
+    assert len(tg.textes) == 3 and not any("Secret" in t for t in tg.textes)
+    assert tg.textes[0].startswith("🎉") and "recrutement@mc2i.fr" in tg.textes[1] and tg.textes[2].startswith("🔁")
+    tg2 = FauxTelegram()
+    lancement.relever_et_appliquer(uid, telegram=tg2, fabrique=serveur.fabrique, journal=lambda *_: None)
+    assert tg2.textes == []    # rien de neuf : ni réponse, ni relance déjà signalée
+
+
+def test_script_boite_lecture_seule_montre_les_relances(suivi, capsys):
+    from scripts import boite as script
+    uid, serveur, _ = suivi
+    entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    assert script.main(["--utilisateur", str(uid)], fabrique=serveur.fabrique) == 0
+    sortie = capsys.readouterr().out
+    assert "1 relance(s) qui seraient proposées" in sortie and "Gamma [stage] → rh@gamma.fr" in sortie
+    assert relances.lire(uid) == []    # lecture seule : rien d'écrit
+
+
+def test_campagne_releve_au_debut_sans_jamais_bloquer(monkeypatch, utilisateur):
+    from spontanees import campagne as C
+    _, uid = utilisateur("c@test.fr")
+    c = C.Campagne(uid, ["stage"], C.Reglages(cible=1), None)
+    journal = []
+    monkeypatch.setattr(c, "log", journal.append)
+    appels = []
+    monkeypatch.setattr(lancement, "au_debut_de_campagne", lambda u, t, j: appels.append(u) or "Boîte : 0 nouveau")
+    c._relever_boite()
+    assert appels == [uid] and journal[-1] == "Boîte : 0 nouveau"
+
+    def panne(*_a):
+        raise RuntimeError("imap")
+    monkeypatch.setattr(lancement, "au_debut_de_campagne", panne)
+    c._relever_boite()
+    assert "relevé impossible (RuntimeError)" in journal[-1]
+
+
+def test_campagne_releve_sans_reseau_continue(utilisateur):
+    _, uid = utilisateur("d@test.fr")
+    ligne = lancement.au_debut_de_campagne(uid, None, lambda *_: None)
+    assert "relevé impossible" in ligne
+
+
+def test_message_de_fin_avec_les_statistiques(monkeypatch, utilisateur):
+    from spontanees import campagne as C
+    _, uid = utilisateur("e@test.fr")
+    c = C.Campagne(uid, ["stage"], C.Reglages(cible=1, fin="rien"), None)
+    textes = []
+    monkeypatch.setattr(c, "notifier", lambda t, b=None: textes.append(t) or 1)
+    c._proposer_fin()
+    assert textes[-1].startswith("🏁 Campagne terminée.") and "📊 Statistiques du" in textes[-1]
+
+
+# ─── Reprise de bout en bout (plan en lecture seule, puis écriture) ───────────
+def test_reprise_plan_depuis_la_boite_puis_la_sauvegarde(suivi, tmp_path):
+    import hashlib
+
+    from boite.lancement import chemin_sqlite
+    from scripts.nettoyer_boite_alternance import ecrire_mboxrd
+    from scripts.reprendre_reponses import appliquer_plan, construire_plan
+    from shared.compte_envoi import _compte_complet
+    uid, serveur, _ = suivi
+    eid, ids = entreprise(uid, "Mc2i", ["contact@mc2i.fr"])
+    paris = datetime(2026, 11, 30, 10, 0, tzinfo=timezone(timedelta(hours=1)))
+    brut = mail("contact@mc2i.fr", "Auto", "Écrivez à recrutement@mc2i.fr", repond_a=ids["stage"], quand=paris,
+                entetes={"Auto-Submitted": "auto-replied"})
+    u = serveur.ajouter(brut)
+    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    with SessionLocal() as db:   # comme avant D235 : heure de l'expéditeur, actions pas encore relevées
+        r = db.scalars(select(ReponseMail)).one()
+        r.recu_le, r.actions = datetime(2026, 11, 30, 10, 0), []
+        db.commit()
+    with SessionLocal() as db:
+        e = db.get(Entreprise, eid)
+        e.extra, e.emails_trouves = {}, ["contact@mc2i.fr"]
+        db.commit()
+    plan = construire_plan(chemin_sqlite(), uid, _compte_complet(uid), [], serveur.fabrique)
+    assert plan["sources"]["boite"] == 1 and plan["seen_changes"] == 0 and serveur.drapeaux(u) == set()
+    assert set(plan["commandes"]) <= {"CAPABILITY", "LOGIN", "LIST", "EXAMINE", "SEARCH", "FETCH", "LOGOUT"}
+    assert plan["dates_resume"]["a_corriger"] == 1 and plan["dates"][0]["apres"] == "2026-11-30 09:00:00"
+    assert plan["actions"][0]["actions"] == [{"type": "adresse", "valeur": "recrutement@mc2i.fr", "faite": False}]
+
+    # Même chose depuis la sauvegarde du nettoyage (le mail n'est plus dans la boîte), SHA-256 vérifié
+    mbox = tmp_path / "boite_alternance_x.mbox"
+    with open(mbox, "wb") as f:
+        ecrire_mboxrd(f, brut)
+    (r,) = _reponses(uid)
+    mbox.with_suffix(".manifeste.json").write_text(json.dumps(
+        [{"message_id": r.message_id, "sha256": hashlib.sha256(brut).hexdigest()}]))
+    serveur.dossiers = {k: [] for k in serveur.dossiers}
+    plan2 = construire_plan(chemin_sqlite(), uid, _compte_complet(uid), [str(mbox)], serveur.fabrique)
+    assert plan2["sources"]["sauvegarde"] == 1 and plan2["dates"] == plan["dates"]
+    bilan = appliquer_plan(uid, plan2)
+    assert (bilan["dates"], bilan["actions"], bilan["adresses_donnees"]) == (1, 1, 1)
+    assert _validation(eid) == {"recrutement@mc2i.fr": "donnee"}
+
+    mbox.with_suffix(".manifeste.json").write_text(json.dumps([{"message_id": r.message_id, "sha256": "0" * 64}]))
+    with pytest.raises(SystemExit, match="manifeste"):
+        construire_plan(chemin_sqlite(), uid, _compte_complet(uid), [str(mbox)], serveur.fabrique)

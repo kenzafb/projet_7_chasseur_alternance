@@ -51,7 +51,7 @@ from shared.config import chemin_piece_jointe
 from shared.chiffrement import ChiffrementIndisponible
 from shared.compte_envoi import exiger_compte_verifie
 from shared.erreurs import ErreurUtilisateur
-from shared.destinataire import RAISON_SECOURS, choisir, confirmees_de, suivante
+from shared.destinataire import RAISON_SECOURS, choisir, confirmees_de, donnees_de, suivante
 from shared.validation_emails import emails_douteux, emails_valides
 from database.boite_db import adresses_invalides, enregistrer_envoi
 from database.compte_envoi_db import liberer_envoi, marquer_verification, reserver_envoi
@@ -172,7 +172,7 @@ def choix_destinataire(entreprise) -> dict:
     """Destinataire unique de l'entreprise et ses secours (D228), parmi ses
     adresses validées ; le choix fait à la main d'abord."""
     extra = entreprise.get("_extra") or {}
-    return choisir(emails_valides(entreprise), extra.get("destinataire_choisi"), confirmees_de(extra))
+    return choisir(emails_valides(entreprise), extra.get("destinataire_choisi"), confirmees_de(extra), donnees_de(extra))
 
 
 def a_renvoyer(e) -> bool:

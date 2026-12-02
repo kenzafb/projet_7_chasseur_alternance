@@ -1,8 +1,11 @@
 [Unit]
-Description=Chasseur : relevé de la boîte de réception (réponses aux candidatures, D229)
+Description=Chasseur : relevé de la boîte de réception (réponses, relances proposées, D229 et D240)
 Documentation=file:%h/Bureau/workspace/chasseur/docs/DECISIONS.md
-# Lancé par chasseur-boite.timer. NON INSTALLÉ : à activer seulement après
-# validation de la mesure sur la vraie boîte (D229).
+# Lancé par chasseur-boite.timer, toutes les heures. Installation (une fois) :
+#   cp deploy/systemd/chasseur-boite.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now chasseur-boite.timer
+# Lecture seule sur la boîte (EXAMINE, BODY.PEEK) ; écrit en base après sauvegarde ;
+# n'envoie aucun mail : les relances sont seulement proposées (D238).
 
 [Service]
 Type=oneshot

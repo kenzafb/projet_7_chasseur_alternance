@@ -19,7 +19,7 @@ Règles de statut (D229) :
 from datetime import datetime
 
 from database.connexion import SessionLocal
-from database.dates import JOUR_HEURE, depuis_base, en_texte, maintenant_utc
+from database.dates import JOUR_HEURE, depuis_base, en_texte, maintenant_utc, vers_utc
 from database.dedup_db import normaliser_email
 from database.models import (Entreprise, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut,
                              ReponseMail)
@@ -83,7 +83,8 @@ def charger_index(user_id: int) -> dict:
                 "entreprise_id": e.id, "mode": m.mode, "nom": (e.nom_commercial or "?")[:80],
                 "adresses": sorted({normaliser_email(a) for a in (m.mail_destinataires or []) if a}),
                 "envoye_le": depuis_base(m.mail_envoye_le), "statut": m.statut_suivi or "envoye",
-                "historique": bool(m.historique)}
+                "historique": bool(m.historique),
+                "site": e.site_web or (e.extra or {}).get("url_scrapee") or ""}
         for v in envois:   # adresses et date des envois notés (relances comprises)
             c = candidatures.get((v["entreprise_id"], v["mode"]))
             if c is not None:
@@ -159,39 +160,119 @@ def _adresses_restantes(db, user_id: int, entreprise_id: int) -> list[str]:
     return [a for a in {normaliser_email(x) for x in (e.emails_trouves or []) if x} if a not in invalides] if e else []
 
 
+def _validation(e: Entreprise) -> dict:
+    return dict((e.extra or {}).get("validation_emails") or {})
+
+
+def _poser_validation(e: Entreprise, validation: dict):
+    e.extra = {**(e.extra or {}), "validation_emails": validation}   # nouvel objet : SQLAlchemy voit le changement
+
+
+def invalider_adresse(db, user_id: int, adresse: str, code: str, raison: str, reponse_id: int | None,
+                      entreprise_id: int | None = None) -> bool:
+    """Adresse invalide pour tous les modes (bounce définitif, ou « non
+    destinée » D237) ; plus jamais confirmée. Vrai si elle ne l'était pas."""
+    adresse = normaliser_email(adresse)
+    etat = db.query(EtatAdresse).filter_by(user_id=user_id, email=adresse).first()
+    change = False
+    if etat is None:
+        db.add(EtatAdresse(user_id=user_id, email=adresse, etat=INVALIDE, code=code or "", raison=raison or "",
+                           reponse_id=reponse_id, note_le=maintenant_utc()))
+        change = True
+    elif etat.etat != INVALIDE:
+        etat.etat, etat.code, etat.raison, etat.reponse_id = INVALIDE, code or "", raison or "", reponse_id
+        change = True
+    if entreprise_id:
+        e = db.get(Entreprise, entreprise_id)
+        validation = _validation(e) if e else {}
+        if e and validation.get(adresse) in ("confirmee", "donnee"):
+            validation.pop(adresse)
+            _poser_validation(e, validation)
+    return change
+
+
+def confirmer_adresse(db, user_id: int, entreprise_id: int, adresse: str, reponse_id: int) -> int:
+    """Adresse qui a reçu une réponse humaine (D237) : valide confirmée,
+    préférée par le choix du destinataire. Jamais une adresse invalide."""
+    from shared.validation_emails import CONFIRMEE, DONNEE
+    adresse = normaliser_email(adresse)
+    etat = db.query(EtatAdresse).filter_by(user_id=user_id, email=adresse).first()
+    if etat is not None and etat.etat == INVALIDE:
+        return 0
+    nouveau = etat is None
+    if nouveau:
+        db.add(EtatAdresse(user_id=user_id, email=adresse, etat=VALIDE_CONFIRMEE, reponse_id=reponse_id,
+                           note_le=maintenant_utc()))
+    e = db.get(Entreprise, entreprise_id)
+    if e is not None and adresse in {normaliser_email(a) for a in e.emails_trouves or []}:
+        validation = _validation(e)
+        if validation.get(adresse) not in (CONFIRMEE, DONNEE):
+            validation[adresse] = CONFIRMEE
+            _poser_validation(e, validation)
+    return int(nouveau)
+
+
+def noter_adresses_donnees(db, user_id: int, entreprise_id: int, actions: list[dict]) -> int:
+    """Adresses de recrutement données par l'entreprise (D236) : ajoutées à
+    ses adresses, validées « donnée », donc la prochaine adresse visée
+    (D228). Rien n'est envoyé. Jamais une adresse invalide."""
+    from shared.validation_emails import DONNEE
+    e = db.get(Entreprise, entreprise_id)
+    if e is None:
+        return 0
+    invalides = {x for (x,) in db.query(EtatAdresse.email).filter_by(user_id=user_id, etat=INVALIDE)}
+    trouves = list(e.emails_trouves or [])
+    validation = _validation(e)
+    n = 0
+    for a in actions or []:
+        adresse = normaliser_email(a.get("valeur") or "") if a.get("type") == "adresse" else ""
+        if not adresse or adresse in invalides or validation.get(adresse) == DONNEE:
+            continue
+        if adresse not in {normaliser_email(x) for x in trouves}:
+            trouves.append(adresse)
+        validation[adresse] = DONNEE
+        n += 1
+    if n:
+        e.emails_trouves = trouves
+        _poser_validation(e, validation)
+    return n
+
+
 def appliquer(user_id: int, decisions: list[dict]) -> dict:
     """Écrit les décisions d'un relevé en UNE transaction (tout ou rien).
     Chaque statut est redécidé ici, sur l'état de la base au moment de
     l'écriture. Retourne le bilan de ce qui a été écrit."""
-    bilan = {"reponses": 0, "statuts": 0, "invalidees": 0, "deja_notees": 0, "sans_contact": [], "a_renvoyer": []}
+    bilan = {"reponses": 0, "statuts": 0, "invalidees": 0, "deja_notees": 0, "sans_contact": [], "a_renvoyer": [],
+             "confirmees": 0, "adresses_donnees": 0}
     db = SessionLocal()
     try:
         for d in decisions:
             if db.query(ReponseMail.id).filter_by(user_id=user_id, message_id=d["message_id"]).first():
                 bilan["deja_notees"] += 1
                 continue
-            r = ReponseMail(user_id=user_id, recu_le=d["recu_le"], envoi_id=d.get("envoi_id"),
+            # Instant converti en UTC (D235) : sinon SQLite garde l'heure de l'expéditeur, relue comme UTC
+            r = ReponseMail(user_id=user_id, recu_le=vers_utc(d["recu_le"]), envoi_id=d.get("envoi_id"),
                             entreprise_id=d.get("entreprise_id"), mode=d.get("mode") or "",
                             note_le=maintenant_utc(), **{k: d.get(k) if d.get(k) is not None else ""
                                                         for k in _CHAMPS_REPONSE if k != "candidats"},
-                            candidats=d.get("candidats") or [])
+                            candidats=d.get("candidats") or [], actions=d.get("actions") or [])
             db.add(r)
             db.flush()
             bilan["reponses"] += 1
+            if d.get("entreprise_id"):
+                bilan["adresses_donnees"] += noter_adresses_donnees(db, user_id, d["entreprise_id"], r.actions)
             if d.get("invalider") and d.get("adresse"):
-                etat = db.query(EtatAdresse).filter_by(user_id=user_id, email=d["adresse"]).first()
-                if etat is None:
-                    db.add(EtatAdresse(user_id=user_id, email=d["adresse"], etat=INVALIDE, code=d.get("code_bounce", ""),
-                                       raison=d.get("raison_bounce", ""), reponse_id=r.id, note_le=maintenant_utc()))
-                    bilan["invalidees"] += 1
-                elif etat.etat != INVALIDE:
-                    etat.etat, etat.code, etat.raison, etat.reponse_id = INVALIDE, d.get("code_bounce", ""), d.get("raison_bounce", ""), r.id
+                raison = d.get("raison_bounce") or d.get("raison_invalide") or ""
+                if invalider_adresse(db, user_id, d["adresse"], d.get("code_bounce", ""), raison, r.id,
+                                     d.get("entreprise_id")):
                     bilan["invalidees"] += 1
                 db.flush()
                 # Sans contact : plus aucune adresse, ou aucune que l'envoi viserait (D228 : secours vide)
                 if d.get("entreprise_id") and (not _adresses_restantes(db, user_id, d["entreprise_id"])
                                                or d.get("secours_vise") == ""):
                     bilan["sans_contact"].append(d.get("nom") or str(d["entreprise_id"]))
+            if d.get("adresse_confirmee") and d.get("entreprise_id"):
+                bilan["confirmees"] += confirmer_adresse(db, user_id, d["entreprise_id"], d["adresse_confirmee"], r.id)
             if d.get("statut_vise") and d.get("entreprise_id") and d.get("mode") and r.etat == "traitee":
                 choix = decider_statut(db, user_id, d["entreprise_id"], d["mode"], d["statut_vise"])
                 r.statut_avant = choix["avant"]
@@ -226,7 +307,8 @@ def _vers_dict(r: ReponseMail, noms: dict) -> dict:
             "entreprise_id": r.entreprise_id, "entreprise": noms.get(r.entreprise_id, ""),
             "adresse": r.adresse, "code_bounce": r.code_bounce, "raison_bounce": r.raison_bounce,
             "statut_avant": r.statut_avant, "statut_apres": r.statut_apres,
-            "annulable": bool(r.statut_apres) or (r.type == "bounce" and bool(r.adresse))}
+            "annulable": bool(r.statut_apres) or bool(r.adresse),
+            "actions": r.actions or []}
 
 
 def lire_reponses(user_id: int, mode: str | None = None, categorie: str | None = None) -> list[dict]:
@@ -239,9 +321,11 @@ def lire_reponses(user_id: int, mode: str | None = None, categorie: str | None =
             q = q.filter(ReponseMail.etat == "a_trier")
         elif categorie in ("bounce", "automatique"):
             q = q.filter(ReponseMail.type == categorie)
-        elif categorie:
+        elif categorie and categorie != "actions":
             q = q.filter(ReponseMail.categorie == categorie)
         lignes = q.order_by(ReponseMail.recu_le.desc()).all()
+        if categorie == "actions":   # actions à faire (D236) : il en reste au moins une
+            lignes = [r for r in lignes if any(not a.get("faite") for a in r.actions or [])]
         if mode:
             lignes = [r for r in lignes if r.mode == mode
                       or (not r.mode and any(c.get("mode") == mode for c in r.candidats or []))]
@@ -288,6 +372,23 @@ def rattacher_a_la_main(user_id: int, reponse_id: int, entreprise_id: int, mode:
                                 for c in r.candidats or []):
             return False
         r.entreprise_id, r.mode, r.etat, r.raison_a_trier = entreprise_id, mode, "traitee", ""
+        noter_adresses_donnees(db, user_id, entreprise_id, r.actions)
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def marquer_action(user_id: int, reponse_id: int, index: int, faite: bool) -> bool:
+    """Action à faire (D236) cochée « faite » ou décochée."""
+    db = SessionLocal()
+    try:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        if r is None or not 0 <= index < len(r.actions or []):
+            return False
+        actions = [dict(a) for a in r.actions]
+        actions[index]["faite"] = bool(faite)
+        r.actions = actions
         db.commit()
         return True
     finally:

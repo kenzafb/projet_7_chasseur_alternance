@@ -706,3 +706,11 @@
 .rep-carte__brouillon { width: 100%; min-height: 140px; font: inherit; margin-top: 6px; }
 .rep-carte__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .rep-carte__note { color: var(--attention, #a60); margin: 6px 0; }
+.rep-bloc { margin: 0 0 16px; }
+.rep-bloc__titre { font-size: 1.05rem; margin: 12px 0 8px; }
+.rep-actions { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.rep-actions li { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+.rep-actions .faite { text-decoration: line-through; opacity: .6; }
+.rep-stats { border-collapse: collapse; width: 100%; font-size: .92rem; margin-top: 8px; }
+.rep-stats th, .rep-stats td { border-bottom: 1px solid var(--bordure, #ddd); padding: 4px 6px; text-align: right; }
+.rep-stats th:first-child, .rep-stats td:first-child { text-align: left; }

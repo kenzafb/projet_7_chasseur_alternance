@@ -1,0 +1,335 @@
+"""
+boite/relances.py
+=================
+Relances des candidatures spontanées (D238).
+
+Une candidature spontanée envoyée par l'application est proposée à la
+relance après RELANCE_JOURS jours ouvrés (défaut 10) sans réponse humaine.
+Jamais :
+  - deux relances pour une entreprise (tous modes : une seule, proposée,
+    envoyée ou écartée) ;
+  - après une réponse humaine de l'entreprise, un refus, une redirection
+    ou un bounce (quel que soit le mode), ni si le statut a bougé (seuls
+    envoye et a_relancer se relancent) ;
+  - pour une candidature d'avant l'application (historique, archive), une
+    candidature déposée sur La Bonne Alternance, ou vers une adresse
+    invalide.
+
+Le brouillon est rédigé par l'IA locale, contrôlé contre les inventions
+(D221) et mis en typographie française (D222) ; refusé, il reste vide avec
+une note (à écrire à la main). Rien ne part sans un clic dans l'interface :
+envoyer() est appelée par la route, jamais par le relevé ni la campagne.
+"""
+
+from datetime import datetime
+
+from database.connexion import SessionLocal
+from database.dates import depuis_base, fuseau_affichage, maintenant_utc
+from database.models import Entreprise, EntrepriseMode, EtatAdresse, Envoi, HistoriqueStatut, Relance, ReponseMail
+from shared import config
+from shared.erreurs import ErreurUtilisateur
+
+STATUTS_RELANCABLES = ("envoye", "a_relancer")
+PROPOSEE, ENVOYEE, IGNOREE = "proposee", "envoyee", "ignoree"
+_MODES_TEXTE = {"alternance": "alternance", "stage": "stage", "job": "emploi"}
+
+
+def _jour_local(instant) -> "datetime.date":
+    return depuis_base(instant).astimezone(fuseau_affichage()).date()
+
+
+def bloquee_par_reponse(db, user_id: int, entreprise_id: int) -> str:
+    """Pourquoi une réponse de l'entreprise empêche la relance ("" sinon)."""
+    for r in db.query(ReponseMail).filter_by(user_id=user_id, entreprise_id=entreprise_id):
+        if r.type == "bounce":
+            return "adresse revenue en échec (bounce)"
+        if r.type == "humaine":
+            return {"refus": "refus reçu", "redirection": "redirection reçue"}.get(r.categorie, "réponse humaine reçue")
+    return ""
+
+
+def _destinataire(db, user_id: int, e: Entreprise, m: EntrepriseMode, invalides: set[str]) -> str:
+    """Adresse donnée par l'entreprise dans une réponse (D236) s'il y en a
+    une, sinon celle à qui la candidature est partie ; "" si invalide."""
+    from shared.destinataire import donnees_de
+    donnees = [a for a in sorted(donnees_de(e.extra)) if a not in invalides]
+    if donnees:
+        return donnees[0]
+    envoyees = [a.strip().lower() for a in m.mail_destinataires or [] if a]
+    return envoyees[-1] if envoyees and envoyees[-1] not in invalides else ""
+
+
+def eligibles(user_id: int, maintenant: datetime | None = None, jours: int | None = None) -> list[dict]:
+    """Candidatures spontanées à relancer maintenant, une par entreprise
+    (la plus ancienne si l'entreprise a été contactée dans plusieurs modes)."""
+    from database.entreprises_db import NOTE_LBA
+    from shared.jours_ouvres import ecoules
+    maintenant = maintenant or maintenant_utc()
+    jours = jours or config.RELANCE_JOURS
+    aujourd_hui = maintenant.astimezone(fuseau_affichage()).date()
+    db = SessionLocal()
+    try:
+        deja = {eid for (eid,) in db.query(Relance.entreprise_id).filter_by(user_id=user_id)}
+        invalides = {a for (a,) in db.query(EtatAdresse.email).filter_by(user_id=user_id, etat="invalide")}
+        lignes = (db.query(Entreprise, EntrepriseMode)
+                    .join(EntrepriseMode, EntrepriseMode.entreprise_id == Entreprise.id)
+                    .filter(EntrepriseMode.user_id == user_id, EntrepriseMode.mail_envoye.is_(True),
+                            EntrepriseMode.historique.is_(False), EntrepriseMode.mail_envoye_le.isnot(None))
+                    .order_by(EntrepriseMode.mail_envoye_le))
+        out, vues = [], set()
+        for e, m in lignes:
+            if e.id in deja or e.id in vues:
+                continue
+            if (m.statut_suivi or "envoye") not in STATUTS_RELANCABLES or (m.mail_note or "") == NOTE_LBA:
+                continue
+            if not m.mail_destinataires:
+                continue
+            if ecoules(_jour_local(m.mail_envoye_le), aujourd_hui) < jours:
+                continue
+            if bloquee_par_reponse(db, user_id, e.id):
+                continue
+            dest = _destinataire(db, user_id, e, m, invalides)
+            if not dest:
+                continue
+            envoi = (db.query(Envoi).filter_by(user_id=user_id, entreprise_id=e.id, mode=m.mode)
+                       .order_by(Envoi.envoye_le.desc()).first())
+            vues.add(e.id)
+            out.append({"entreprise_id": e.id, "mode": m.mode, "nom": (e.nom_commercial or "?")[:80],
+                        "destinataire": dest, "envoye_le": depuis_base(m.mail_envoye_le),
+                        "message_id": envoi.message_id if envoi else ""})
+        return out
+    finally:
+        db.close()
+
+
+# ─── Brouillon ────────────────────────────────────────────────────────────────
+def messages_relance(nom: str, mode: str, envoye_le: str, profil: dict, interdits=()) -> list[dict]:
+    from boite.tri import _identite
+    consigne = (
+        f"La personne a envoyé une candidature spontanée ({_MODES_TEXTE.get(mode, mode)}) à l'entreprise "
+        f"{nom or 'nom inconnu'} le {envoye_le}, par mail, et n'a pas eu de réponse.\n\n"
+        f"=== CE QUE LE PROFIL DIT DE LA PERSONNE (rien d'autre) ===\n{_identite(profil) or '(vide)'}\n\n"
+        "Écris un mail de relance court (70 mots au plus), poli, à la première personne : il rappelle la "
+        "candidature envoyée à cette date, demande si elle a pu être étudiée et redit l'intérêt pour "
+        "l'entreprise, sans insister.\n"
+        "- aucun fait, outil, diplôme, date ou disponibilité absents du profil ;\n"
+        "- ne parle d'aucune pièce jointe ;\n"
+        "- commence par « Bonjour, » ;\n"
+        "- termine par une formule de politesse et le prénom et nom du profil ;\n"
+        "- texte brut, sans objet, sans markdown.\n"
+        + (f"\nIMPORTANT : n'emploie aucun de ces termes, absents du profil : {', '.join(interdits)}.\n" if interdits else "")
+        + '\nRéponds uniquement avec cet objet JSON : {"texte": "<mail>"}')
+    return [{"role": "system", "content": "Tu rédiges des mails en français pour la personne candidate. Tu réponds "
+                                          "uniquement par un objet JSON valide, sans texte autour."},
+            {"role": "user", "content": consigne}]
+
+
+def rediger(nom: str, mode: str, envoye_le: datetime, profil: dict) -> dict:
+    """{"brouillon", "note"} : contrôlé (D221), typographié (D222) ; vide
+    avec une note si l'IA invente deux fois ou est en panne."""
+    from boite.tri import _lignes_en_phrases
+    from shared.anti_invention import inventions, message_refus
+    from shared.ia import ErreurIA, appeler_structure
+    from shared.schemas_ia import RelanceMail
+    from shared.typographie import typographier
+    date_txt = f"{envoye_le.astimezone(fuseau_affichage()):%d/%m/%Y}"
+    identite = " ".join(str(profil.get(k) or "") for k in ("prenom", "nom", "telephone", "email_contact", "ville",
+                                                            "etablissement", "disponibilite", "linkedin"))
+    source = {"entreprise": nom, "description": f"{nom} {date_txt} {_MODES_TEXTE.get(mode, mode)} {identite}",
+              "titre": "", "lieu": ""}
+    interdits, trouvees = [], []
+    for _ in range(2):
+        try:
+            r = appeler_structure(messages_relance(nom, mode, date_txt, profil, interdits), RelanceMail,
+                                  usage="reponses", temperature=0.4)
+        except ErreurIA as e:
+            return {"brouillon": "", "note": f"Brouillon non rédigé : IA indisponible ({type(e).__name__}). "
+                                             "Écris la relance à la main."}
+        trouvees = inventions(_lignes_en_phrases(r.texte), profil, source)
+        if not trouvees:
+            return {"brouillon": typographier(r.texte.strip()), "note": ""}
+        interdits = [f"« {t['terme']} »" for t in trouvees]
+    return {"brouillon": "", "note": message_refus(trouvees).replace("Paragraphe refusé", "Brouillon refusé")
+            + " Écris la relance à la main."}
+
+
+def objet_relance(profil: dict, mode: str) -> str:
+    from spontanees.envoi import objet_et_corps
+    try:
+        objet = objet_et_corps(profil, mode)[0]
+    except ErreurUtilisateur:
+        objet = ""
+    return f"Re: {objet}" if objet else "Relance de ma candidature spontanée"
+
+
+def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = True, journal=None) -> list[dict]:
+    """Note une relance « proposée » (brouillon compris) pour chaque
+    candidature à relancer. Rien n'est envoyé. Retourne les nouvelles."""
+    from database.profil_db import lire_profil
+    nouvelles, profils = [], {}
+    for c in eligibles(user_id, maintenant):
+        if c["mode"] not in profils:
+            profils[c["mode"]] = lire_profil(user_id, mode=c["mode"])
+        profil = profils[c["mode"]]
+        b = rediger(c["nom"], c["mode"], c["envoye_le"], profil) if avec_ia else \
+            {"brouillon": "", "note": "Brouillon non rédigé (IA non demandée) : écris la relance à la main."}
+        db = SessionLocal()
+        try:
+            if db.query(Relance.id).filter_by(user_id=user_id, entreprise_id=c["entreprise_id"]).first():
+                continue   # proposée entre-temps
+            rel = Relance(user_id=user_id, entreprise_id=c["entreprise_id"], mode=c["mode"],
+                          destinataire=c["destinataire"], objet=objet_relance(profil, c["mode"])[:300],
+                          brouillon=b["brouillon"], brouillon_note=b["note"], etat=PROPOSEE,
+                          propose_le=maintenant_utc())
+            db.add(rel)
+            db.commit()
+            nouvelles.append({**c, "id": rel.id})
+        finally:
+            db.close()
+        if journal:
+            journal(f"  🔁 relance proposée : {c['nom']} [{c['mode']}] → {c['destinataire']}")
+    return nouvelles
+
+
+def notifier(user_id: int, telegram) -> int:
+    """Message Telegram, une fois, pour chaque relance proposée pas encore
+    signalée. Sans le brouillon : l'entreprise, le mode, la date."""
+    from shared.telegram import ErreurTelegram
+    db = SessionLocal()
+    try:
+        a_dire = (db.query(Relance, Entreprise).join(Entreprise, Entreprise.id == Relance.entreprise_id)
+                    .filter(Relance.user_id == user_id, Relance.etat == PROPOSEE, Relance.notifiee_le.is_(None)).all())
+        n = 0
+        for rel, e in a_dire:
+            m = db.query(EntrepriseMode).filter_by(entreprise_id=e.id, mode=rel.mode).first()
+            quand = f" du {_jour_local(m.mail_envoye_le):%d/%m}" if m and m.mail_envoye_le else ""
+            try:
+                telegram.envoyer(f"🔁 Relance proposée : {e.nom_commercial or '?'} ({rel.mode}), candidature{quand} "
+                                 f"sans réponse depuis {config.RELANCE_JOURS} jours ouvrés.\n"
+                                 "Brouillon dans l'onglet Réponses : rien ne part sans ton clic.")
+            except ErreurTelegram:
+                break
+            rel.notifiee_le = maintenant_utc()
+            n += 1
+        db.commit()
+        return n
+    finally:
+        db.close()
+
+
+# ─── Interface ────────────────────────────────────────────────────────────────
+def lire(user_id: int, mode: str | None = None) -> list[dict]:
+    db = SessionLocal()
+    try:
+        q = (db.query(Relance, Entreprise).join(Entreprise, Entreprise.id == Relance.entreprise_id)
+               .filter(Relance.user_id == user_id))
+        if mode:
+            q = q.filter(Relance.mode == mode)
+        out = []
+        for rel, e in q.order_by(Relance.propose_le.desc()):
+            m = db.query(EntrepriseMode).filter_by(entreprise_id=e.id, mode=rel.mode).first()
+            out.append({"id": rel.id, "entreprise": e.nom_commercial or "", "mode": rel.mode,
+                        "destinataire": rel.destinataire, "objet": rel.objet, "brouillon": rel.brouillon,
+                        "brouillon_note": rel.brouillon_note, "etat": rel.etat,
+                        "envoye_le": f"{_jour_local(m.mail_envoye_le):%d/%m/%Y}" if m and m.mail_envoye_le else "",
+                        "envoyee_le": f"{depuis_base(rel.envoyee_le).astimezone(fuseau_affichage()):%d/%m/%Y %H:%M}"
+                                      if rel.envoyee_le else ""})
+        return out
+    finally:
+        db.close()
+
+
+def modifier(user_id: int, relance_id: int, texte: str) -> bool:
+    db = SessionLocal()
+    try:
+        rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id, etat=PROPOSEE).first()
+        if rel is None:
+            return False
+        rel.brouillon = texte
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def ignorer(user_id: int, relance_id: int) -> bool:
+    """Écartée : l'entreprise n'aura pas d'autre relance proposée."""
+    db = SessionLocal()
+    try:
+        rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id, etat=PROPOSEE).first()
+        if rel is None:
+            return False
+        rel.etat = IGNOREE
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def envoyer(user_id: int, relance_id: int, texte: str) -> dict:
+    """Envoie la relance, sur un clic. Revérifie d'abord qu'elle a encore
+    lieu d'être (statut, réponse reçue entre-temps, adresse invalidée).
+    Mode test du compte : le mail part vers ma propre adresse et rien n'est
+    noté. Lève ErreurUtilisateur (refus) ou smtp.ErreurSmtp."""
+    from database.boite_db import enregistrer_envoi
+    from database.compte_envoi_db import liberer_envoi, reserver_envoi
+    from shared import smtp
+    from shared.compte_envoi import _compte_complet
+    from spontanees.envoi import objet_test
+    texte = (texte or "").strip()
+    if not texte:
+        raise ErreurUtilisateur("Le brouillon est vide : écris la relance avant de l'envoyer.")
+    db = SessionLocal()
+    try:
+        rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id).first()
+        if rel is None or rel.etat != PROPOSEE:
+            raise ErreurUtilisateur("Relance introuvable, déjà envoyée ou écartée.")
+        m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=rel.entreprise_id, mode=rel.mode).first()
+        if m is None or (m.statut_suivi or "envoye") not in STATUTS_RELANCABLES:
+            raise ErreurUtilisateur("Le statut de la candidature a changé : relance annulée.")
+        if raison := bloquee_par_reponse(db, user_id, rel.entreprise_id):
+            raise ErreurUtilisateur(f"Relance annulée : {raison}.")
+        if db.query(EtatAdresse.id).filter_by(user_id=user_id, email=rel.destinataire, etat="invalide").first():
+            raise ErreurUtilisateur(f"Relance annulée : {rel.destinataire} est invalide.")
+        envoi = (db.query(Envoi).filter_by(user_id=user_id, entreprise_id=rel.entreprise_id, mode=rel.mode)
+                   .order_by(Envoi.envoye_le.desc()).first())
+        destinataire, objet, mode = rel.destinataire, rel.objet, rel.mode
+        cite = envoi.message_id if envoi else ""
+    finally:
+        db.close()
+
+    compte = _compte_complet(user_id)
+    test = bool(compte.get("mode_test"))
+    vers = [compte["adresse"]] if test else [destinataire]
+    jour = reserver_envoi(user_id, config.PLAFOND_ENVOIS_JOUR)
+    if jour is None:
+        raise ErreurUtilisateur("Plafond de mails du jour atteint : relance à envoyer demain.")
+    message = smtp.construire_message(compte, vers, objet_test(objet, [destinataire]) if test else objet, texte)
+    if cite:   # dans le fil de la candidature
+        message["In-Reply-To"] = message["References"] = cite
+    try:
+        smtp.envoyer_message(compte, message, vers)
+    except smtp.ErreurSmtp:
+        liberer_envoi(user_id, jour)
+        raise
+    if test:
+        return {"ok": True, "message": f"Mode test : relance envoyée à {compte['adresse']}, rien n'est noté."}
+
+    db = SessionLocal()
+    try:
+        maintenant = maintenant_utc()
+        rel = db.get(Relance, relance_id)
+        rel.etat, rel.brouillon, rel.message_id, rel.envoyee_le = ENVOYEE, texte, str(message["Message-ID"]), maintenant
+        m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=rel.entreprise_id, mode=mode).first()
+        ancien = m.statut_suivi or "envoye"
+        if ancien in STATUTS_RELANCABLES:
+            m.statut_suivi = "relancee"
+            db.add(HistoriqueStatut(user_id=user_id, entreprise_id=rel.entreprise_id, mode=mode, ancien=ancien,
+                                    nouveau="relancee", source="relance", le=maintenant))
+        # Noté comme un envoi : une réponse à la relance se rattache par son Message-ID (D229)
+        enregistrer_envoi(user_id, rel.entreprise_id, mode, rel.message_id, [destinataire], maintenant,
+                          origine="relance", db=db)
+        db.commit()
+    finally:
+        db.close()
+    return {"ok": True, "message": f"Relance envoyée à {destinataire}."}

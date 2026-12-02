@@ -12,6 +12,11 @@ part), ou au moins 80 % de ses mots s'y suivre d'un seul tenant ;
 sinon, comme pour une catégorie hors liste ou une IA en panne : « à trier
 à la main ».
 
+Adresse non destinée (D237) : pour une réponse « autre » ou « redirection », l'IA dit si le
+mail explique que l'adresse ou le service n'est pas fait pour les
+candidatures (ex. service des réquisitions judiciaires) ; seulement avec une
+phrase recopiée qui se trouve dans le mail (même contrôle que le tri).
+
 Brouillon (positive, demande_infos, redirection) : contrôle anti-invention
 (D221) contre le profil du mode de la candidature et le mail reçu, un second
 essai avec les termes interdits, puis rien plutôt qu'un brouillon inventé ;
@@ -24,9 +29,14 @@ import re
 import unicodedata
 
 from shared.ia import ErreurIA, appeler_structure
-from shared.schemas_ia import BrouillonReponse, TriReponse
+from shared.schemas_ia import AdresseNonDestinee, BrouillonReponse, TriReponse
 
 CATEGORIES_AVEC_BROUILLON = ("positive", "demande_infos", "redirection")
+# Une réponse humaine de ces catégories confirme l'adresse qui l'a reçue (D237) ; « autre » jamais
+# Catégories relues pour « adresse non destinée aux candidatures » (D237) : l'IA range parfois ce cas
+# en redirection (« adressez-vous à... »)
+CATEGORIES_NON_DESTINEE = ("autre", "redirection")
+CATEGORIES_CONFIRMANT = ("positive", "refus", "demande_infos", "redirection")
 LIBELLES = {"positive": "positive ou entretien", "refus": "refus", "demande_infos": "demande d'informations",
             "redirection": "redirection", "autre": "autre"}
 LONGUEUR_PHRASE_MIN = 8
@@ -105,6 +115,37 @@ def trier(texte: str) -> dict:
         return {"categorie": r.categorie, "justification": r.phrase,
                 "a_trier": "justification absente du mail : catégorie non vérifiable"}
     return {"categorie": r.categorie, "justification": r.phrase, "a_trier": ""}
+
+
+def messages_non_destinee(texte: str) -> list[dict]:
+    consigne = (
+        "Voici la réponse reçue à une candidature spontanée envoyée par mail à une entreprise.\n\n"
+        f"=== RÉPONSE REÇUE ===\n{texte}\n=== FIN ===\n\n"
+        "Cette réponse dit-elle que l'adresse écrite (ou le service qui la lit) n'est PAS faite pour recevoir "
+        "des candidatures : service réservé à autre chose (réquisitions judiciaires, factures, presse, "
+        "support client...), adresse qui ne traite pas ce type de demande ?\n"
+        "Un refus, une absence, une redirection vers le recrutement ou un accusé de réception ne comptent PAS.\n"
+        "Si oui, recopie MOT POUR MOT la phrase qui le dit.\n\n"
+        'Réponds uniquement avec cet objet JSON : {"non_destinee": true ou false, "phrase": "<phrase recopiée ou vide>"}')
+    return [{"role": "system", "content": "Tu lis des mails en français. Tu réponds uniquement par un objet "
+                                          "JSON valide, sans texte autour."},
+            {"role": "user", "content": consigne}]
+
+
+def adresse_non_destinee(texte: str) -> dict:
+    """{"non_destinee": bool, "phrase", "erreur"} : vrai seulement si la
+    phrase recopiée se trouve dans le mail ; IA en panne : faux, avec erreur."""
+    if not (texte or "").strip():
+        return {"non_destinee": False, "phrase": "", "erreur": ""}
+    try:
+        r = appeler_structure(messages_non_destinee(texte), AdresseNonDestinee, usage="reponses", temperature=0)
+    except ErreurIA as e:
+        return {"non_destinee": False, "phrase": "", "erreur": type(e).__name__}
+    if not r.non_destinee:
+        return {"non_destinee": False, "phrase": "", "erreur": ""}
+    if not phrase_presente(r.phrase, texte):
+        return {"non_destinee": False, "phrase": r.phrase, "erreur": "phrase absente du mail"}
+    return {"non_destinee": True, "phrase": r.phrase, "erreur": ""}
 
 
 # ─── Brouillon ────────────────────────────────────────────────────────────────

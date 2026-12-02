@@ -13,53 +13,31 @@ d'origine, avec une alerte.
 
 Sans --appliquer, rien n'est écrit, nulle part : la liste montre, pour chaque
 mail rattaché, la candidature, le mode, l'ancien et le nouveau statut,
-l'adresse invalidée. Les mails non rattachés ne sont jamais affichés (un
-nombre seulement).
+l'adresse invalidée ou confirmée, les actions à faire (liens, adresses
+données), puis les relances qui seraient proposées. Les mails non
+rattachés ne sont jamais affichés (un nombre seulement).
 
 --appliquer : refusé si une campagne tourne ou si un envoi de candidatures
 est en cours pour l'utilisateur (verrous partagés, D213) ; sauvegarde de la
 base (DATA_DIR/sauvegardes/), puis écriture en une transaction. Telegram :
---telegram envoie un message pour chaque réponse positive.
+--telegram envoie un message pour chaque réponse positive ou entretien,
+action à faire et relance proposée (D240). Même déroulé que le début de
+campagne (boite/lancement.py).
 
 Codes de sortie : 0 fait, 1 refus ou erreur, 3 verrou occupé.
 """
 
 import argparse
-import sqlite3
 import sys
-from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from boite.imap import ErreurImap  # noqa: E402
+from boite.lancement import VERROU_BOITE, chemin_sqlite, sauvegarder_base  # noqa: E402,F401  (réexportés)
 from shared import config  # noqa: E402
 from shared.erreurs import ErreurUtilisateur  # noqa: E402
 from shared.verrous import CAMPAGNE, Verrou, nom_pipeline, occupes  # noqa: E402
-
-VERROU_BOITE = "boite_{}"
-
-
-def chemin_sqlite() -> Path | None:
-    url = config.DATABASE_URL
-    return Path(url.removeprefix("sqlite:///")) if url.startswith("sqlite:///") else None
-
-
-def sauvegarder_base(dossier: Path | None = None) -> Path:
-    """Copie cohérente de la base SQLite (API de sauvegarde de SQLite)."""
-    source = chemin_sqlite()
-    if source is None:
-        raise ErreurUtilisateur("Sauvegarde prévue pour SQLite seulement : --appliquer refusé.")
-    dossier = dossier or config.DATA_DIR / "sauvegardes"
-    dossier.mkdir(parents=True, exist_ok=True)
-    cible = dossier / f"{source.stem}_avant_boite_{datetime.now():%Y%m%d-%H%M%S}.db"
-    src, dst = sqlite3.connect(source), sqlite3.connect(cible)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
-    return cible
 
 
 def ligne(d: dict) -> str:
@@ -80,6 +58,14 @@ def ligne(d: dict) -> str:
                         if d["secours_vise"] else "aucune adresse de secours : à compléter à la main")
     elif d.get("raison_statut"):
         morceaux.append(f"statut inchangé : {d['raison_statut']}")
+    if d.get("non_destinee"):
+        morceaux.append(f"adresse non destinée aux candidatures → {d['adresse']} invalidée, jamais confirmée" if d["adresse"]
+                        else "adresse non destinée aux candidatures, mais laquelle ? (plusieurs envoyées) : rien d'invalidé")
+    elif d.get("adresse_confirmee"):
+        morceaux.append(f"adresse confirmée : {d['adresse_confirmee']}")
+    for a in d.get("actions") or []:
+        morceaux.append({"adresse": "adresse donnée (prochaine visée) : ", "lien": "lien : ",
+                         "site": "site carrières cité sans lien : "}[a["type"]] + (a["valeur"] or "?"))
     if d["brouillon"]:
         morceaux.append("brouillon proposé")
     elif d["brouillon_note"]:
@@ -110,11 +96,20 @@ def main(argv=None, fabrique=None) -> int:
                 return 3
             verrous.append(v)
     try:
+        from boite import relances
+        from boite.lancement import relever_et_appliquer
         from boite.releve import relever
-        from database import boite_db
         try:
-            resultat = relever(args.utilisateur, fabrique=fabrique, depuis_jours=args.jours,
-                               avec_ia=not args.sans_ia, journal=print)
+            if args.appliquer:
+                tg = None
+                if args.telegram:
+                    from shared.telegram import depuis_env
+                    tg = depuis_env()
+                resultat = relever_et_appliquer(args.utilisateur, telegram=tg, journal=print, fabrique=fabrique,
+                                                avec_ia=not args.sans_ia, depuis_jours=args.jours)
+            else:
+                resultat = relever(args.utilisateur, fabrique=fabrique, depuis_jours=args.jours,
+                                   avec_ia=not args.sans_ia, journal=print)
         except (ErreurImap, ErreurUtilisateur) as e:
             print(f"❌ {e}", file=sys.stderr)
             return 1
@@ -125,25 +120,25 @@ def main(argv=None, fabrique=None) -> int:
         for d in sorted(decisions, key=lambda x: x["recu_le"]):
             print(ligne(d))
         if not args.appliquer:
+            a_relancer = relances.eligibles(args.utilisateur)
+            print(f"{len(a_relancer)} relance(s) qui seraient proposées (après {config.RELANCE_JOURS} jours ouvrés) :")
+            for c in a_relancer:
+                print(f"  - {c['nom']} [{c['mode']}] → {c['destinataire']}")
             print("Lecture seule : rien n'est écrit. Relance avec --appliquer pour enregistrer.")
             return 0
-        if not decisions:
-            print("Rien à enregistrer.")
-            return 0
-        sauvegarde = sauvegarder_base()
-        print(f"Sauvegarde : {sauvegarde}")
-        bilan = boite_db.appliquer(args.utilisateur, decisions)
-        print(f"Écrit : {bilan['reponses']} réponse(s), {bilan['statuts']} statut(s) changé(s), "
-              f"{bilan['invalidees']} adresse(s) invalidée(s)"
-              + (f", sans contact : {', '.join(bilan['sans_contact'])}" if bilan["sans_contact"] else "")
-              + (f", prêtes à renvoyer au secours : {', '.join(bilan['a_renvoyer'])}" if bilan["a_renvoyer"] else "")
-              + ".")
-        if args.telegram:
-            from boite.notifications import envoyer_immediates
-            from shared.telegram import depuis_env
-            tg = depuis_env()
-            if tg:
-                envoyer_immediates(decisions, tg)
+        if resultat["sauvegarde"]:
+            print(f"Sauvegarde : {resultat['sauvegarde']}")
+        bilan = resultat["bilan"]
+        if bilan:
+            print(f"Écrit : {bilan['reponses']} réponse(s), {bilan['statuts']} statut(s) changé(s), "
+                  f"{bilan['invalidees']} adresse(s) invalidée(s), {bilan['confirmees']} confirmée(s), "
+                  f"{bilan['adresses_donnees']} adresse(s) donnée(s) notée(s)"
+                  + (f", sans contact : {', '.join(bilan['sans_contact'])}" if bilan["sans_contact"] else "")
+                  + (f", prêtes à renvoyer au secours : {', '.join(bilan['a_renvoyer'])}" if bilan["a_renvoyer"] else "")
+                  + ".")
+        else:
+            print("Rien de nouveau à enregistrer.")
+        print(f"{len(resultat['relances'])} relance(s) proposée(s) (rien n'est envoyé : à valider dans l'onglet Réponses).")
         return 0
     finally:
         for v in verrous:

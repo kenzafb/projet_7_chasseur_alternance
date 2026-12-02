@@ -47,6 +47,8 @@ SECTIONS = ("prefixes_contact", "prefixes_ecartes", "mots_ecartes", "fournisseur
 REGLE, IA, MANUELLE = "regle", "ia", "manuelle"
 # Adresse qui a reçu une réponse humaine (boîte, D232) : validée, préférée par le choix du destinataire
 CONFIRMEE = "confirmee"
+# Adresse de recrutement donnée par l'entreprise dans une réponse (D236) : validée, visée en premier
+DONNEE = "donnee"
 RAYON_CONTEXTE = 200   # caractères gardés de part et d'autre de l'adresse
 
 

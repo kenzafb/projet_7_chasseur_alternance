@@ -577,6 +577,7 @@ def appliquer_plan(user_id: int, plan: dict) -> dict:
     """Écrit le plan en UNE transaction. Retourne le bilan."""
     from database.boite_db import INVALIDE, VALIDE_CONFIRMEE
     from database.connexion import SessionLocal
+    from database.dates import vers_utc
     from database.entreprises_db import _index_entreprises
     from database.models import EmailContacte, Entreprise, EntrepriseMode, Envoi, EtatAdresse, ReponseMail
     from shared.validation_emails import CONFIRMEE
@@ -668,7 +669,7 @@ def appliquer_plan(user_id: int, plan: dict) -> dict:
                 bilan["reponses_deja_notees"] += 1
                 continue
             x = ReponseMail(user_id=user_id, message_id=r["message_id"], envoi_id=envoi_ids.get(r["envoi"]),
-                            entreprise_id=ids[r["cle"]], mode=MODE, recu_le=datetime.fromisoformat(r["recu_le"]),
+                            entreprise_id=ids[r["cle"]], mode=MODE, recu_le=vers_utc(r["recu_le"]),   # D235
                             expediteur=r["expediteur"], objet="", type=r["type"], categorie=r["categorie"],
                             justification="", texte="", brouillon="", brouillon_note="", etat=ETAT_REPONSE,
                             raison_a_trier=r["raison"], candidats=[], adresse=r["adresse"], code_bounce=r["code"],

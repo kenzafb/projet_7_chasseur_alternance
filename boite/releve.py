@@ -21,15 +21,18 @@ Déroulé :
   5. dossier \\Sent : ma réponse existe-t-elle déjà (In-Reply-To ou
      References qui cite la réponse) ? → « repondue » ;
   6. IA (réponses humaines rattachées seulement) : catégorie, phrase,
-     brouillon.
+     brouillon ; pour « autre », adresse non destinée aux candidatures (D237) ;
+  7. actions à faire (D236) : liens de site carrières et adresses de
+     recrutement données, relevés par le code dans les réponses humaines
+     et automatiques ; adresse qui a reçu une réponse humaine (confirmée).
 """
 
 import hashlib
 from datetime import timedelta
 
-from boite import mail, tri
+from boite import actions, mail, tri
 from boite.imap import ErreurImap, Ecriture, Lecture, chaine, date_imap, ou
-from boite.rattachement import AMBIGU, AUCUN, Rattacheur
+from boite.rattachement import AMBIGU, AUCUN, Rattacheur, adresse_repondue, adresse_visee
 from database import boite_db
 from database.dates import maintenant_utc
 from shared import config
@@ -180,6 +183,9 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
         compteurs["rattaches"] += 1
         type_ = mail.AUTOMATIQUE if mail.est_automatique(msg) else mail.HUMAINE
         d = _base(uid, msg, type_, r, maintenant)
+        c = r["candidature"]
+        d["actions"] = actions.extraire(mail.texte(msg), deja_visees=c["adresses"] if c else (),
+                                        mon_adresse=mon_adresse, site=c.get("site", "") if c else "")
         if type_ == mail.AUTOMATIQUE:
             compteurs["automatiques"] += 1
             decisions.append(d)
@@ -193,6 +199,15 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
                 d.update(etat="a_trier", raison_a_trier=t["a_trier"])
         else:
             d.update(etat="a_trier", raison_a_trier="tri par l'IA non demandé")
+        if avec_ia and d["categorie"] in tri.CATEGORIES_NON_DESTINEE and d["etat"] != "a_trier" and c:
+            nd = tri.adresse_non_destinee(d["texte"])
+            if nd["non_destinee"]:
+                # « Adresse non destinée à ça » (D237) : invalidée pour les envois futurs, jamais confirmée
+                visee = adresse_visee(d["expediteur"], c["adresses"], mail.texte_complet(msg))
+                d.update(non_destinee=nd["phrase"], adresse=visee or "", invalider=bool(visee),
+                         raison_invalide="non_destinee")
+        if c and d["etat"] != "a_trier" and d["categorie"] in tri.CATEGORIES_CONFIRMANT and not d.get("non_destinee"):
+            d["adresse_confirmee"] = adresse_repondue(d["expediteur"], c["adresses"]) or ""
         if d["message_id"] in repondues:
             d["etat"] = "repondue"   # catégorie notée, rien d'autre
         elif d["etat"] == "traitee":
@@ -233,5 +248,6 @@ def _base(uid, msg, type_, r, maintenant) -> dict:
             "candidats": r["candidats"] if ambigu else [], "par": r["par"],
             "entreprise_id": c["entreprise_id"] if c else None, "mode": c["mode"] if c else "",
             "nom": c["nom"] if c else "", "envoi_id": r["envoi_id"], "adresse": "", "code_bounce": "",
-            "raison_bounce": "", "invalider": False, "statut_vise": None,
+            "raison_bounce": "", "invalider": False, "statut_vise": None, "actions": [],
+            "non_destinee": "", "raison_invalide": "", "adresse_confirmee": "",
             "statut_avant": "", "statut_apres": "", "raison_statut": ""}

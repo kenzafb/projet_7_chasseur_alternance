@@ -19,7 +19,8 @@ from shared.modes import MODES
 
 router = routeur_prive()
 
-CATEGORIES = ("positive", "refus", "demande_infos", "redirection", "autre", "a_trier", "bounce", "automatique")
+CATEGORIES = ("positive", "refus", "demande_infos", "redirection", "autre", "a_trier", "bounce", "automatique",
+              "actions")
 
 
 class ReponseId(BaseModel):
@@ -29,6 +30,11 @@ class ReponseId(BaseModel):
 
 class Brouillon(ReponseId):
     texte: str = Field(max_length=8000)
+
+
+class ActionFaite(ReponseId):
+    index: int = Field(ge=0, le=50)
+    faite: bool
 
 
 class Rattachement(ReponseId):
@@ -62,6 +68,15 @@ def api_reponses_annuler(body: ReponseId, user: User = Depends(utilisateur_requi
     return annuler(user.id, body.id)
 
 
+@router.post("/api/reponses/action")
+def api_reponses_action(body: ActionFaite, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    from database.boite_db import marquer_action
+    if not marquer_action(user.id, body.id, body.index, body.faite):
+        return JSONResponse({"erreur": "Action introuvable"}, status_code=404)
+    return {"ok": True}
+
+
 @router.post("/api/reponses/rattacher")
 def api_reponses_rattacher(body: Rattachement, user: User = Depends(utilisateur_requis),
         _mode: str = Depends(mode_requis)):
@@ -85,3 +100,58 @@ def api_reponses_brouillon_gmail(body: ReponseId, user: User = Depends(utilisate
     except (ErreurImap, ErreurUtilisateur) as e:
         return JSONResponse({"erreur": str(e)}, status_code=400)
     return {"ok": True, "dossier": dossier}
+
+
+# ─── Relances (D238) ──────────────────────────────────────────────────────────
+@router.get("/api/relances")
+def api_relances(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis),
+                 tous_modes: bool = Query(False)):
+    from boite.relances import lire
+    return {"relances": lire(user.id, None if tous_modes else mode), "jours": config.RELANCE_JOURS}
+
+
+@router.post("/api/relances/brouillon")
+def api_relances_brouillon(body: Brouillon, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    from boite.relances import modifier
+    if not modifier(user.id, body.id, body.texte):
+        return JSONResponse({"erreur": "Relance introuvable ou déjà traitée"}, status_code=404)
+    return {"ok": True}
+
+
+@router.post("/api/relances/ignorer")
+def api_relances_ignorer(body: ReponseId, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    from boite.relances import ignorer
+    if not ignorer(user.id, body.id):
+        return JSONResponse({"erreur": "Relance introuvable ou déjà traitée"}, status_code=404)
+    return {"ok": True}
+
+
+@router.post("/api/relances/envoyer")
+def api_relances_envoyer(body: Brouillon, user: User = Depends(utilisateur_requis),
+        _mode: str = Depends(mode_requis)):
+    """Le seul chemin qui envoie une relance : un clic dans l'interface."""
+    from boite.relances import envoyer
+    from shared import smtp
+    from shared.erreurs import ErreurUtilisateur
+    try:
+        return envoyer(user.id, body.id, body.texte)
+    except ErreurUtilisateur as e:
+        return JSONResponse({"erreur": str(e)}, status_code=400)
+    except smtp.ErreurSmtp as e:
+        return JSONResponse({"erreur": f"Relance non envoyée : {e}"}, status_code=502)
+
+
+# ─── Statistiques (D239) ──────────────────────────────────────────────────────
+@router.get("/api/statistiques")
+def api_statistiques(user: User = Depends(utilisateur_requis), _mode: str = Depends(mode_requis),
+                     depuis: str | None = Query(None, max_length=10), jusqua: str | None = Query(None, max_length=10)):
+    from datetime import date
+    from database.statistiques_db import statistiques
+    try:
+        debut = date.fromisoformat(depuis) if depuis else None
+        fin = date.fromisoformat(jusqua) if jusqua else None
+    except ValueError:
+        return JSONResponse({"erreur": "Date invalide (AAAA-MM-JJ)"}, status_code=400)
+    return statistiques(user.id, debut, fin)

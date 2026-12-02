@@ -14,7 +14,7 @@ demandé ; un contact dans un autre mode est signalé, jamais bloquant.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import selectinload
 
@@ -451,11 +451,11 @@ def _douteux(e: Entreprise) -> list[str]:
 
 def _destinataire(e: Entreprise) -> dict:
     """Adresse retenue pour l'envoi, pourquoi, et les secours (D228)."""
-    from shared.destinataire import choisir, confirmees_de
+    from shared.destinataire import choisir, confirmees_de, donnees_de
     douteux = set(_douteux(e))
     from shared.validation_emails import mot_ecarte
     valides = [a for a in e.emails_trouves or [] if a not in douteux and not mot_ecarte(a)]
-    choix = choisir(valides, (e.extra or {}).get("destinataire_choisi"), confirmees_de(e.extra))
+    choix = choisir(valides, (e.extra or {}).get("destinataire_choisi"), confirmees_de(e.extra), donnees_de(e.extra))
     return {"adresse": choix["adresse"] or "", "raison": choix["raison"], "manuel": choix["rang"] == "manuel",
             "secours": choix["secours"], "choix_possibles": [a.lower() for a in valides],
             "ecartees": [{"adresse": a, "raison": r} for a, r in choix["ecartees"]]}
@@ -1006,20 +1006,25 @@ def lire_entreprises_envoyees(user_id: int, mode: str = MODE_DEFAUT) -> list[dic
     """
     Entreprises où un mail a été envoyé dans ce mode, pour le tableau de
     suivi (contactées avant la refonte comprises, notées « historique »).
-    Calcule automatiquement le statut 'a_relancer' si envoyé depuis +7 jours
-    par l'application et toujours au statut 'envoye'.
+    Calcule automatiquement le statut 'a_relancer' si envoyé par
+    l'application depuis RELANCE_JOURS jours ouvrés (D238) et toujours au
+    statut 'envoye'.
     """
     db = SessionLocal()
     try:
         envoyees = [(e, m) for e, m in _du_mode(db, user_id, mode) if m.mail_envoye]
         ailleurs = contacts_autres_modes(db, user_id, mode, [e for e, _ in envoyees])
-        maintenant = maintenant_utc()
+        from database.dates import fuseau_affichage
+        from shared import config
+        from shared.jours_ouvres import ecoules
+        aujourd_hui = maintenant_utc().astimezone(fuseau_affichage()).date()
         resultat = []
         for e, m in envoyees:
             statut = m.statut_suivi or "envoye"
-            # Calcul auto "à relancer" : seulement si encore au statut brut "envoye"
+            # Calcul auto "à relancer" : seulement si encore au statut brut "envoye" (même délai que D238)
             if statut == "envoye" and m.mail_envoye_le and not m.historique:
-                if maintenant - depuis_base(m.mail_envoye_le) >= timedelta(days=7):
+                envoye = depuis_base(m.mail_envoye_le).astimezone(fuseau_affichage()).date()
+                if ecoules(envoye, aujourd_hui) >= config.RELANCE_JOURS:
                     statut = "a_relancer"
             d = _entreprise_vers_dict(e, m, ailleurs.get(e.id, []))
             d["statut_suivi"] = statut
