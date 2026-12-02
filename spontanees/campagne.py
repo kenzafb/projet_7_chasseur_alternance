@@ -108,6 +108,7 @@ class Reglages:
     fin_attente_min: int = 60
     heure_butoir: str = HEURE_BUTOIR
     envoi_parallele: bool = True   # envoi d'un mode validé pendant la préparation des suivants
+    duree_offres_min: int = 30     # recherche et analyse des offres au début de la campagne (D249) ; 0 : aucune
 
     def verifier(self) -> "Reglages":
         if self.validation not in VALIDATIONS:
@@ -120,7 +121,8 @@ class Reglages:
                 datetime.strptime(heure, "%H:%M")
             except ValueError:
                 raise ErreurUtilisateur(f"{variable} : une heure comme {exemple}.") from None
-        if min(self.cible, self.duree_max_min, self.max_entreprises) < 1 or self.fin_attente_min < 0:
+        if min(self.cible, self.duree_max_min, self.max_entreprises) < 1 or min(self.fin_attente_min,
+                                                                                self.duree_offres_min) < 0:
             raise ErreurUtilisateur("Réglages de la campagne : des nombres positifs sont attendus.")
         return self
 
@@ -128,7 +130,8 @@ class Reglages:
 _VARIABLES = {"validation": "CAMPAGNE_VALIDATION", "heure_limite": "CAMPAGNE_HEURE_LIMITE",
               "duree_max_min": "CAMPAGNE_DUREE_MAX_MODE", "max_entreprises": "CAMPAGNE_ENTREPRISES_MAX_MODE",
               "fin": "CAMPAGNE_FIN", "fin_attente_min": "CAMPAGNE_FIN_ATTENTE_MIN",
-              "heure_butoir": "CAMPAGNE_HEURE_BUTOIR", "envoi_parallele": "CAMPAGNE_ENVOI_PARALLELE"}
+              "heure_butoir": "CAMPAGNE_HEURE_BUTOIR", "envoi_parallele": "CAMPAGNE_ENVOI_PARALLELE",
+              "duree_offres_min": "CAMPAGNE_OFFRES_DUREE_MAX"}
 
 
 _ANCIENNES = {"CAMPAGNE_DUREE_MAX_MIN": "CAMPAGNE_DUREE_MAX_MODE",
@@ -246,6 +249,30 @@ class _ArretRecherche:
         return bool(self.raison())
 
 
+class _ArretOffres:
+    """stop_event de la recherche et de l'analyse des offres (D249) : arrêt
+    demandé, connexion coupée ou durée CAMPAGNE_OFFRES_DUREE_MAX écoulée.
+    Regardé entre deux sources et entre deux offres analysées."""
+
+    def __init__(self, campagne: "Campagne", fin: datetime):
+        self.campagne, self.fin = campagne, fin
+
+    def raison(self) -> str:
+        if self.campagne.hors_ligne:
+            return "pas d'accès internet"
+        if self.campagne.arret:
+            return "arrêt demandé"
+        if self.campagne.horloge.maintenant() >= self.fin:
+            return f"durée des offres atteinte ({self.campagne.reglages.duree_offres_min} min)"
+        return ""
+
+    def is_set(self) -> bool:
+        return bool(self.raison())
+
+    def wait(self, secondes: float) -> bool:
+        return self.is_set()
+
+
 class _ArretEnvoi:
     """stop_event d'un envoi. Dans la boucle principale, sa pause relève les
     clics Telegram ; dans le fil d'envoi, elle dort seulement (les clics
@@ -336,6 +363,7 @@ class Campagne:
         self.reseau.au_retour = self._connexion_revenue
         self._lancee = False               # attente de la connexion au démarrage passée
         self.bilan = {}                    # mode -> chiffres
+        self.offres = {}                   # étape « offres » (D249) : etape, fin, ajoutees, analysees, notifiees
         self.attentes: dict[str, Attente] = {}
         self._recus = queue.SimpleQueue()  # clics auxquels il a été répondu, pas encore relevés
         self._clics: list[Clic] = []       # clics relevés, à traiter par la boucle principale
@@ -476,6 +504,12 @@ class Campagne:
         """Réponse à /etat : chaque mode, commencé ou non."""
         debut = f" du {self._debut:%d/%m à %H:%M}" if self._debut else ""
         blocs = [f"📊 Campagne{debut}, à {self.horloge.maintenant():%H:%M}"]
+        if self.offres:                    # étape « offres » (D249)
+            blocs.append(f"🏁 offres : {self.offres['fin']}" if self.offres["fin"]
+                         else f"🔎 offres : {self.offres['etape']} ({self.offres['ajoutees']} nouvelles, "
+                              f"{self.offres['analysees']} analysées)")
+        elif self.reglages.duree_offres_min > 0 and not self.suivis:
+            blocs.append("⏳ offres : pas encore commencées")
         for mode in self.modes:
             blocs.append(self._texte_suivi(self.suivis[mode]) if mode in self.suivis
                          else f"⏳ {mode} : pas encore commencé")
@@ -691,6 +725,7 @@ class Campagne:
                              if self.reglages.validation == "telegram" else ". Envoi automatique."))
             self._signaler_passe(interrompues)
             self._relever_boite()
+            self._offres()
             for mode in self.modes:
                 if raison := self._rien_a_chercher(mode):
                     self.notifier(f"⚠️ {mode} : aucune entreprise à examiner, et rien à chercher. {raison}")
@@ -726,6 +761,103 @@ class Campagne:
         except Exception as e:   # la boîte ne doit jamais empêcher la campagne
             ligne = f"Boîte : relevé impossible ({type(e).__name__}) ; la campagne continue."
         self.log(ligne)
+
+    def _offres(self):
+        """Étape « offres » (D249), avant les candidatures spontanées :
+        recherche de chaque mode (sources du profil), analyse habituelle
+        (règles Python avant l'IA, D204), puis UNE alerte Telegram des
+        nouvelles offres éligibles au-dessus du seuil de chaque mode. Durée
+        bornée par CAMPAGNE_OFFRES_DUREE_MAX : au-delà, le reste de l'analyse
+        se fera à la campagne suivante. Une erreur est notée au journal, la
+        campagne continue. Jamais en même temps que l'interface (verrous
+        recherche et analyse)."""
+        if self.reglages.duree_offres_min <= 0 or self.arret:
+            return
+        o = self.offres = {"etape": "recherche des offres", "fin": "", "ajoutees": 0, "analysees": 0, "notifiees": 0}
+        arret = _ArretOffres(self, self.horloge.maintenant() + timedelta(minutes=self.reglages.duree_offres_min))
+        try:
+            self._chercher_offres(arret)
+            self._analyser_offres(arret)
+        except Exception as e:      # jamais bloquant pour la campagne
+            self.log(f"❌ Offres : {type(e).__name__} : {e} ; la campagne continue")
+        if raison := arret.raison():
+            self.log(f"⏹️ Offres : {raison}. Le reste se fera à la campagne suivante.")
+        o["etape"] = "alerte"
+        try:
+            from offres import alertes
+            telegram = self.telegram is not None and not self.hors_ligne
+            o["notifiees"] = alertes.notifier(self.user_id, self.modes,
+                                              lambda texte: telegram and bool(self.notifier(texte)), self.log)
+        except Exception as e:
+            self.log(f"❌ Offres : alerte impossible ({type(e).__name__}) ; la campagne continue")
+        o["fin"] = (f"{o['ajoutees']} nouvelles, {o['analysees']} analysées, {o['notifiees']} dans l'alerte"
+                    + (f" ({arret.raison()})" if arret.raison() else ""))
+        self.log(f"Offres : {o['fin']}")
+
+    def _chercher_offres(self, arret):
+        from database.profil_db import lire_profil as profil_de
+        from offres.recherche_mode import rechercher_mode
+        from shared.erreurs import exiger_profil
+        from shared.pipelines import RECHERCHE
+        from shared.reglages import reglages_complets
+        for mode in self.modes:
+            if arret.is_set():
+                return
+            profil = profil_de(self.user_id, mode=mode)
+            try:
+                exiger_profil(profil)
+            except ErreurUtilisateur as e:
+                self.log(f"Offres {mode} : {e}")
+                continue
+            verrou = Verrou(nom_pipeline(RECHERCHE, self.user_id))
+            if not verrou.prendre():
+                self.log(f"Offres {mode} : une recherche tourne dans l'interface, passée.")
+                continue
+            try:
+                self.offres["etape"] = f"{mode} : recherche des offres"
+                maximum = reglages_complets(profil.get("reglages"))[
+                    "offres" if config.analyse_ia_active() else "offres_sans_ia"]
+                b = rechercher_mode(self.user_id, mode, profil, maximum, log=self.log, arret=arret)
+                self.offres["ajoutees"] += b["ajoutees"]
+            except Exception as e:      # réseau, source... : noté, la campagne continue
+                self.log(f"❌ Offres {mode} : recherche interrompue ({type(e).__name__} : {e})")
+            finally:
+                verrou.liberer()
+
+    def _analyser_offres(self, arret):
+        from database.candidatures_db import compter_en_attente
+        from database.profil_db import lire_profil as profil_de
+        from offres.analyse_differee import analyser_en_attente
+        from shared.ia import ErreurIABloquante
+        from shared.pipelines import ANALYSE
+        if not config.analyse_ia_active():
+            self.log(f"Offres : analyse non lancée ({config.MESSAGE_IA_DESACTIVEE}).")
+            return
+        for mode in self.modes:
+            if arret.is_set():
+                return
+            n = compter_en_attente(self.user_id, mode)
+            if not n:
+                continue
+            verrou = Verrou(nom_pipeline(ANALYSE, self.user_id))
+            if not verrou.prendre():
+                self.log(f"Offres {mode} : une analyse tourne dans l'interface, passée.")
+                continue
+            try:
+                self.offres["etape"] = f"{mode} : analyse de {n} offres"
+
+                def progression(faites, total, _restant, mode=mode):
+                    self.offres["etape"] = f"{mode} : analyse {faites}/{total}"
+                b = analyser_en_attente(self.user_id, mode, profil_de(self.user_id, mode=mode), n, stop_event=arret,
+                                        log=self.log, on_progress=progression)
+                self.offres["analysees"] += b["analysees"]
+            except ErreurIABloquante as e:
+                self.log(f"❌ Offres : analyse arrêtée ({e}) ; la campagne continue")
+                return
+            except Exception as e:
+                self.log(f"❌ Offres {mode} : analyse interrompue ({type(e).__name__} : {e})")
+            finally:
+                verrou.liberer()
 
     def _statistiques(self) -> str:
         """Statistiques des modes de la campagne et au total (D239), pour le
@@ -1185,6 +1317,8 @@ class Campagne:
             else:
                 fait = b.get("erreur") or b.get("validation") or ("plafond atteint" if b.get("plafond") else "rien envoyé")
             lignes.append(f"{mode} : {b.get('examinees', 0)} examinées, {b.get('pretes', 0)} prêtes, {fait}")
+        if self.offres.get("fin"):
+            lignes.insert(0, f"offres : {self.offres['fin']}")
         return "\n".join(lignes) or "Rien à signaler."
 
     def _proposer_fin(self):

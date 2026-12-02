@@ -191,6 +191,8 @@ class Candidature(Base):
     code_rome         = Column(String(5), nullable=False, default="", server_default="")
     # Phrase du profil citée par l'IA pour un « Hors sujet », même rétrogradé (D205)
     hors_sujet_car    = Column(Text, nullable=False, default="", server_default="")
+    # Vue par l'alerte de la campagne (D249) : jamais deux fois ; vide : pas encore
+    notifiee_le       = Column(DateTime(timezone=True), nullable=True)
     # Lieu de l'offre (D220) : coordonnées et précision (exact, commune,
     # approx) ; vides : calculés à la lecture d'après le lieu affiché
     latitude          = Column(Float, nullable=True)

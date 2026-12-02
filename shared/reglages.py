@@ -11,6 +11,11 @@ config.LIMITES_LANCEMENT ; toute valeur est bornée à [1, plafond].
 from shared import config
 
 CASES = ("analyse_toute_file",)   # réglages oui / non
+# Réglages à choix : {clé: (valeurs permises, défaut)}
+# Alerte de la campagne (D249) : offres notifiées à partir de cette catégorie
+SEUILS_NOTIFICATION = {"tres_bien": 9, "bien": 7, "moyen": 5, "desactive": None}
+LIBELLES_SEUILS = {"tres_bien": "Très bien", "bien": "Bien", "moyen": "Moyen", "desactive": "Désactivé"}
+CHOIX = {"seuil_notification_offres": (tuple(SEUILS_NOTIFICATION), "bien")}
 
 
 def normaliser_reglages(reglages) -> dict:
@@ -26,6 +31,8 @@ def normaliser_reglages(reglages) -> dict:
                 continue
         elif cle in CASES:
             out[cle] = valeur is True
+        elif cle in CHOIX and valeur in CHOIX[cle][0]:
+            out[cle] = valeur
     return out
 
 
@@ -34,4 +41,11 @@ def reglages_complets(reglages) -> dict:
     propres = normaliser_reglages(reglages)
     complets = {cle: propres.get(cle, regle["defaut"]) for cle, regle in config.LIMITES_LANCEMENT.items()}
     complets.update({cle: propres.get(cle, False) for cle in CASES})
+    complets.update({cle: propres.get(cle, defaut) for cle, (_, defaut) in CHOIX.items()})
     return complets
+
+
+def note_minimale_notifiee(profil: dict) -> int | None:
+    """Note à partir de laquelle une offre éligible est notifiée (D249) ;
+    None : alerte désactivée pour ce mode."""
+    return SEUILS_NOTIFICATION[reglages_complets((profil or {}).get("reglages"))["seuil_notification_offres"]]

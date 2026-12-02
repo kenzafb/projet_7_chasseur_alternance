@@ -1543,3 +1543,17 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Avant** : cocher « fait » sur l'action d'une adresse donnée ne changeait que la case ; la candidature restait proposée à la campagne (D247). La migration 0024 ne lisait la case qu'une fois.
 - **Maintenant** (`boite_db.marquer_action`) : cochée « faite », la proposition posée par cette réponse est retirée tant qu'elle n'est pas partie ; l'entreprise n'est plus dans la liste de la campagne. Décochée, elle est reproposée aux conditions de D247 (pas un refus, adresse ni invalide ni déjà écrite, jamais après un envoi).
 - Après l'envoi, cocher ou décocher ne change rien : la trace de l'envoi est gardée, jamais deux fois.
+
+### D249. Offres au début de chaque campagne, alerte Telegram groupée
+
+- **Avant** : la campagne ne cherchait que des entreprises (candidatures spontanées) ; les offres n'étaient cherchées et analysées que depuis l'interface.
+- **Maintenant** (`Campagne._offres`, avant la préparation des candidatures spontanées) :
+  - pour chaque mode de la campagne, recherche avec les sources du profil (France Travail ; La Bonne Alternance en alternance ; Jooble et sites carrières s'ils sont cochés) par `offres/recherche_mode.rechercher_mode`, la même fonction que l'interface ;
+  - puis l'analyse habituelle (`analyser_en_attente` : règles Python avant l'IA, D204) ;
+  - durée bornée par `CAMPAGNE_OFFRES_DUREE_MAX` (30 min ; `0` : pas d'étape), regardée entre deux sources et entre deux offres : au bout, la campagne passe aux candidatures spontanées et les offres restantes attendent la campagne suivante ;
+  - erreur, panne réseau ou IA bloquante : notée au journal, la campagne continue. L'interface tient le verrou de recherche ou d'analyse : cette partie est passée.
+- **Seuil par mode** (Paramètres, « Notifier les offres à partir de ») : Très bien (≥ 9), Bien (≥ 7, défaut), Moyen (≥ 5) ou Désactivé.
+- **Alerte** (`offres/alertes.py`) : UN message par campagne, offres de tous les modes, éligibles, non archivées, au-dessus du seuil : titre, entreprise, mode, catégorie, lieu, distance si connue, source, lien ; triées par note puis distance ; 15 lignes au plus, puis « … et N autres dans l'onglet Offres ». Jamais la description. Rien n'est envoyé ni postulé.
+- **Jamais deux fois** : `candidatures.notifiee_le` (migration 0025). Une offre analysée sous le seuil, inéligible ou archivée est marquée vue tout de suite : changer le seuil plus tard ne fait pas revenir les anciennes. Une offre de l'alerte n'est marquée qu'une fois le message parti ; Telegram injoignable, elle revient à la campagne suivante. Une offre pas encore analysée attend.
+- **Reprise** : la migration marque vues toutes les offres déjà en base (167 sur la copie de la vraie base), pour éviter une rafale à la première campagne.
+- `/etat` et le message de fin montrent l'étape « offres » (étape en cours, puis nouvelles, analysées, dans l'alerte).
