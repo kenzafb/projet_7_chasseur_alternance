@@ -260,6 +260,51 @@ def pretes(user_id, mode, maximum=None) -> list[dict]:
     return out
 
 
+def secours_apres_bounce(user_id, mode, entreprise_id, adresse) -> str:
+    """Adresse que le prochain envoi viserait si ce bounce définitif est
+    enregistré (statut « bounce », adresse invalidée), "" sans secours ; mêmes
+    règles que l'envoi. Lecture seule : sert à l'aperçu de la boîte (D229)."""
+    entreprises = charger_json(user_id, mode)
+    e = next((x for x in entreprises if x["_id"] == entreprise_id), None)
+    if e is None:
+        return ""
+    e = {**e, "statut_suivi": "bounce"}
+    invalides = adresses_invalides(user_id) | {normaliser_email(adresse)}
+    deja = adresses_deja_contactees(user_id, mode, entreprises) | invalides
+    nouvelles = adresses_nouvelles(e, deja, invalides) if a_renvoyer(e) else []
+    return nouvelles[0] if nouvelles else ""
+
+
+RAISON_SANS_SECOURS = "toutes ses adresses validées sont invalides (bounce définitif) : à compléter à la main"
+
+
+def visees_apres_invalides(user_id, mode) -> dict:
+    """Pour l'interface : entreprises dont l'adresse retenue (D228) est
+    invalidée par un bounce définitif (D229), ou revenues « adresse
+    invalide » : {id: {"id", "nom", "envoyee", "adresse" réellement visée au
+    prochain envoi (le secours, "" sans secours), "raison", "invalides"}}.
+    Mêmes règles que l'envoi (adresses_nouvelles) : ce qui est affiché est ce
+    qui partira. Rien n'est écrit ni envoyé."""
+    entreprises = charger_json(user_id, mode)
+    deja = adresses_deja_contactees(user_id, mode, entreprises)
+    invalides = adresses_invalides(user_id)
+    out = {}
+    for e in entreprises:
+        choix = choix_destinataire(e)
+        renvoi = a_renvoyer(e)
+        if not renvoi and (e.get("mail_envoye") or not _retenue_invalide(choix, invalides)):
+            continue
+        nouvelles = adresses_nouvelles(e, deja, invalides) if emails_valides(e) else []
+        visees = [choix["adresse"], *choix["secours"], *(e.get("mail_destinataires") or [] if renvoi else [])]
+        mauvaises = list(dict.fromkeys(normaliser_email(a) for a in visees if a and normaliser_email(a) in invalides))
+        if renvoi:   # statut « adresse invalide » : la ou les adresses déjà visées
+            mauvaises = list(dict.fromkeys([*mauvaises, *(normaliser_email(a) for a in e.get("mail_destinataires") or [])]))
+        out[e["_id"]] = {"id": e["_id"], "nom": (e.get("nom_commercial") or e.get("nom") or "?")[:50],
+                         "envoyee": bool(e.get("mail_envoye")), "adresse": nouvelles[0] if nouvelles else "",
+                         "raison": RAISON_SECOURS if nouvelles else RAISON_SANS_SECOURS, "invalides": mauvaises}
+    return out
+
+
 def verifier_avant_envoi(user_id, mode) -> dict:
     """Refus clair AVANT tout envoi (interface et campagne) : pas de clé, pas
     de compte ou compte jamais vérifié, plafond du jour atteint, balise

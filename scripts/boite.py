@@ -75,6 +75,9 @@ def ligne(d: dict) -> str:
                         + (" → adresse invalidée" if d["invalider"] else " → noté seulement"))
     if d.get("statut_apres"):
         morceaux.append(f"statut {d['statut_avant']} → {d['statut_apres']}")
+    if "secours_vise" in d:
+        morceaux.append(f"prête à renvoyer à {d['secours_vise']} (au prochain envoi, rien n'est envoyé ici)"
+                        if d["secours_vise"] else "aucune adresse de secours : à compléter à la main")
     elif d.get("raison_statut"):
         morceaux.append(f"statut inchangé : {d['raison_statut']}")
     if d["brouillon"]:
@@ -132,7 +135,9 @@ def main(argv=None, fabrique=None) -> int:
         bilan = boite_db.appliquer(args.utilisateur, decisions)
         print(f"Écrit : {bilan['reponses']} réponse(s), {bilan['statuts']} statut(s) changé(s), "
               f"{bilan['invalidees']} adresse(s) invalidée(s)"
-              + (f", sans contact : {', '.join(bilan['sans_contact'])}" if bilan["sans_contact"] else "") + ".")
+              + (f", sans contact : {', '.join(bilan['sans_contact'])}" if bilan["sans_contact"] else "")
+              + (f", prêtes à renvoyer au secours : {', '.join(bilan['a_renvoyer'])}" if bilan["a_renvoyer"] else "")
+              + ".")
         if args.telegram:
             from boite.notifications import envoyer_immediates
             from shared.telegram import depuis_env

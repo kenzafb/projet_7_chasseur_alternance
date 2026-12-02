@@ -163,7 +163,7 @@ def appliquer(user_id: int, decisions: list[dict]) -> dict:
     """Écrit les décisions d'un relevé en UNE transaction (tout ou rien).
     Chaque statut est redécidé ici, sur l'état de la base au moment de
     l'écriture. Retourne le bilan de ce qui a été écrit."""
-    bilan = {"reponses": 0, "statuts": 0, "invalidees": 0, "deja_notees": 0, "sans_contact": []}
+    bilan = {"reponses": 0, "statuts": 0, "invalidees": 0, "deja_notees": 0, "sans_contact": [], "a_renvoyer": []}
     db = SessionLocal()
     try:
         for d in decisions:
@@ -188,7 +188,9 @@ def appliquer(user_id: int, decisions: list[dict]) -> dict:
                     etat.etat, etat.code, etat.raison, etat.reponse_id = INVALIDE, d.get("code_bounce", ""), d.get("raison_bounce", ""), r.id
                     bilan["invalidees"] += 1
                 db.flush()
-                if d.get("entreprise_id") and not _adresses_restantes(db, user_id, d["entreprise_id"]):
+                # Sans contact : plus aucune adresse, ou aucune que l'envoi viserait (D228 : secours vide)
+                if d.get("entreprise_id") and (not _adresses_restantes(db, user_id, d["entreprise_id"])
+                                               or d.get("secours_vise") == ""):
                     bilan["sans_contact"].append(d.get("nom") or str(d["entreprise_id"]))
             if d.get("statut_vise") and d.get("entreprise_id") and d.get("mode") and r.etat == "traitee":
                 choix = decider_statut(db, user_id, d["entreprise_id"], d["mode"], d["statut_vise"])
@@ -202,6 +204,8 @@ def appliquer(user_id: int, decisions: list[dict]) -> dict:
                                             ancien=choix["avant"], nouveau=choix["apres"], source="boite",
                                             reponse_id=r.id, le=maintenant_utc()))
                     bilan["statuts"] += 1
+                    if choix["apres"] == "bounce" and d.get("secours_vise"):
+                        bilan["a_renvoyer"].append(f"{d.get('nom') or d['entreprise_id']} → {d['secours_vise']}")
                 elif choix["raison"]:
                     r.etat, r.raison_a_trier = "a_trier", choix["raison"]
         db.commit()

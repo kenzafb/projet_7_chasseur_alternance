@@ -599,3 +599,102 @@ def test_mesure_copie_la_base_sans_toucher_l_originale_et_justesse(tmp_path, cap
     assert mesurer_boite.main(["justesse", str(fichier)]) == 0
     sortie = capsys.readouterr().out
     assert "Tri juste : 2/3" in sortie and "annoté demande_infos, proposé positive : 1" in sortie
+
+
+# ─── Bounce définitif et secours (D228, D229) ─────────────────────────────────
+def _dates_du_stage(uid):
+    """Le mail du stage cite les dates du profil : sans elles, rien ne part."""
+    from database.profil_db import lire_profil, sauvegarder_profil
+    sauvegarder_profil(uid, {**lire_profil(uid, mode="stage"), "date_debut": "2027-03-01", "date_fin": "2027-08-31"},
+                       mode="stage")
+
+
+def _avec_secours(uid, nom, envoyee, secours):
+    """Entreprise envoyée à `envoyee` seulement, avec d'autres adresses validées."""
+    eid, ids = entreprise(uid, nom, [envoyee])
+    with SessionLocal() as db:
+        e = db.get(Entreprise, eid)
+        e.emails_trouves = [envoyee, *secours]
+        db.commit()
+    return eid, ids
+
+
+def test_bounce_definitif_pose_bounce_et_rend_prete_au_secours(boite, smtp_simule):
+    import spontanees.envoi as envoyeur
+    from shared.destinataire import RAISON_SECOURS
+    uid, serveur, _ = boite
+    _dates_du_stage(uid)
+    eid, ids = _avec_secours(uid, "Acme", "rh@acme.fr", ["contact@acme.fr", "contact-uk@acme.com"])
+    serveur.ajouter(bounce("rh@acme.fr", "5.1.1", ids["stage"]))
+    # Lecture seule : ce qu'elle ferait, rien d'écrit
+    (d,) = faire(uid, serveur)["decisions"]
+    assert (d["statut_avant"], d["statut_apres"], d["secours_vise"]) == ("envoye", "bounce", "contact@acme.fr")
+    from scripts.boite import ligne
+    assert "prête à renvoyer à contact@acme.fr" in ligne(d)
+    assert statut(uid, eid) == "envoye" and boite_db.adresses_invalides(uid) == set()
+    assert envoyeur.pretes(uid, "stage") == []
+    # Écrit : statut « bounce », adresse invalidée, prête pour le secours ; la boîte n'envoie rien
+    bilan = boite_db.appliquer(uid, [d])
+    assert bilan["a_renvoyer"] == ["Acme → contact@acme.fr"] and bilan["sans_contact"] == []
+    assert statut(uid, eid) == "bounce" and smtp_simule.messages == []
+    (p,) = envoyeur.pretes(uid, "stage")
+    assert (p["id"], p["adresses"], p["raison"]) == (eid, ["contact@acme.fr"], RAISON_SECOURS)
+    v = envoyeur.visees_apres_invalides(uid, "stage")[eid]
+    assert (v["envoyee"], v["adresse"], v["invalides"]) == (True, "contact@acme.fr", ["rh@acme.fr"])
+    # L'envoi (pas la boîte) vise le secours, une seule adresse
+    assert envoyeur.main(uid, limite=10, mode="stage")["envoyes"] == 1
+    assert [to for _, _, to, _ in smtp_simule.messages] == [["contact@acme.fr"]]
+    assert statut(uid, eid) == "envoye"
+
+
+def test_bounce_definitif_sans_secours_sans_contact(boite, smtp_simule):
+    import spontanees.envoi as envoyeur
+    uid, serveur, _ = boite
+    _dates_du_stage(uid)
+    eid, ids = _avec_secours(uid, "Solo", "rh@solo.fr", ["contact-uk@solo.com"])   # variante étrangère seulement
+    serveur.ajouter(bounce("rh@solo.fr", "5.1.1", ids["stage"]))
+    (d,) = faire(uid, serveur)["decisions"]
+    assert d["secours_vise"] == ""
+    bilan = boite_db.appliquer(uid, [d])
+    assert bilan["sans_contact"] == ["Solo"] and bilan["a_renvoyer"] == []
+    assert statut(uid, eid) == "bounce" and envoyeur.pretes(uid, "stage") == []
+    assert envoyeur.main(uid, limite=10, mode="stage")["envoyes"] == 0 and smtp_simule.messages == []
+
+
+def test_bounce_sur_un_statut_protege_ne_rend_pas_prete(boite, smtp_simule):
+    import spontanees.envoi as envoyeur
+    uid, serveur, _ = boite
+    eid, ids = _avec_secours(uid, "Prise", "rh@prise.fr", ["contact@prise.fr"])
+    with SessionLocal() as db:
+        modifier_statut_suivi(uid, eid, "entretien", "stage")
+    serveur.ajouter(bounce("rh@prise.fr", "5.1.1", ids["stage"]))
+    (d,) = faire(uid, serveur)["decisions"]
+    assert not d.get("statut_apres") and "secours_vise" not in d
+    boite_db.appliquer(uid, [d])
+    assert statut(uid, eid) == "entretien" and envoyeur.pretes(uid, "stage") == []
+
+
+def test_interface_montre_le_secours_quand_l_adresse_retenue_est_invalide(boite):
+    from shared.destinataire import RAISON_SECOURS
+    uid, serveur, _ = boite
+    client = serveur.client
+    ajouter_entreprises(uid, [{"siret": "Neuve", "nom": "Neuve"}], mode="stage")
+    with SessionLocal() as db:
+        e = db.scalars(select(Entreprise).where(Entreprise.user_id == uid, Entreprise.nom_commercial == "Neuve")).one()
+        e.emails_trouves = ["rh@neuve.fr", "contact@neuve.fr", "info@neuve.fr"]
+        db.add(EtatAdresse(user_id=uid, email="rh@neuve.fr", etat="invalide", code="5.1.1", raison="inexistante"))
+        db.commit()
+        eid = e.id
+    (p,) = [x for x in client.get("/api/spontanees/stats?mode=stage").json()["prochaines"] if x["id"] == eid]
+    d = p["destinataire"]
+    assert p["email"] == "contact@neuve.fr" and d["adresse"] == "contact@neuve.fr" and d["raison"] == RAISON_SECOURS
+    assert d["invalides"] == ["rh@neuve.fr"] and "rh@neuve.fr" not in d["secours"] and not d["toutes_invalides"]
+    # Bounce posé : listée à part, prête à renvoyer au secours
+    eid2, _ = _avec_secours(uid, "Vue", "rh@vue.fr", ["contact@vue.fr"])
+    with SessionLocal() as db:
+        db.add(EtatAdresse(user_id=uid, email="rh@vue.fr", etat="invalide", code="5.1.1", raison="inexistante"))
+        db.commit()
+    modifier_statut_suivi(uid, eid2, "bounce", "stage")
+    stats = client.get("/api/spontanees/stats?mode=stage").json()
+    assert [(r["id"], r["adresse"], r["invalides"]) for r in stats["a_renvoyer"]] == [(eid2, "contact@vue.fr", ["rh@vue.fr"])]
+    assert stats["a_envoyer"] == 2

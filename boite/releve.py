@@ -212,6 +212,11 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
         if d.get("statut_vise") and d["etat"] == "traitee":
             choix = boite_db.apercu_statut(user_id, d["entreprise_id"], d["mode"], d["statut_vise"])
             d.update(statut_avant=choix["avant"], statut_apres=choix["apres"], raison_statut=choix["raison"])
+        if d["type"] == mail.BOUNCE and d.get("statut_vise") == "bounce" and d["etat"] == "traitee" \
+                and "bounce" in (d.get("statut_apres"), d.get("statut_avant")):
+            # Prête à renvoyer au secours suivant (D228) : la boîte n'envoie rien, l'envoi s'en chargera
+            from spontanees.envoi import secours_apres_bounce
+            d["secours_vise"] = secours_apres_bounce(user_id, d["mode"], d["entreprise_id"], d["adresse"])
     log(f"Boîte : {compteurs['lus']} mail(s) correspondant aux critères, {compteurs['rattaches']} rattaché(s), "
         f"{compteurs['non_rattaches']} écarté(s) sans être gardé(s), {compteurs['deja_notes']} déjà noté(s).")
     return {"decisions": decisions, "compteurs": compteurs, "alertes": alertes, "commandes": commandes}

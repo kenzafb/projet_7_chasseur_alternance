@@ -59,7 +59,7 @@ function boutonLba(e) {
 
 /* Onglet d'une entreprise à contacter : email validé, formulaire LBA, site carrières,
    adresse à valider (liste de son onglet : aValider), ou rien */
-const ongletDe = e => e.email ? "pretes" : e.lba?.formulaire ? "lba" : lienSur(e.carrieres) ? "carrieres"
+const ongletDe = e => e.email ? "pretes" : e.destinataire?.toutes_invalides ? "aucun" : e.lba?.formulaire ? "lba" : lienSur(e.carrieres) ? "carrieres"
   : (e.adresses || []).length ? "a_valider" : "aucun";
 const AIDES = {
   pretes: "Leur email est trouvé : le Chasseur peut leur envoyer ta candidature (étape 3).",
@@ -112,16 +112,31 @@ function ligne(e) {
    en secours (après une adresse invalide seulement), un autre choix possible */
 function choixDestinataire(e) {
   const d = e.destinataire || {};
-  const possibles = d.choix_possibles || [];
+  const possibles = (d.choix_possibles || []).filter(a => !(d.invalides || []).includes(a));
   const secours = (d.secours || []).length
     ? `<p class="ent__detail">Secours, seulement si l'adresse revient invalide : ${d.secours.map(esc).join(", ")}</p>` : "";
   const ecartees = (d.ecartees || []).length
     ? `<p class="ent__detail">Non visées : ${d.ecartees.map(x => `${esc(x.adresse)} (${esc(x.raison)})`).join(", ")}</p>` : "";
-  if (possibles.length < 2) return secours + ecartees;
+  // Adresse invalidée par un bounce définitif lu dans la boîte (D229) : le secours est visé
+  const invalides = (d.invalides || []).length
+    ? `<p class="ent__detail">Revenue invalide : ${d.invalides.map(esc).join(", ")}</p>` : "";
+  if (possibles.length < 2) return invalides + secours + ecartees;
   const options = [`<option value=""${d.manuel ? "" : " selected"}>Choix automatique</option>`,
     ...possibles.map(a => `<option value="${esc(a)}"${d.manuel && a === d.adresse ? " selected" : ""}>${esc(a)}</option>`)].join("");
-  return `${secours}${ecartees}<label class="ent__detail">Envoyer plutôt à
+  return `${invalides}${secours}${ecartees}<label class="ent__detail">Envoyer plutôt à
       <select data-destinataire="${e.id}" aria-label="Destinataire de ${esc(e.nom || "l'entreprise")}">${options}</select></label>`;
+}
+
+/* Revenue « adresse invalide » : le prochain envoi vise le secours (D228, D229) */
+function ligneARenvoyer(r) {
+  return `<li class="ent" data-search-text="${esc(`${r.nom || ""} ${r.adresse || ""}`.toLowerCase())}">
+      <span class="ent__initiale" aria-hidden="true">${esc((r.nom || "?").trim()[0] || "?")}</span>
+      <div class="ent__corps">
+        <p class="ent__nom">${esc(r.nom || "Entreprise")} <span class="chip chip--gris">à renvoyer</span></p>
+        <p class="ent__detail">Envoi à : ${esc(r.adresse)} <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(r.raison)}</span></p>
+        <p class="ent__detail">Revenue invalide : ${(r.invalides || []).map(esc).join(", ")}</p>
+      </div>
+    </li>`;
 }
 
 function ligneContactee(c) {
@@ -145,6 +160,8 @@ function rendreTable() {
   const prochaines = stats.prochaines || [];
   const compte = { pretes: 0, lba: 0, carrieres: 0, aucun: 0 };
   prochaines.forEach(e => { compte[ongletDe(e)]++; });
+  const aRenvoyer = (stats.a_renvoyer || []).filter(r => r.adresse);
+  compte.pretes += aRenvoyer.length;
   compte.faites = contactees.length;
   compte.a_valider = enAttente().length;   // toutes, pas seulement les prochaines
   for (const [k, n] of Object.entries(compte)) {
@@ -161,7 +178,8 @@ function rendreTable() {
   if (origine) origine.hidden = filtre === "a_valider";   // toutes origines : aucune adresse oubliée
   const items = filtre === "a_valider" ? lignesAValider()
     : filtre === "faites" ? contactees.filter(deLOrigine).map(ligneContactee)
-    : trierSp(prochaines.filter(e => ongletDe(e) === filtre && deLOrigine(e) && pres(e))).map(ligne);
+    : [...(filtre === "pretes" ? aRenvoyer.map(ligneARenvoyer) : []),
+       ...trierSp(prochaines.filter(e => ongletDe(e) === filtre && deLOrigine(e) && pres(e))).map(ligne)];
   el.innerHTML = items.length ? items.join("") : '<li class="ent-liste__vide">Rien ici pour l\'instant.</li>';
 }
 
