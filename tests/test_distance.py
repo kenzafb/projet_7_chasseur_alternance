@@ -98,7 +98,7 @@ def test_offre_france_travail_normalisee_avec_son_lieu():
     o = offre_ft(1, dept="92")
     o["lieuTravail"].update({"commune": "92050"})
     n = ft._normaliser_une(o)
-    assert (n["precision_lieu"], n["latitude"]) == ("commune", 48.896)
+    assert (n["precision_lieu"], n["latitude"]) == ("commune", geo.centre_commune("92050")["latitude"])   # centre du référentiel (D245)
     o["lieuTravail"].update({"latitude": 48.9, "longitude": 2.21})
     assert ft._normaliser_une(o)["precision_lieu"] == "exact"
 

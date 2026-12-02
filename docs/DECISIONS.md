@@ -1486,3 +1486,21 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
   - jugées à titre indicatif sans le lieu, 2 des 3 stages restent éligibles aux règles Python ; la troisième est écartée pour « Bac+5 exigé ».
 - **Conséquence** : le filtre n'est pas en cause. Avec les réponses actuelles de Jooble, aucune offre ne peut être placée en Île-de-France sans inventer un lieu. Le filtre ne laisse jamais passer « France » seul.
 - `scripts/mesurer_jooble.py` compte désormais comme l'application.
+
+### D245. Référentiel des communes : Code officiel géographique, homonymes et anciens noms
+
+- **Constat** : « Saint-Denis » (93) n'était pas reconnu par son nom. Trois causes dans `scripts/construire_communes.py` :
+  - la source « Communes et villes de France » donnait au code 93066 le nom « Pierrefitte-sur-Seine », périmé depuis la fusion du 1er janvier 2025 ;
+  - un seul code était gardé par nom : 4 homonymes d'Île-de-France perdus (Blandy 91, Marolles-en-Brie 94, Mondreville 78, Saint-Martin-des-Champs 78) ;
+  - 5 communes de France sans centre étaient absentes (Conques-en-Rouergue, Aurseulles, Neussargues en Pinatelle, Orée d'Anjou, Porte des Pierres Dorées).
+
+  Le code 93066 était pourtant présent (centre et codes postaux), donc les adresses à code postal étaient bien placées.
+- **Source** : API Découpage administratif (geo.api.gouv.fr, Etalab), tenue d'après le COG de l'INSEE. Elle donne noms, centres, départements, codes postaux et arrondissements municipaux avec leur centre : plus de base La Poste ni des 45 requêtes à l'API Adresse.
+- **Anciens noms** : depuis 2000 (fusions, changements de nom), d'après le fichier des mouvements du COG 2026, menés à la commune actuelle. Il y en a 36 en Île-de-France : Pierrefitte-sur-Seine, Évry, Courcouronnes, Saint-Ouen, Le Chesnay, Herblay… Jamais à la place d'un nom actuel.
+- **Homonymes** : tous les codes sont gardés. Le département écrit (« Blandy (91) ») les départage ; sans lui, le lieu est « Île-de-France » sans centre, jamais une commune choisie au hasard.
+- **Contenu** : 35 014 communes et arrondissements, dont l'outre-mer et ses collectivités. En Île-de-France : 1 266 communes (COG 2026) et les 20 arrondissements de Paris. Une commune sans centre fait échouer la construction.
+- **Effet mesuré en lecture seule** :
+  - 5 402 entreprises : point déplacé de 0,10 km en médiane, 1,00 km au plus ; le maximum touche les 69 entreprises de Saint-Denis (93200, 93210, 93380), désormais au centre de la commune fusionnée ;
+  - 167 offres (aucune n'a de coordonnées enregistrées, toutes sont placées par leur lieu affiché) : 0,05 km au plus ;
+  - aucun lieu gagné ni perdu ;
+  - aucun profil n'a de point de départ géocodé, donc aucune distance affichée ne change aujourd'hui.

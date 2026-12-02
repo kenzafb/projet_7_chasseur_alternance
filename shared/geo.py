@@ -191,8 +191,11 @@ def situer_texte(texte: str) -> dict | None:
     Île-de-France, France », « Hauts-de-Seine ») : {"departement",
     "commune" (code INSEE ou ""), "nom", "lieu" (coordonnées)} ; région
     Île-de-France seule : departement "IDF" ; illisible : None. Seules les
-    communes d'Île-de-France sont reconnues par leur nom ; un numéro de
-    département entre parenthèses l'emporte."""
+    communes d'Île-de-France sont reconnues par leur nom, anciens noms
+    compris (« Pierrefitte-sur-Seine » : Saint-Denis, D245) ; un numéro de
+    département entre parenthèses l'emporte et départage les homonymes ;
+    nom porté par plusieurs communes sans département écrit : departement
+    "IDF", sans centre."""
     if not texte:
         return None
     m = re.search(r"\((\d{2,3}|2[AB])\)", texte)
@@ -202,8 +205,14 @@ def situer_texte(texte: str) -> dict | None:
     for nom in [x for x in morceaux if x and x not in PAYS]:
         nom = re.sub(r"\b(\d{1,2}) ?(e|eme|er|ème)\b", r"\1e", nom.removesuffix(" arrondissement"))
         nom = nom.replace("paris 1e", "paris 1er")
-        code = noms_idf.get(nom)
-        if code and (not dep_ecrit or table()["communes"].get(code, [0, 0, ""])[2] == dep_ecrit):
+        # Homonymes (Blandy 77 et 91...) : départagés par le département écrit ; sinon Île-de-France
+        # sans commune ni centre, jamais une commune choisie au hasard (D245)
+        codes = [c for c in noms_idf.get(nom) or []
+                 if not dep_ecrit or table()["communes"].get(c, [0, 0, ""])[2] == dep_ecrit]
+        if len(codes) > 1:
+            return {"departement": "IDF", "commune": "", "nom": nom, "lieu": None}
+        if codes:
+            code = codes[0]
             lieu = centre_commune(code)
             if code == "75056":          # Paris sans arrondissement : centre de Paris, « ≈ »
                 lieu = {**lieu, "precision": APPROX}
