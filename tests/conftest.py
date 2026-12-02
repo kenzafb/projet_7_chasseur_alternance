@@ -235,6 +235,37 @@ def ia(monkeypatch):
     return faux
 
 
+class FauxDnsMx:
+    """Résolveur DNS des tests (D252) : chaque domaine a un MX, sauf ceux
+    réglés dans `domaines` ({domaine: {type: ("ok"|"nxdomain"|"vide"|"panne", valeur)}}).
+    Note chaque question (questions)."""
+
+    def __init__(self):
+        self.domaines, self.questions = {}, []
+
+    def __call__(self, domaine, type_):
+        self.questions.append((domaine, type_))
+        reglage = self.domaines.get(domaine, {})
+        if type_ in reglage:
+            return reglage[type_]
+        if "*" in reglage:
+            return reglage["*"]
+        if type_ == "MX":
+            return "ok", [types.SimpleNamespace(preference=10, exchange=f"mx.{domaine}.")]
+        return "vide", None
+
+
+@pytest.fixture(autouse=True)
+def dns_mx(monkeypatch):
+    """Aucune vraie question DNS de vérification d'adresse (D252) pendant
+    les tests : faux résolveur (le vrai reste dans dns_mx.vrai)."""
+    import shared.verif_mx
+    faux = FauxDnsMx()
+    faux.vrai = shared.verif_mx._resoudre
+    monkeypatch.setattr(shared.verif_mx, "_resoudre", faux)
+    return faux
+
+
 @pytest.fixture(autouse=True)
 def dossiers_temporaires(monkeypatch, tmp_path):
     """DATA_DIR (sauvegardes de la base comprises), PDF et pièces jointes

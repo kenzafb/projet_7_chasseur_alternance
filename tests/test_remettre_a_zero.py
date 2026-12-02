@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from database.connexion import SessionLocal, engine
 from database.dedup_db import lire_emails_contactes
 from database.models import (Base, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
-                             EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, LibelleGmail, OffreVue, Profil,
+                             DomaineMx, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, LibelleGmail, OffreVue, Profil,
                              Relance, ReponseMail)
 from scripts import remettre_a_zero
 from scripts.remettre_a_zero import Refus, application_lancee, main
@@ -65,7 +65,8 @@ def remplir(user_id: int):
                                 raison="inexistante"),
                     Relance(user_id=user_id, entreprise_id=e.id, mode="stage", destinataire="rh@acme.fr"),
                     LibelleGmail(user_id=user_id, message_id=f"<r{user_id}@x>", libelle="Chasseur/Stage/Bounce",
-                                 archive=True)])
+                                 archive=True),
+                    DomaineMx(domaine=f"acme{user_id}.fr", etat="valide", verifie_le=instant)])
         db.commit()
 
 
@@ -77,7 +78,7 @@ def photo(user_id=None, tables=None) -> dict:
             if tables and t.name not in tables:
                 continue
             r = select(t).order_by(t.c.id)
-            if user_id:
+            if user_id and (t.name == "users" or "user_id" in t.c):     # table commune (domaines_mx) : entière
                 r = r.where((t.c.id if t.name == "users" else t.c.user_id) == user_id)
             out[t.name] = [tuple(x) for x in db.execute(r)]
     return out

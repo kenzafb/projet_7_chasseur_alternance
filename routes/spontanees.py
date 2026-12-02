@@ -92,6 +92,7 @@ def _adresses_invalides(stats: dict, user_id: int, mode: str):
             continue
         d = e.setdefault("destinataire", {})
         d.update(adresse=v["adresse"], raison=v["raison"], invalides=v["invalides"],
+                 raisons_invalides=v["raisons_invalides"],
                  toutes_invalides=not v["adresse"],
                  secours=[a for a in d.get("secours") or [] if a not in v["invalides"] and a != v["adresse"]])
         e["email"] = v["adresse"]

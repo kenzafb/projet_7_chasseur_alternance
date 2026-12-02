@@ -1586,3 +1586,20 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Ordre** : bounce, à trier, répondue, positif, refus, action à faire, à répondre, automatique, autre ; mes envois : envoyés.
 - **Effet mesuré** (lecture seule, vraie base, stage) : Action à faire 9, Automatique 10, Bounce 6, Envoyés 1, Répondue 3 (les 3 refus, auxquels j'ai répondu), À trier 6 (toutes à l'état « à trier »), Autre 0.
 - **Table changée** : le libellé attendu est recalculé à chaque relevé et comparé à celui noté en base (`libelles_gmail`). Un mail déjà libellé dont le libellé attendu a changé est rerangé, que sa catégorie ait changé ou que la table de correspondance ait changé (comme ici). L'ancien libellé Chasseur est remplacé, le mail n'est pas archivé une seconde fois.
+
+### D252. Vérification DNS du domaine avant tout envoi
+
+- **Avant** : un domaine inexistant n'était découvert qu'au bounce (« domaine introuvable »), après l'envoi.
+- **Maintenant** (`shared/verif_mx.py`, dnspython, résolveur du système) :
+  - le domaine a un MX : valide ; pas de MX mais une adresse A ou AAAA : valide (RFC 5321, 5.1) ;
+  - NXDOMAIN, MX nul « 0 . » (RFC 7505), ni MX ni A/AAAA : invalide, raison notée ;
+  - panne DNS (délai, SERVFAIL, pas de résolveur) : inconnu, JAMAIS invalide ; l'adresse part comme avant, une ligne au journal ;
+  - jamais de test SMTP : ni connexion au serveur de l'entreprise, ni RCPT TO.
+- **Cache** (`domaines_mx`, migration 0027, commun à tous les utilisateurs) : un verdict valide ou invalide sert 30 jours ; une panne n'est jamais gardée.
+- **Où** :
+  - envoi (interface et campagne), juste avant chaque mail : adresse invalide notée dans `etats_adresses` (code `dns`, pour tous les modes, comme un bounce définitif), puis le secours suivant est pris (D228) ; dans une campagne, seulement s'il était dans la liste validée, sinon rien ne part pour cette entreprise ;
+  - résumé de la campagne (`pretes_verifiees`) : seules des adresses vérifiées (ou au DNS injoignable) sont proposées à la validation ;
+  - relance : refusée avec la raison si le domaine ne reçoit plus de courrier.
+  - Mode test du compte : rien n'est noté en base, l'adresse est seulement écartée pour ce lancement.
+- **Raison affichée** : « Invalide : adresse (domaine inexistant (DNS)) » dans Spontanées, au lieu de « Revenue invalide : adresse » ; les invalides par bounce montrent aussi leur raison.
+- **Mesure en lecture seule** (vraie base, `scripts/mesurer_mx.py`, sans cache) : 949 adresses, 555 domaines ; 539 avec MX, 7 avec A seulement, 9 inexistants, 0 panne. Les 10 adresses déjà invalidées par un bounce « domaine introuvable » sont toutes sur ces domaines inexistants (10 sur 10) ; les 86 autres adresses invalides (adresse inexistante, boîte désactivée, non destinée...) sont sur des domaines valides : aucun faux positif. Les 9 domaines inexistants ressemblent à des erreurs d'extraction (akur8.the, front.since, risk.the, digitalcook.ea...). Aucune entreprise à envoyer en ce moment : effet immédiat nul.

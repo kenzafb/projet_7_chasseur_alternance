@@ -64,6 +64,27 @@ def adresses_invalides(user_id: int) -> set[str]:
         db.close()
 
 
+def raisons_invalides(user_id: int) -> dict[str, str]:
+    """{adresse invalide: raison lisible} : bounce définitif, adresse non
+    destinée aux candidatures (D237), domaine sans courrier (DNS, D252)."""
+    from boite.mail import LIBELLES_RAISON
+    from shared import verif_mx
+    db = SessionLocal()
+    try:
+        out = {}
+        for email, code, raison in db.query(EtatAdresse.email, EtatAdresse.code, EtatAdresse.raison).filter_by(
+                user_id=user_id, etat=INVALIDE):
+            if code == verif_mx.CODE:
+                out[email] = verif_mx.libelle(raison)
+            elif raison == "non_destinee":
+                out[email] = "adresse non destinée aux candidatures"
+            else:
+                out[email] = "bounce : " + LIBELLES_RAISON.get(raison, raison or "raison inconnue")
+        return out
+    finally:
+        db.close()
+
+
 # ─── Index de rattachement ────────────────────────────────────────────────────
 def charger_index(user_id: int) -> dict:
     """Ce qu'il faut pour rattacher une réponse, lu en une fois :
