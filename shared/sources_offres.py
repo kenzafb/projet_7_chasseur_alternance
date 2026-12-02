@@ -133,7 +133,7 @@ def situer_dans_le_texte(texte: str) -> dict | None:
         code = geo.table()["codes_postaux"][m.group(1)][0]
         apres = _NOM_PROPRE.match(texte[m.end():].lstrip())
         nom = apres.group(0) if apres and geo.nom_normalise(apres.group(0)).split(" ")[0] in {
-            n.split(" ")[0] for n, c in geo.table()["noms_idf"].items() if c == code} else m.group(1)
+            n.split(" ")[0] for n, c in geo.table()["noms_idf"].items() if code in c} else m.group(1)
         libelle = f"{m.group(2)} - {nom}"
         return {"lieu": libelle, "zone": detecter_zone(libelle), **geo.colonnes(geo.centre_code_postal(m.group(1)))}
     candidats = [m.group(0) for m in _NOM_PROPRE.finditer(texte)]
