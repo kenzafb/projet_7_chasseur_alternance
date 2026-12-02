@@ -189,6 +189,7 @@ USAGES_IA = {
     "lettre":     "ministral-3:8b",   # paragraphe des lettres de motivation
     "extraction": "ministral-3:3b",   # validation des emails douteux du scraper
     "reponses":   "ministral-3:8b",   # tri des réponses reçues et brouillons de réponse (D229)
+    "cv":         "ministral-3:8b",   # rangement d'un CV importé dans le profil (D255)
 }
 
 def modele_ia(usage: str) -> str:

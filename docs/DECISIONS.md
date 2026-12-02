@@ -1625,3 +1625,14 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Adresses déjà en base** : `scripts/lister_adresses_mal_coupees.py` les liste en lecture seule, avec une correction probable tirée des données gardées (adresses de l'entreprise, domaine de son site). Le texte des pages n'est pas gardé en base. Rien n'est corrigé sans décision.
 - **Mesure** (vraie base, lecture seule) : 10 adresses sur 9 domaines, dans 7 entreprises (alternance), toutes déjà écrites ; 5 sans extension réelle, 4 sur un domaine inexistant.
 
+- **Décision sur les 10 adresses mesurées** : aucune correction, pas de script. Elles restent invalides. Les autres adresses connues de ces entreprises sont déjà en base, et aucune adresse devinée à partir du domaine n'est ajoutée (risque de bounce). Si ces entreprises ressortent en stage ou en job, la nouvelle extraction trouvera la bonne adresse.
+
+### D255. Import d'un CV dans le profil
+
+- **Où** : page Profil, « Pré-remplir depuis mon CV » (PDF ou .docx, 5 Mo au plus), pour le mode de la page.
+- **Texte sans IA** : PDF par `pdftotext` (poppler, 10 pages au plus, 30 s au plus), DOCX lu directement (zip et XML, paragraphes et tableaux, archive piégée refusée), sans nouvelle dépendance. Fichier lu en mémoire, jamais écrit sur le disque ni en base. Un PDF scanné (presque aucun texte) est refusé avec la raison.
+- **Rangement par l'IA locale** : usage « cv » (`IA_MODELE_CV`, défaut ministral-3:8b), température 0, schéma `ProfilDuCV` imposé et validé (formation, expériences, compétences, langues ; consigne de recopier le CV). Refusé sans aucun appel si le serveur d'IA configuré n'est pas sur cette machine ou le réseau local : le CV ne sort pas.
+- **Anti-invention, sans IA** : chaque élément proposé doit être écrit dans le CV, mot pour mot (`shared.anti_invention.present`, mots outils exceptés) ; sinon il est écarté et montré avec ses mots absents (« Anglais C1 » quand le CV dit B2).
+- **Champs selon le mode**, là où la page les montre : formation (alternance ; stage sur une ligne ; pas en job), expérience et compétences (tous), langues (alternance « Langues », job « Atouts » ; pas en stage).
+- **Validation** : chaque champ est montré avec sa valeur actuelle et la proposition modifiable ; choix par défaut « Ignorer », sinon « Remplacer » ou « Ajouter à la suite » ; compétences : seules les nouvelles, une case chacune, non cochée. Seuls les champs choisis sont enregistrés (`/api/profil/cv/appliquer`), un champ hors du mode est refusé sans rien écrire. Modifications non enregistrées du formulaire : enregistrées d'abord, sur confirmation.
+- **Mesure** (vrai CV, PDF, IA locale) : 2 244 caractères lus instantanément, rangement en 55 s ; 25 éléments proposés (3 formations, 2 expériences, 17 compétences, 3 langues), aucun écarté.

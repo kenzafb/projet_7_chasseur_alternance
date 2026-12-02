@@ -16,6 +16,26 @@
       <button class="btn btn--sm btn--signal" type="button" data-copie-enregistrer>Enregistrer puis copier</button>
       <button class="btn btn--sm btn--ghost" type="button" data-copie-garde-annuler>Annuler</button>
     </div>
+    <!-- Import d'un CV (D255) : propositions champ par champ, rien d'enregistré sans validation -->
+    <details class="import-cv" data-cv>
+      <summary class="btn btn--sm">Pré-remplir depuis mon CV</summary>
+      <div class="import-cv__corps">
+        <p class="field__hint">PDF ou Word (.docx), 5 Mo au plus. Le texte est lu sur cette machine et rangé par
+          l'IA locale ; le fichier n'est pas gardé. Chaque champ t'est proposé : rien n'est enregistré sans ton choix,
+          et ce qui n'est pas écrit dans ton CV est écarté.</p>
+        <div class="import-cv__choix">
+          <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                 data-cv-fichier aria-label="CV à importer">
+          <button class="btn btn--sm" type="button" data-cv-lire>Lire le CV</button>
+        </div>
+        <p class="import-cv__statut" data-cv-statut role="status" aria-live="polite"></p>
+        <div data-cv-propositions></div>
+        <div class="import-cv__actions" data-cv-actions hidden>
+          <button class="btn btn--sm btn--signal" type="button" data-cv-appliquer>Enregistrer les champs choisis</button>
+          <button class="btn btn--sm btn--ghost" type="button" data-cv-annuler>Annuler</button>
+        </div>
+      </div>
+    </details>
   </div>
 
   <!-- Champs dont l'IA a besoin pour juger : avertissement s'ils sont vides -->
