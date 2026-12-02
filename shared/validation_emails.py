@@ -42,7 +42,7 @@ FICHIER = Path(__file__).resolve().parent / "referentiels" / "validation_emails.
 
 VALIDE, ECARTE, DOUTEUX = "valide", "ecarte", "douteux"
 SECTIONS = ("prefixes_contact", "prefixes_ecartes", "mots_ecartes", "fournisseurs_generiques", "hebergeurs",
-            "extensions")
+            "extensions", "destinataire_recrutement", "destinataire_generique", "pays_etrangers")
 # Comment une adresse a été validée (extra.validation_emails), affiché dans l'interface
 REGLE, IA, MANUELLE = "regle", "ia", "manuelle"
 RAYON_CONTEXTE = 200   # caractères gardés de part et d'autre de l'adresse
@@ -78,13 +78,22 @@ def _mots(local: str) -> list[str]:
     return [m for m in re.split(r"[._+\-\d]+", local) if m]
 
 
-def mot_ecarte(email: str) -> bool:
-    """Partie avant @ qui contient un mot de [mots_ecartes] (D227) : mot entier,
-    partie entière sans séparateurs, ou début de celle-ci (mot de 6 lettres ou plus)."""
-    local = (email or "").strip().lower().rpartition("@")[0]
-    mots, colle = regles()["mots_ecartes"], re.sub(r"[._+\-\d]+", "", local)
+def contient_mot(local: str, mots, debut: int = 5, partout: int | None = None) -> bool:
+    """local contient un des mots : mot entier, partie entière sans
+    séparateurs, début de celle-ci (mot d'au moins `debut` lettres), ou
+    n'importe où dedans (au moins `partout` lettres)."""
+    colle = re.sub(r"[._+\-\d]+", "", local)
     return (any(m in mots for m in _mots(local)) or colle in mots
-            or any(len(m) >= 6 and colle.startswith(m) for m in mots))
+            or any(len(m) >= debut and colle.startswith(m) for m in mots)
+            or (partout is not None and any(len(m) >= partout and m in colle for m in mots)))
+
+
+def mot_ecarte(email: str) -> bool:
+    """Partie avant @ qui contient un mot de [mots_ecartes] (D227, D228) : mot
+    entier, partie entière sans séparateurs, début de celle-ci (5 lettres et
+    plus) ou n'importe où (6 lettres et plus : « equipecommunication »)."""
+    local = (email or "").strip().lower().rpartition("@")[0]
+    return contient_mot(local, regles()["mots_ecartes"], debut=5, partout=6)
 
 
 RAISON_NOMINATIVE = "adresse de forme prénom.nom : à valider à la main"
