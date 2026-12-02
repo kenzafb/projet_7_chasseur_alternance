@@ -45,6 +45,8 @@ SECTIONS = ("prefixes_contact", "prefixes_ecartes", "mots_ecartes", "fournisseur
             "extensions", "destinataire_recrutement", "destinataire_generique", "pays_etrangers")
 # Comment une adresse a été validée (extra.validation_emails), affiché dans l'interface
 REGLE, IA, MANUELLE = "regle", "ia", "manuelle"
+# Adresse qui a reçu une réponse humaine (boîte, D232) : validée, préférée par le choix du destinataire
+CONFIRMEE = "confirmee"
 RAYON_CONTEXTE = 200   # caractères gardés de part et d'autre de l'adresse
 
 

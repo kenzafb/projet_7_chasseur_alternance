@@ -33,7 +33,7 @@ export function etiquettesAutresModes(e) {
 /* Comment chaque adresse a été validée (phase 7) */
 const VALIDATION = {
   regle: ["validée par règle", "chip--vert"], ia: ["validée par l'IA", "chip--vert"],
-  manuelle: ["validée à la main", "chip--vert"], lba: ["fournie par LBA", "chip--lba"],
+  manuelle: ["validée à la main", "chip--vert"], confirmee: ["confirmée par une réponse", "chip--vert"], lba: ["fournie par LBA", "chip--lba"],
   inconnue: ["adresse validée", "chip--gris"], douteuse: ["à valider", "chip--gris"],
   ecartee_ia: ["écartée par l'IA", "chip--rouge"], rejetee: ["rejetée à la main", "chip--rouge"],
 };
