@@ -436,6 +436,20 @@ class ReponseMail(Base):
     user = _relation_vers_user("reponses")
 
 
+# Verdict DNS d'un domaine (D252) : MX, ou A/AAAA, présents (valide) ; NXDOMAIN,
+# MX nul ou rien (invalide). Commun à tous les utilisateurs ; gardé 30 jours.
+# Une panne DNS n'est jamais notée.
+class DomaineMx(Base):
+    __tablename__ = "domaines_mx"
+
+    id          = Column(Integer, primary_key=True)
+    domaine     = Column(String(255), nullable=False, unique=True)
+    etat        = Column(String(20), nullable=False)                                   # valide | invalide
+    raison      = Column(String(30), nullable=False, default="", server_default="")    # domaine_inexistant...
+    detail      = Column(String(100), nullable=False, default="", server_default="")
+    verifie_le  = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+
+
 # Rangement Gmail d'un mail rattaché (D250) : libellé Chasseur/<Mode>/<Catégorie>
 # posé, archivé ou non. Sert au relevé horaire (ne refait que ce qui a
 # changé) et à l'annulation (ne remet dans la boîte de réception que les

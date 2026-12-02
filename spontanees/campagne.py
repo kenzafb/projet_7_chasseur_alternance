@@ -992,7 +992,8 @@ class Campagne:
             self.notifier(f"⏹️ {mode} : plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint. "
                           "La sélection reste prête dans l'interface.")
             return
-        liste = envoi.pretes(self.user_id, mode, maximum)
+        # Domaines vérifiés par le DNS (D252) : seules des adresses qui peuvent recevoir du courrier sont proposées
+        liste = envoi.pretes_verifiees(self.user_id, mode, maximum, noter=not compte["mode_test"], log=self.log)
         self._noter(mode, proposees=len(liste))
         if not liste:
             self._finir_suivi(mode, "aucune entreprise prête, rien à envoyer")

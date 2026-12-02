@@ -29,6 +29,9 @@ requests==2.33.1
 beautifulsoup4==4.14.3
 ddgs==9.12.1
 
+# Envoi : vérification DNS du domaine (MX, A/AAAA), jamais de test SMTP (D252)
+dnspython==2.9.0
+
 # Documents
 weasyprint==68.1
 

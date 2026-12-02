@@ -274,6 +274,10 @@ def envoyer(user_id: int, relance_id: int, texte: str) -> dict:
 
     compte = _compte_complet(user_id)
     test = bool(compte.get("mode_test"))
+    from spontanees.envoi import verifier_dns
+    if raison := verifier_dns(user_id, [destinataire], noter=not test, log=lambda m: None).get(destinataire):
+        from shared.verif_mx import libelle
+        raise ErreurUtilisateur(f"Relance annulée : {destinataire}, {libelle(raison)}.")   # DNS, D252
     vers = [compte["adresse"]] if test else [destinataire]
     jour = reserver_envoi(user_id, config.PLAFOND_ENVOIS_JOUR)
     if jour is None:

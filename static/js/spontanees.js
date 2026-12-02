@@ -108,6 +108,10 @@ function ligne(e) {
     </li>`;
 }
 
+/* « adresse (raison) » : bounce, adresse non destinée, domaine sans courrier (D252) */
+const avecRaisons = (adresses, raisons) =>
+  (adresses || []).map(a => esc(a) + ((raisons || {})[a] ? ` (${esc(raisons[a])})` : "")).join(", ");
+
 /* Un seul destinataire par entreprise (D228) : l'adresse retenue, les autres
    en secours (après une adresse invalide seulement), un autre choix possible */
 function choixDestinataire(e) {
@@ -117,9 +121,9 @@ function choixDestinataire(e) {
     ? `<p class="ent__detail">Secours, seulement si l'adresse revient invalide : ${d.secours.map(esc).join(", ")}</p>` : "";
   const ecartees = (d.ecartees || []).length
     ? `<p class="ent__detail">Non visées : ${d.ecartees.map(x => `${esc(x.adresse)} (${esc(x.raison)})`).join(", ")}</p>` : "";
-  // Adresse invalidée par un bounce définitif lu dans la boîte (D229) : le secours est visé
+  // Adresse invalidée (bounce définitif D229, domaine sans courrier D252) : le secours est visé
   const invalides = (d.invalides || []).length
-    ? `<p class="ent__detail">Revenue invalide : ${d.invalides.map(esc).join(", ")}</p>` : "";
+    ? `<p class="ent__detail">Invalide : ${avecRaisons(d.invalides, d.raisons_invalides)}</p>` : "";
   if (possibles.length < 2) return invalides + secours + ecartees;
   const options = [`<option value=""${d.manuel ? "" : " selected"}>Choix automatique</option>`,
     ...possibles.map(a => `<option value="${esc(a)}"${d.manuel && a === d.adresse ? " selected" : ""}>${esc(a)}</option>`)].join("");
@@ -134,7 +138,7 @@ function ligneARenvoyer(r) {
       <div class="ent__corps">
         <p class="ent__nom">${esc(r.nom || "Entreprise")} <span class="chip chip--gris">à renvoyer</span></p>
         <p class="ent__detail">Envoi à : ${esc(r.adresse)} <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(r.raison)}</span></p>
-        <p class="ent__detail">Revenue invalide : ${(r.invalides || []).map(esc).join(", ")}</p>
+        <p class="ent__detail">Invalide : ${avecRaisons(r.invalides, r.raisons_invalides)}</p>
       </div>
     </li>`;
 }

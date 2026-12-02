@@ -278,14 +278,15 @@ def compter_a_envoyer(user_id, mode) -> int:
                if envoyable(e) and adresses_nouvelles(e, deja, invalides))
 
 
-def pretes(user_id, mode, maximum=None) -> list[dict]:
+def pretes(user_id, mode, maximum=None, invalides_en_plus=frozenset()) -> list[dict]:
     """Entreprises que main() viserait maintenant, dans son ordre et avec son
     anti-doublon : [{"id", "nom", "ville", "adresses" (une seule, D228),
     "raison", "secours"}]. Une adresse partagée par deux entreprises ne
-    compte qu'une fois."""
+    compte qu'une fois. invalides_en_plus : adresses écartées en mémoire
+    seulement (DNS en mode test, D252)."""
     entreprises = charger_json(user_id, mode)
     deja = adresses_deja_contactees(user_id, mode, entreprises)
-    invalides = adresses_invalides(user_id)
+    invalides = adresses_invalides(user_id) | set(invalides_en_plus)
     out = []
     for e in entreprises:
         if maximum is not None and len(out) >= maximum:
@@ -299,6 +300,52 @@ def pretes(user_id, mode, maximum=None) -> list[dict]:
                         "raison": raison_destinataire(e, invalides),
                         "secours": [a for a in choix["secours"] if a not in nouvelles]})
     return out
+
+
+def verifier_dns(user_id, adresses, *, noter=True, log=print) -> dict[str, str]:
+    """Vérification DNS du domaine de chaque adresse (D252, shared/verif_mx) :
+    {adresse: raison} de celles dont le domaine ne peut pas recevoir de
+    courrier (NXDOMAIN, MX nul, ni MX ni A/AAAA). noter : invalidées en base
+    pour tous les modes, comme après un bounce définitif (jamais en mode
+    test). Une panne DNS ne rend jamais une adresse invalide."""
+    from shared import verif_mx
+    mauvaises, inconnus = {}, set()
+    for a in dict.fromkeys(normaliser_email(x) for x in adresses if x):
+        v = verif_mx.verifier_adresse(a)
+        if v["etat"] == verif_mx.INVALIDE:
+            mauvaises[a] = v["raison"]
+        elif v["etat"] == verif_mx.INCONNU and verif_mx.domaine_de(a) not in inconnus:
+            inconnus.add(verif_mx.domaine_de(a))
+            log(f"  ℹ️  {verif_mx.domaine_de(a)} : {v['detail']}, domaine non vérifié, l'adresse reste visée")
+    for a, raison in mauvaises.items():
+        log(f"  ⚠️  {a} : {verif_mx.libelle(raison)} → adresse invalide, jamais visée"
+            + ("" if noter else " (mode test : rien n'est noté)"))
+    if noter and mauvaises:
+        from database.boite_db import invalider_adresse
+        from database.connexion import SessionLocal
+        db = SessionLocal()
+        try:
+            for a, raison in mauvaises.items():
+                invalider_adresse(db, user_id, a, verif_mx.CODE, raison, None)
+            db.commit()
+        finally:
+            db.close()
+    return mauvaises
+
+
+def pretes_verifiees(user_id, mode, maximum=None, *, noter=True, log=print) -> list[dict]:
+    """pretes(), après vérification DNS des adresses visées (D252) : une
+    adresse invalide est écartée et le secours suivant pris, comme l'envoi
+    le fera. Sert au résumé de la campagne : seules des adresses vérifiées
+    (ou au DNS injoignable) sont proposées."""
+    ecartees = set()
+    for _ in range(10):
+        liste = pretes(user_id, mode, maximum, invalides_en_plus=ecartees)
+        mauvaises = verifier_dns(user_id, [a for x in liste for a in x["adresses"]], noter=noter, log=log)
+        if not mauvaises:
+            return liste
+        ecartees |= set(mauvaises)
+    return pretes(user_id, mode, maximum, invalides_en_plus=ecartees)
 
 
 def secours_apres_bounce(user_id, mode, entreprise_id, adresse) -> str:
@@ -316,7 +363,8 @@ def secours_apres_bounce(user_id, mode, entreprise_id, adresse) -> str:
     return nouvelles[0] if nouvelles else ""
 
 
-RAISON_SANS_SECOURS = "toutes ses adresses validées sont invalides (bounce définitif) : à compléter à la main"
+RAISON_SANS_SECOURS = ("toutes ses adresses validées sont invalides (bounce définitif ou domaine sans courrier) : "
+                       "à compléter à la main")
 
 
 def visees_apres_invalides(user_id, mode) -> dict:
@@ -329,6 +377,8 @@ def visees_apres_invalides(user_id, mode) -> dict:
     entreprises = charger_json(user_id, mode)
     deja = adresses_deja_contactees(user_id, mode, entreprises)
     invalides = adresses_invalides(user_id)
+    from database.boite_db import raisons_invalides
+    raisons = raisons_invalides(user_id)
     out = {}
     for e in entreprises:
         choix = choix_destinataire(e)
@@ -342,7 +392,8 @@ def visees_apres_invalides(user_id, mode) -> dict:
             mauvaises = list(dict.fromkeys([*mauvaises, *(normaliser_email(a) for a in e.get("mail_destinataires") or [])]))
         out[e["_id"]] = {"id": e["_id"], "nom": (e.get("nom_commercial") or e.get("nom") or "?")[:50],
                          "envoyee": bool(e.get("mail_envoye")), "adresse": nouvelles[0] if nouvelles else "",
-                         "raison": RAISON_SECOURS if nouvelles else RAISON_SANS_SECOURS, "invalides": mauvaises}
+                         "raison": RAISON_SECOURS if nouvelles else RAISON_SANS_SECOURS, "invalides": mauvaises,
+                         "raisons_invalides": {a: raisons[a] for a in mauvaises if a in raisons}}
     return out
 
 
@@ -500,8 +551,24 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
             if not emails_nouveaux:
                 continue   # ses adresses ne sont plus celles approuvées
 
+        # Domaine de l'adresse visée vérifié par le DNS juste avant l'envoi (D252) :
+        # invalide → notée, et le secours suivant est pris, comme après un bounce
+        ecartee_dns = False
+        for _ in range(10):
+            mauvaises = verifier_dns(user_id, emails_nouveaux, noter=not test, log=_log) if emails_nouveaux else {}
+            if not mauvaises:
+                break
+            ecartee_dns = True
+            invalides.update(mauvaises)
+            emails_nouveaux = adresses_nouvelles(e, emails_deja_envoyes, invalides)
+            if autorises is not None:
+                emails_nouveaux = [a for a in emails_nouveaux if a in autorises[e["_id"]]]
+        if ecartee_dns and autorises is not None and not emails_nouveaux and not toutes_invalides(e, invalides):
+            _log(f"  ⏭️  {nom} — adresse approuvée invalide (DNS), son secours n'était pas dans la liste validée : skip")
+            continue
+
         if not emails_nouveaux and toutes_invalides(e, invalides):
-            _log(f"  ⏭️  {nom} — adresses invalides (bounce définitif) : sans contact, skip")
+            _log(f"  ⏭️  {nom} — adresses invalides (bounce définitif ou domaine sans courrier) : sans contact, skip")
             continue   # jamais marquée envoyée : elle attend une nouvelle adresse
 
         if not emails_nouveaux:
