@@ -4,8 +4,8 @@ Faux serveur IMAP pour les tests de la boîte (D229).
 Parle le vrai protocole à imaplib, par une paire de sockets (aucune
 connexion réseau) : LOGIN, CAPABILITY, LIST (attributs RFC 6154), EXAMINE,
 SELECT, UID SEARCH (SINCE, NOT, OR, FROM, HEADER), UID FETCH (UID, FLAGS,
-BODY.PEEK[...], BODY[...] qui pose \\Seen), UID STORE, APPEND, CLOSE,
-LOGOUT. Toute commande reçue est notée (commandes), avec ses arguments ;
+BODY.PEEK[...], BODY[...] qui pose \\Seen, INTERNALDATE, X-GM-LABELS),
+UID STORE, UID MOVE (si avec_move), APPEND, CLOSE, UNSELECT, LOGOUT. Toute commande reçue est notée (commandes), avec ses arguments ;
 les UID dont il a envoyé les en-têtes ou le corps sont notés (lus).
 
 marque_lu_au_peek=True : serveur fautif qui pose \\Seen même sur PEEK, pour
@@ -35,13 +35,22 @@ class FauxServeurImap:
         self.lus: set[tuple[str, int]] = set()      # (dossier, uid) dont un contenu est parti
         self.entetes_lus: set[tuple[str, int]] = set()
         self.marque_lu_au_peek = False
+        self.avec_move = True
+        self.uidvalidity = 7
         self._uid = 0
 
     # ── Données ──────────────────────────────────────────────────────────────
-    def ajouter(self, octets: bytes, dossier=RECEPTION, drapeaux=()) -> int:
+    def ajouter(self, octets: bytes, dossier=RECEPTION, drapeaux=(), libelles=()) -> int:
         self._uid += 1
-        self.dossiers[dossier].append({"uid": self._uid, "octets": octets, "drapeaux": set(drapeaux)})
+        self.dossiers[dossier].append({"uid": self._uid, "octets": octets, "drapeaux": set(drapeaux),
+                                       "libelles": list(libelles)})
         return self._uid
+
+    def uids(self, dossier=RECEPTION) -> list[int]:
+        return [m["uid"] for m in self.dossiers[dossier]]
+
+    def message_ids(self, dossier=RECEPTION) -> set[str]:
+        return {str(message_from_bytes(m["octets"]).get("Message-ID") or "").strip() for m in self.dossiers[dossier]}
 
     def drapeaux(self, uid, dossier=RECEPTION) -> set:
         return next(m["drapeaux"] for m in self.dossiers[dossier] if m["uid"] == uid)
@@ -97,7 +106,7 @@ class FauxServeurImap:
     def _traiter(self, commande, args, litteral, etat, ecrire, tag):
         ok = lambda texte="fait": ecrire(f"{tag} OK {texte}".encode())   # noqa: E731
         if commande == "CAPABILITY":
-            ecrire(b"* CAPABILITY IMAP4rev1 SPECIAL-USE")
+            ecrire(b"* CAPABILITY IMAP4rev1 SPECIAL-USE" + (b" MOVE UNSELECT" if self.avec_move else b""))
             return ok()
         if commande == "LOGIN":
             ident, mdp = _jetons(args)[:2]
@@ -121,9 +130,9 @@ class FauxServeurImap:
                 return ecrire(f"{tag} NO dossier inconnu".encode())
             etat.update(dossier=nom, lecture_seule=commande == "EXAMINE")
             ecrire(f"* {len(self.dossiers[nom])} EXISTS".encode())
-            ecrire(b"* OK [UIDVALIDITY 7] ok")
+            ecrire(f"* OK [UIDVALIDITY {self.uidvalidity}] ok".encode())
             return ok("[READ-ONLY] fait" if commande == "EXAMINE" else "[READ-WRITE] fait")
-        if commande == "CLOSE":
+        if commande in ("CLOSE", "UNSELECT"):
             etat["dossier"] = None
             return ok()
         if commande == "APPEND":
@@ -158,6 +167,17 @@ class FauxServeurImap:
                     else:
                         m["drapeaux"] |= noms
             return ok()
+        if commande == "UID MOVE" and self.avec_move:
+            if etat["lecture_seule"]:
+                return ecrire(f"{tag} NO dossier en lecture seule".encode())
+            ensemble, cible = args.split(" ", 1)
+            cible = _jetons(cible)[0]
+            uids = {int(x) for x in ensemble.split(",") if x}
+            for m in [m for m in boite if m["uid"] in uids]:
+                boite.remove(m)
+                self._uid += 1
+                self.dossiers[cible].append({**m, "uid": self._uid, "libelles": []})
+            return ok()
         return ecrire(f"{tag} BAD commande inconnue {commande}".encode())
 
     def _fetch(self, etat, numero, m, elements, ecrire):
@@ -179,6 +199,12 @@ class FauxServeurImap:
                 m["drapeaux"].add("\\Seen")
         if "FLAGS" in e:
             parties.append(f"FLAGS ({' '.join(sorted(m['drapeaux']))})")
+        if "INTERNALDATE" in e:
+            d = parsedate_to_datetime(message_from_bytes(m["octets"])["Date"])
+            parties.append(f'INTERNALDATE "{d.strftime("%d-%b-%Y %H:%M:%S %z")}"')
+        if "X-GM-LABELS" in e:
+            libelles = " ".join('"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"' for x in m.get("libelles", []))
+            parties.append(f"X-GM-LABELS ({libelles})")
         if litteral is not None:
             nom = section.group(0).replace(".PEEK", "")
             tete = f"* {numero} FETCH ({' '.join(parties)} {nom} {{{len(litteral)}}}".encode()
@@ -241,12 +267,13 @@ def _verifie(jetons: list[str], m: dict) -> bool:
             a = critere()
             b = critere()
             return a or b
-        if cle == "SINCE":
+        if cle in ("SINCE", "BEFORE"):
             jour = datetime.strptime(pile.pop(0), "%d-%b-%Y").date()
             try:
-                return parsedate_to_datetime(msg["Date"]).date() >= jour
+                d = parsedate_to_datetime(msg["Date"]).date()
             except (TypeError, ValueError):
                 return True
+            return d >= jour if cle == "SINCE" else d < jour
         if cle in ("FROM", "TO", "SUBJECT"):
             valeur = pile.pop(0).lower()
             return valeur in str(msg.get(cle.capitalize()) or "").lower()
