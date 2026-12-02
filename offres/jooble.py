@@ -15,7 +15,12 @@ avec keywords, location, page, ResultOnPage ; réponse totalCount et jobs
     Chasseur ne lit jamais (conditions de Jooble, article 4m : aucun accès
     automatique au site) ; il s'ouvre seulement dans le navigateur.
   - La clé est dans l'adresse de l'API : l'adresse n'est jamais journalisée.
+  - Requête (D243) : hôte jooble.org (fr.jooble.org répond 403 à l'API),
+    POST JSON avec Content-Type et Accept explicites, User-Agent honnête
+    qui dit ce qu'est le client (ENTETES).
 """
+
+from urllib.parse import urlsplit
 
 import requests
 
@@ -34,6 +39,8 @@ RESULTATS_PAR_PAGE = 20
 DELAI_S = 20
 # Requêtes au plus par recherche (dans la limite du quota du jour)
 REQUETES_PAR_RECHERCHE = 10
+ENTETES = {"User-Agent": "Chasseur/1.0 (outil personnel de recherche d'emploi; python-requests)",
+           "Content-Type": "application/json", "Accept": "application/json"}
 
 MOTS_CLES_PAR_MODE = {
     "stage": ["stage informatique", "stage développeur", "stage administrateur systèmes réseaux"],
@@ -67,7 +74,8 @@ def appeler(mots: str, page: int, session=None, lieu: str = LIEU_RECHERCHE) -> d
     if not quotas.prendre(SOURCE, config.jooble_plafond_jour()):
         raise QuotaJooble(f"plafond du jour atteint ({config.jooble_plafond_jour()} requêtes, remis à zéro "
                           "à minuit UTC)")
-    r = (session or requests).post(config.jooble_url() + cle, timeout=DELAI_S,
+    url = config.jooble_url()
+    r = (session or requests).post(url + cle, timeout=DELAI_S, headers=ENTETES,
                                    json={"keywords": mots, "location": lieu, "page": page,
                                          "ResultOnPage": RESULTATS_PAR_PAGE})
     if r.status_code == 429:
@@ -75,7 +83,10 @@ def appeler(mots: str, page: int, session=None, lieu: str = LIEU_RECHERCHE) -> d
         raise QuotaJooble("Jooble a répondu 429 (limite quotidienne de la clé atteinte), plus de requête "
                           "avant minuit UTC")
     if r.status_code == 403:
-        raise CleRefusee("Jooble a refusé la clé (403)")
+        hote = urlsplit(url).hostname or "?"
+        conseil = (" ; JOOBLE_URL vise " + hote + ", qui refuse l'API : laisse JOOBLE_URL vide (https://jooble.org/api/)"
+                   if hote != "jooble.org" else "")
+        raise CleRefusee(f"Jooble a refusé la requête (403 sur {hote}){conseil}")
     r.raise_for_status()
     return r.json()
 

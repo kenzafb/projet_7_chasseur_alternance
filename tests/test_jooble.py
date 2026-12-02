@@ -38,8 +38,9 @@ class FausseJooble:
     def __init__(self, pages=(), statuts=()):
         self.pages, self.statuts, self.demandes = list(pages), list(statuts), []
 
-    def post(self, url, json=None, timeout=None):
+    def post(self, url, json=None, timeout=None, headers=None):
         self.demandes.append((url, json))
+        self.entetes = headers
         if self.statuts:
             return Reponse(self.statuts.pop(0))
         jobs = self.pages.pop(0) if self.pages else []
@@ -73,7 +74,7 @@ def test_requete_et_pages(cle):
     bilan = jooble.rechercher(PROFIL, "stage", session=faux)
     assert bilan["requetes"] == 2 and len(bilan["offres"]) == 21 and bilan["arret"] == ""
     url, corps = faux.demandes[0]
-    assert url == "https://fr.jooble.org/api/" + CLE
+    assert url == "https://jooble.org/api/" + CLE
     assert corps == {"keywords": "stage informatique", "location": "Île-de-France", "page": 1, "ResultOnPage": 20}
     assert faux.demandes[1][1]["page"] == 2
     assert quotas.etat("jooble")["appels"] == 2
@@ -99,7 +100,7 @@ def test_429_epuise_jusqu_a_minuit_utc(cle):
 
 def test_cle_refusee_ou_absente(cle, monkeypatch):
     faux = FausseJooble(statuts=[403])
-    assert "refusé la clé (403)" in jooble.rechercher(PROFIL, "stage", session=faux)["arret"]
+    assert "refusé la requête (403 sur jooble.org)" in jooble.rechercher(PROFIL, "stage", session=faux)["arret"]
     monkeypatch.delenv("JOOBLE_API_KEY")
     faux = FausseJooble()
     assert "JOOBLE_API_KEY manquante" in jooble.rechercher(PROFIL, "stage", session=faux)["arret"]
@@ -150,3 +151,34 @@ def test_regles_python_sur_l_extrait_sans_information_eligible():
     profil = {"niveau_etudes": "Bac+2", "date_debut": "2027-02-08", "date_fin": "2027-04-18",
               "recherche": {"experience_mois": 0}}
     assert raisons_sans_ia(o, profil, "stage") == []
+
+
+# ─── D243 : requête comme celle de curl qui répond 200 ────────────────────────
+def test_requete_jooble_org_post_json_user_agent_honnete(cle):
+    """POST https://jooble.org/api/<clé> (pas fr.jooble.org, qui répond 403),
+    corps JSON, Content-Type JSON, User-Agent explicite du Chasseur."""
+    import json as json_mod
+
+    import requests as requests_mod
+    envoyees = []
+
+    class Session(requests_mod.Session):
+        def send(self, requete, **kw):
+            envoyees.append(requete)
+            r = requests_mod.Response()
+            r.status_code, r._content = 200, b'{"totalCount": 0, "jobs": []}'
+            return r
+    assert jooble.appeler("stage informatique", 1, session=Session()) == {"totalCount": 0, "jobs": []}
+    (q,) = envoyees
+    assert q.method == "POST" and q.url == f"https://jooble.org/api/{CLE}"
+    assert q.headers["Content-Type"] == "application/json" and q.headers["Accept"] == "application/json"
+    assert q.headers["User-Agent"].startswith("Chasseur/") and "python-requests/" not in q.headers["User-Agent"].split(" (")[0]
+    assert json_mod.loads(q.body) == {"keywords": "stage informatique", "location": "Île-de-France", "page": 1,
+                                      "ResultOnPage": 20}
+
+
+def test_403_sur_fr_jooble_dit_quoi_changer_sans_la_cle(cle, monkeypatch):
+    monkeypatch.setenv("JOOBLE_URL", "https://fr.jooble.org/api/")
+    with pytest.raises(jooble.CleRefusee) as e:
+        jooble.appeler("stage", 1, session=FausseJooble(statuts=[403]))
+    assert "fr.jooble.org" in str(e.value) and "laisse JOOBLE_URL vide" in str(e.value) and CLE not in str(e.value)

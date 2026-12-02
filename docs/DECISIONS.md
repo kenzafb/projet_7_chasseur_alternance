@@ -1449,3 +1449,16 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Jamais deux fois** : `reponses.notifiee_le` (migration 0023 ; les réponses déjà en base sont marquées notifiées). Les mails sans action sont marqués vus tout de suite. Ceux du message, et les relances (`relances.notifiee_le`), seulement une fois le message parti : si Telegram est en panne, nouvel essai au relevé suivant.
 - Les messages séparés de D236 (un par action) et de D238 (un par relance) sont remplacés par ce message.
 - **Minuteur** : `OnCalendar=Mon..Fri *-*-* 08..18:00:00`, soit 11 relevés par jour ouvré.
+
+### D243. Jooble : jooble.org, en-têtes explicites
+
+- **Constat** : `scripts/mesurer_jooble.py` recevait 403 sur les deux modes. Avec la même clé, curl en POST sur `https://jooble.org/api/<clé>` répond 200, et 403 sur `fr.jooble.org`.
+- **Comparaison** avec la requête de curl :
+  - méthode POST et corps JSON identiques (`keywords`, `location`, `page`, `ResultOnPage`) ;
+  - hôte différent : `fr.jooble.org`, le défaut de D223 ;
+  - User-Agent différent : `python-requests/2.33.1` ;
+  - Content-Type déjà `application/json` (mis par `json=`), mais implicite.
+- **Correction** :
+  - adresse par défaut `https://jooble.org/api/` ;
+  - en-têtes explicites : `Content-Type: application/json`, `Accept: application/json` et un User-Agent honnête, `Chasseur/1.0 (outil personnel de recherche d'emploi; python-requests)`, comme pour le géocodage.
+- **403** : le message donne l'hôte visé, jamais la clé. Si cet hôte n'est pas `jooble.org`, il dit de laisser `JOOBLE_URL` vide.
