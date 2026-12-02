@@ -16,6 +16,7 @@ refus, proxy, certificat) et l'état vu par NetworkManager (D226).
 """
 
 import subprocess
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -115,6 +116,9 @@ class Reseau:
         self.fin_attente: datetime | None = None    # abandon : fin de l'attente
         self.en_attente: datetime | None = None     # début de la coupure attendue en ce moment (suivi)
         self._dernier_echec = ("", None, 0)         # (texte, heure de la ligne, essais depuis)
+        # Préparation et envoi en parallèle : une seule attente à la fois ; le
+        # second fil attend la fin de la première, puis réessaie
+        self._une_attente = threading.Lock()
 
     def fixer_butoir(self, jour: datetime):
         heures, minutes = map(int, self.heure_butoir.split(":"))
@@ -146,7 +150,12 @@ class Reseau:
 
     def attendre(self, ou: str) -> bool:
         """Vrai dès que la connexion est là (tout de suite si elle n'est pas
-        coupée) ; faux à la butoir sans elle, ou sur arrêt demandé."""
+        coupée) ; faux à la butoir sans elle, ou sur arrêt demandé. Appelable
+        de deux fils : une seule attente (journal, compte des coupures) à la fois."""
+        with self._une_attente:
+            return self._attendre_seul(ou)
+
+    def _attendre_seul(self, ou: str) -> bool:
         if self.en_ligne():
             return True
         if self.perdu_depuis is not None:      # déjà abandonné : la campagne s'arrête
