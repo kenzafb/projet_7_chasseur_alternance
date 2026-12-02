@@ -402,7 +402,10 @@ def rattacher_a_la_main(user_id: int, reponse_id: int, entreprise_id: int, mode:
 
 
 def marquer_action(user_id: int, reponse_id: int, index: int, faite: bool) -> bool:
-    """Action à faire (D236) cochée « faite » ou décochée."""
+    """Action à faire (D236) cochée « faite » ou décochée. Adresse donnée
+    cochée « faite » (j'ai écrit moi-même) : sa proposition à la campagne
+    est retirée, si elle n'est pas déjà partie ; décochée : reproposée, aux
+    conditions de proposer_adresse_donnee (D248)."""
     db = SessionLocal()
     try:
         r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
@@ -411,6 +414,15 @@ def marquer_action(user_id: int, reponse_id: int, index: int, faite: bool) -> bo
         actions = [dict(a) for a in r.actions]
         actions[index]["faite"] = bool(faite)
         r.actions = actions
+        if actions[index].get("type") == "adresse":
+            if faite:
+                adresse = normaliser_email(actions[index].get("valeur") or "")
+                for m in db.query(EntrepriseMode).filter_by(user_id=user_id, adresse_donnee_reponse_id=r.id,
+                                                            adresse_donnee_envoyee_le=None):
+                    if normaliser_email(m.adresse_donnee or "") == adresse:
+                        m.adresse_donnee, m.adresse_donnee_reponse_id = None, None
+            else:
+                proposer_adresse_donnee(db, user_id, r)
         db.commit()
         return True
     finally:

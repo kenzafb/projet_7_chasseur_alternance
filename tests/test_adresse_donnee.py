@@ -114,3 +114,31 @@ def test_reponse_rattachee_a_la_main_pose_aussi_l_adresse(monde):
         rid = db.query(ReponseMail.id).filter_by(user_id=monde.uid).scalar()
     assert boite_db.rattacher_a_la_main(monde.uid, rid, eid, "stage")
     assert mode_de(monde.uid, eid).adresse_donnee == DONNEE
+
+
+# ─── D248 : action « adresse » cochée faite après coup ─────────────────────────
+def _id_reponse(uid, eid):
+    with SessionLocal() as db:
+        return db.query(ReponseMail.id).filter_by(user_id=uid, entreprise_id=eid).scalar()
+
+
+def test_cocher_fait_retire_la_proposition_decocher_la_remet(monde):
+    eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
+    reponse(monde.uid, eid)
+    rid = _id_reponse(monde.uid, eid)
+    assert boite_db.marquer_action(monde.uid, rid, 0, True)
+    assert mode_de(monde.uid, eid).adresse_donnee is None and envoi.pretes(monde.uid, "stage") == []
+    assert lancer(monde, une_fois("Envoyer"))["stage"].get("envoyes", 0) == 0 and monde.smtp.messages == []
+    assert boite_db.marquer_action(monde.uid, rid, 0, False)                # décochée : reproposée
+    assert [p["raison"] for p in envoi.pretes(monde.uid, "stage")] == ["adresse donnée par l'entreprise"]
+
+
+def test_cocher_fait_apres_l_envoi_ne_change_rien(monde):
+    eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
+    reponse(monde.uid, eid)
+    lancer(monde, une_fois("Envoyer"))
+    assert boite_db.marquer_action(monde.uid, _id_reponse(monde.uid, eid), 0, True)
+    m = mode_de(monde.uid, eid)
+    assert m.adresse_donnee == DONNEE and m.adresse_donnee_envoyee_le is not None   # trace de l'envoi gardée
+    assert boite_db.marquer_action(monde.uid, _id_reponse(monde.uid, eid), 0, False)
+    assert envoi.pretes(monde.uid, "stage") == []                                  # jamais deux fois
