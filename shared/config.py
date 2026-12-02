@@ -236,10 +236,10 @@ def geocodage_url() -> str:
     return os.getenv("GEOCODAGE_URL", "").strip() or GEOCODAGE_URL_DEFAUT
 
 
-# Jooble (D223) : clé de l'API du site français (fr.jooble.org), 100 requêtes par
-# jour et par clé (remise à zéro à minuit UTC, 429 au-delà) ; plafond de
-# l'application 80 par jour pour garder une marge
-JOOBLE_URL_DEFAUT = "https://fr.jooble.org/api/"
+# Jooble (D223) : 100 requêtes par jour et par clé (remise à zéro à minuit UTC,
+# 429 au-delà) ; plafond de l'application 80 par jour pour garder une marge.
+# Hôte jooble.org (D243) : fr.jooble.org répond 403 à l'API, même avec une clé valide
+JOOBLE_URL_DEFAUT = "https://jooble.org/api/"
 JOOBLE_PLAFOND_JOUR_DEFAUT = 80
 
 
