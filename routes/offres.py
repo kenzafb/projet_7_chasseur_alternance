@@ -86,12 +86,16 @@ def api_logs(user: User = Depends(utilisateur_requis)):
 def api_candidatures(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
     """Offres du mode, chacune avec sa distance au plus proche des points de
     départ du profil (D220), None sans point ou sans lieu."""
+    from shared import trajets
     from shared.geo import distances, points_du_profil
     points = points_du_profil(lire_profil(user.id, mode=mode))
     offres = lire_candidatures(user.id, mode=mode)
-    for o in offres:
-        o["distance"] = distances(o.pop("lieu_geo", None), points) if points else None
-        o.pop("lieu_geo", None)
+    lieux = [o.pop("lieu_geo", None) for o in offres]
+    # Temps de trajet en transports (D256) : lu dans le cache seulement, jamais calculé ici
+    en_cache = trajets.lire(user.id, points.get("domicile"), lieux)
+    for o, lieu, t in zip(offres, lieux, en_cache, strict=True):
+        o["distance"] = distances(lieu, points) if points else None
+        o["trajet"] = t
     return offres
 
 

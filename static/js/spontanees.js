@@ -97,7 +97,7 @@ function ligne(e) {
       <div class="ent__corps">
         <p class="ent__nom">${esc(e.nom || "Entreprise sans nom")}${e.nom_etablissement ? ` <span class="ent__etablissement">· ${esc(e.nom_etablissement)}</span>` : ""}${etiquettesAutresModes(e)}</p>
         <p class="ent__detail ent__origines">${etiquettesOrigine(e)}</p>
-        <p class="ent__detail">${detail}${e.ville ? ` · ${esc(e.ville)}` : ""}${e.distance ? ` · ${esc(e.distance.texte)}` : ""}</p>
+        <p class="ent__detail">${detail}${e.ville ? ` · ${esc(e.ville)}` : ""}${e.distance ? ` · ${esc(e.distance.texte)}` : ""}${e.trajet ? ` · <span title="En transports depuis chez toi, arrivée à 9 h un mardi">🚇 ${esc(e.trajet.texte)}</span>` : ""}</p>
         ${onglet === "pretes" ? choixDestinataire(e) : ""}
         ${onglet === "pretes" && (e.adresses || []).length > 1 ? `<details class="ent__adresses"><summary>Ses ${e.adresses.length} adresses</summary>${listeAdresses(e.adresses)}</details>`
           : onglet === "pretes" && (e.adresses || []).length ? `<p class="ent__detail">${etiquetteAdresse(e.adresses[0])}</p>` : ""}

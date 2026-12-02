@@ -450,6 +450,24 @@ class DomaineMx(Base):
     verifie_le  = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
 
 
+# Temps de trajet en transports (D256), par couple départ et arrivée
+# (coordonnées arrondies à 4 décimales, « lat,lon ») : cache du calculateur
+# PRIM. Une erreur ou un quota atteint n'y est jamais écrit.
+class Trajet(Base):
+    __tablename__ = "trajets"
+    __table_args__ = (UniqueConstraint("user_id", "depart", "arrivee"),)
+
+    id              = Column(Integer, primary_key=True)
+    user_id         = _user_id()
+    depart          = Column(String(30), nullable=False)
+    arrivee         = Column(String(30), nullable=False)
+    minutes         = Column(Integer, nullable=True)        # None : aucun trajet trouvé
+    correspondances = Column(Integer, nullable=True)
+    a_pied          = Column(Boolean, nullable=False, default=False, server_default=false())
+    jour            = Column(Date, nullable=False)          # mardi de référence, arrivée à 9 h
+    calcule_le      = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+
+
 # Rangement Gmail d'un mail rattaché (D250) : libellé Chasseur/<Mode>/<Catégorie>
 # posé, archivé ou non. Sert au relevé horaire (ne refait que ce qui a
 # changé) et à l'annulation (ne remet dans la boîte de réception que les

@@ -116,7 +116,7 @@ const MESSAGES_VIDES = {
 function ligne(o) {
   const t = ton(o);
   const nonVue = !o.vue && onglet === "avoir";
-  const lieu = [o.lieu || o.zone, o.distance?.texte, depuis(o.date_trouvee)].filter(Boolean).join(" · ");
+  const lieu = [o.lieu || o.zone, o.distance?.texte, o.trajet ? `🚇 ${o.trajet.texte}` : "", depuis(o.date_trouvee)].filter(Boolean).join(" · ");
   const recherche = `${o.titre || ""} ${o.entreprise || ""} ${o.lieu || o.zone || ""}`.toLowerCase();
   return `<li class="offres__item" data-id="${esc(o.id)}" data-search-text="${esc(recherche)}">
     <button type="button" class="offre-ligne${nonVue ? " offre-ligne--nouvelle" : ""}" data-ouvrir
@@ -191,6 +191,8 @@ function rendreVolet() {
     <p class="volet__qui">${esc([o.entreprise || "Entreprise non communiquée", o.lieu || o.zone, o.source].filter(Boolean).join(" · "))}</p>
     ${o.distance ? `<p class="volet__distance">À ${esc(o.distance.detail.map(d => d.texte).join(", "))}${
       o.distance.approx ? " (lieu connu au département ou au code postal seulement)" : ""}, à vol d'oiseau</p>` : ""}
+    ${o.trajet ? `<p class="volet__distance">En transports depuis chez toi : ${esc(o.trajet.texte)} (arrivée à 9 h un mardi${
+      o.trajet.approx ? ", jusqu'au centre de la commune" : ""})</p>` : ""}
     <h2 class="volet__titre" id="volet-titre" tabindex="-1">${esc(o.titre || "Offre sans titre")}</h2>
     ${(o.etiquettes || []).length ? `<ul class="volet__etiquettes" aria-label="Particularités de l'offre">
       ${o.etiquettes.map(e => `<li class="etiquette">${esc(e)}</li>`).join("")}</ul>` : ""}
