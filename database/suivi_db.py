@@ -11,7 +11,8 @@ là où la candidature vit.
 Statuts de suivi communs : envoye (offre postulée ou mail envoyé),
 a_relancer, relancee, entretien, reponse, acceptee, refus, et bounce
 (adresse invalide, spontanées seulement). « À relancer » est aussi calculé : une
-candidature encore « envoye » depuis au moins 7 jours s'affiche à relancer.
+offre encore « envoye » depuis au moins 7 jours, une candidature spontanée
+depuis RELANCE_JOURS jours ouvrés (D238), s'affiche à relancer.
 """
 
 from datetime import date as Date, datetime, time, timedelta

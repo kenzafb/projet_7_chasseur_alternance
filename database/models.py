@@ -80,6 +80,7 @@ class User(Base):
     reponses         = _relation_depuis_user("ReponseMail")
     historique_statuts = _relation_depuis_user("HistoriqueStatut")
     etats_adresses   = _relation_depuis_user("EtatAdresse")
+    relances         = _relation_depuis_user("Relance")
 
 
 # ─── Profil (un par utilisateur et par mode) ──────────────────────────────────
@@ -420,6 +421,8 @@ class ReponseMail(Base):
     statut_avant  = Column(String(30), nullable=False, default="", server_default="")
     statut_apres  = Column(String(30), nullable=False, default="", server_default="")
     note_le       = Column(DateTime(timezone=True), default=maintenant_utc)
+    # Actions à faire tirées du mail (D236) : [{"type": "lien" | "adresse", "valeur", "faite"}]
+    actions       = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
 
     user = _relation_vers_user("reponses")
 
@@ -460,3 +463,27 @@ class EtatAdresse(Base):
     note_le    = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
 
     user = _relation_vers_user("etats_adresses")
+
+
+# Relance proposée d'une candidature spontanée restée sans réponse humaine
+# (D238) : une seule par entreprise, tous modes confondus ; jamais envoyée
+# sans un clic.
+class Relance(Base):
+    __tablename__ = "relances"
+    __table_args__ = (UniqueConstraint("user_id", "entreprise_id"),)
+
+    id            = Column(Integer, primary_key=True)
+    user_id       = _user_id()
+    entreprise_id = Column(Integer, ForeignKey("entreprises.id", ondelete="CASCADE"), nullable=False)
+    mode          = Column(String(20), nullable=False)
+    destinataire  = Column(String(255), nullable=False, default="", server_default="")
+    objet         = Column(String(300), nullable=False, default="", server_default="")
+    brouillon     = Column(Text, nullable=False, default="", server_default="")
+    brouillon_note = Column(Text, nullable=False, default="", server_default="")
+    etat          = Column(String(20), nullable=False, default="proposee", server_default="proposee")  # proposee | envoyee | ignoree
+    message_id    = Column(String(255), nullable=False, default="", server_default="")
+    propose_le    = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+    notifiee_le   = Column(DateTime(timezone=True), nullable=True)
+    envoyee_le    = Column(DateTime(timezone=True), nullable=True)
+
+    user = _relation_vers_user("relances")

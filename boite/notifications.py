@@ -5,8 +5,8 @@ Telegram (D229) : message immédiat pour une réponse positive (entretien),
 bilan des autres pour le message de fin de campagne. Jamais le texte du
 mail : l'entreprise, le mode, la catégorie et la phrase qui la justifie.
 
-Pas encore branché dans la campagne ni dans le minuteur : activé après
-validation de la mesure sur la vraie boîte.
+Branché (D240) : relevé au début de chaque campagne et par le minuteur
+chasseur-boite (boite/lancement.py).
 """
 
 from boite.tri import LIBELLES
@@ -22,9 +22,10 @@ def _court(texte: str, n: int = 200) -> str:
 
 def immediates(decisions: list[dict]) -> list[str]:
     """Un message par réponse positive rattachée à une seule candidature."""
-    return [f"🎉 Réponse positive : {d.get('nom') or '?'} ({MODES.get(d['mode'], d['mode'])})\n"
+    return [f"🎉 Réponse positive ou entretien : {d.get('nom') or '?'} ({MODES.get(d['mode'], d['mode'])})\n"
             f"« {_court(d['justification'])} »\nBrouillon de réponse dans l'onglet Réponses."
-            for d in decisions if d.get("categorie") == "positive" and d.get("mode") and d.get("etat") != "a_trier"]
+            for d in decisions if d.get("mode") and d.get("etat") != "a_trier"
+            and (d.get("categorie") == "positive" or d.get("statut_apres") == "entretien")]
 
 
 def bilan(decisions: list[dict]) -> str:

@@ -690,6 +690,7 @@ class Campagne:
                           + (f". Réponse attendue avant {self.reglages.heure_limite}."
                              if self.reglages.validation == "telegram" else ". Envoi automatique."))
             self._signaler_passe(interrompues)
+            self._relever_boite()
             for mode in self.modes:
                 if raison := self._rien_a_chercher(mode):
                     self.notifier(f"⚠️ {mode} : aucune entreprise à examiner, et rien à chercher. {raison}")
@@ -714,6 +715,27 @@ class Campagne:
             if self._id is not None:
                 campagnes_db.enregistrer_bilan(self._id, self.bilan, "erreur")
             raise
+
+    def _relever_boite(self):
+        """Relevé de la boîte au lancement (D240) : réponses, statuts,
+        relances proposées, Telegram. Jamais bloquant pour la campagne."""
+        from boite.lancement import au_debut_de_campagne
+        telegram = self.telegram if self.telegram and not self.hors_ligne else None
+        try:
+            ligne = au_debut_de_campagne(self.user_id, telegram, self.log)
+        except Exception as e:   # la boîte ne doit jamais empêcher la campagne
+            ligne = f"Boîte : relevé impossible ({type(e).__name__}) ; la campagne continue."
+        self.log(ligne)
+
+    def _statistiques(self) -> str:
+        """Statistiques des modes de la campagne et au total (D239), pour le
+        message de fin ; "" si illisibles."""
+        from database.statistiques_db import statistiques, texte
+        try:
+            return texte(statistiques(self.user_id), self.modes)
+        except Exception as e:
+            self.log(f"Statistiques non calculées ({type(e).__name__})")
+            return ""
 
     def _signaler_passe(self, interrompues: list[dict]):
         """Campagnes interrompues et message de fin jamais parti (D226)."""
@@ -1171,7 +1193,8 @@ class Campagne:
         boutons = [("Éteindre le PC", f"{extinction.ETEINDRE}:{self._jeton_fin}"),
                    ("Mettre en veille jusqu'à la prochaine campagne", f"{extinction.VEILLE}:{self._jeton_fin}")]
         titre = "⏳ Préparation terminée, en attente de ta réponse." if self.attentes else "🏁 Campagne terminée."
-        self._message_fin = self.notifier(f"{titre}\n{self._resume()}",
+        stats = "" if self.attentes else self._statistiques()
+        self._message_fin = self.notifier(f"{titre}\n{self._resume()}" + (f"\n\n{stats}" if stats else ""),
                                           boutons if self.reglages.fin == "demander" else None)
 
     def _fin(self):

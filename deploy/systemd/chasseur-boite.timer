@@ -1,5 +1,5 @@
 [Unit]
-Description=Chasseur : relevé de la boîte toutes les heures (NON INSTALLÉ, D229)
+Description=Chasseur : relevé de la boîte toutes les heures (D240)
 
 [Timer]
 OnCalendar=hourly

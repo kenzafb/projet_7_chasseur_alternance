@@ -9,6 +9,7 @@
         <option value="redirection">Redirection</option>
         <option value="refus">Refus</option>
         <option value="autre">Autre</option>
+        <option value="actions">Actions à faire</option>
         <option value="a_trier">À trier à la main</option>
         <option value="automatique">Réponses automatiques</option>
         <option value="bounce">Adresses en échec</option>
@@ -21,6 +22,20 @@
     <p class="cand-barre__aide">Seuls les mails rattachés à une candidature sont lus. Rien n'est envoyé sans toi.</p>
   </div>
   <p class="cand-message" data-rep-message role="status"></p>
+  <details class="rep-bloc" data-rep-stats-bloc>
+    <summary>Statistiques</summary>
+    <div class="cand-barre">
+      <label class="filtre filtre--ligne"><span>Du</span><input type="date" data-stats-depuis></label>
+      <label class="filtre filtre--ligne"><span>Au</span><input type="date" data-stats-jusqua></label>
+    </div>
+    <div data-rep-stats><!-- tableau injecté par reponses.js --></div>
+  </details>
+  <section class="rep-bloc" data-rep-relances-bloc hidden>
+    <h2 class="rep-bloc__titre">Relances proposées</h2>
+    <p class="cand-barre__aide" data-rep-relances-aide></p>
+    <ul class="rep-liste" data-list="relances"></ul>
+  </section>
+  <h2 class="rep-bloc__titre">Réponses reçues</h2>
   <ul class="rep-liste" data-list="reponses">
     <!-- réponses injectées par reponses.js -->
   </ul>

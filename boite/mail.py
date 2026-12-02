@@ -229,6 +229,18 @@ def _sans_html(html: str) -> str:
     return _html.unescape(texte)
 
 
+def texte_complet(msg: Message) -> str:
+    """Tout le texte du mail, citation comprise (jamais gardé : sert à
+    retrouver l'adresse visée, D237)."""
+    morceaux = []
+    for partie in msg.walk():
+        if partie.get_content_maintype() == "multipart" or str(partie.get("Content-Disposition") or "").startswith("attachment"):
+            continue
+        if partie.get_content_type() in ("text/plain", "text/html"):
+            morceaux.append(_texte_brut(partie))
+    return "\n".join(morceaux)
+
+
 def texte(msg: Message) -> str:
     """Texte de la réponse, sans la citation de mon mail, réduit à
     TAILLE_MAX_TEXTE caractères."""

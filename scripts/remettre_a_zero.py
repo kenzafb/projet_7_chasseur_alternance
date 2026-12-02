@@ -8,6 +8,7 @@ Effacé : offres et analyses, lettres (candidatures), offres déjà vues
 (offres_vues), entreprises et résultats du scraper (entreprises), leur
 sélection, leurs envois et leur suivi (entreprises_modes, envois), réponses
 reçues et historique des statuts (reponses, historique_statuts, D229),
+relances proposées ou envoyées (relances, D238),
 campagnes automatiques (campagnes), lettres PDF de LETTRES_PDF_DIR/user_<id>/.
 
 Gardé : compte, profils et réglages des trois modes, pièces jointes, compte
@@ -43,13 +44,13 @@ from sqlalchemy import delete, or_, select, text
 
 from database.dedup_db import normaliser_email
 from database.models import (Base, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
-                             EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, OffreVue, Profil, ReponseMail,
-                             User)
+                             EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, OffreVue, Profil, Relance,
+                             ReponseMail, User)
 from shared import config
 from shared.modes import MODES
 
 # Dans l'ordre d'effacement : l'état par mode avant les entreprises
-EFFACEES = (HistoriqueStatut, ReponseMail, Envoi, EntrepriseMode, Entreprise, Candidature, OffreVue, Campagne)
+EFFACEES = (HistoriqueStatut, ReponseMail, Relance, Envoi, EntrepriseMode, Entreprise, Candidature, OffreVue, Campagne)
 
 
 class Refus(Exception):

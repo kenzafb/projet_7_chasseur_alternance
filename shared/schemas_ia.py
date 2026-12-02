@@ -144,6 +144,18 @@ class TriReponse(_Reponse):
     phrase: str = Field(description="Phrase du mail, recopiée mot pour mot, qui justifie la catégorie")
 
 
+class AdresseNonDestinee(_Reponse):
+    """Une réponse « autre » dit-elle que l'adresse écrite n'est pas faite
+    pour une candidature (D237) ? Phrase recopiée, vérifiée en Python."""
+    non_destinee: bool = Field(description="true si le mail dit que cette adresse ou ce service ne traite pas les candidatures")
+    phrase: str = Field(default="", description="Phrase du mail, recopiée mot pour mot, qui le dit (vide si false)")
+
+
+class RelanceMail(_Reponse):
+    """Brouillon de relance d'une candidature spontanée (D238), jamais envoyé seul."""
+    texte: str = Field(min_length=1, description="Corps du mail de relance, sans objet")
+
+
 class BrouillonReponse(_Reponse):
     """Brouillon de réponse au mail reçu (D229), jamais envoyé seul."""
     texte: str = Field(min_length=1, description="Corps du mail de réponse, sans objet")

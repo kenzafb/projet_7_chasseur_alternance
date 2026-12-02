@@ -96,3 +96,30 @@ class Rattacheur:
         if ambigus:
             return ambigus[0]
         return self._resultat(cands, "adresse")
+
+
+def adresse_repondue(expediteur: str, destinataires) -> str | None:
+    """Adresse qui a reçu la réponse humaine (D232, D237) : l'expéditeur
+    s'il était destinataire, sinon le seul destinataire, sinon le seul de
+    son domaine ; None si on ne peut pas savoir."""
+    exp = (expediteur or "").strip().lower()
+    destinataires = [a.strip().lower() for a in destinataires or [] if a]
+    if exp in destinataires:
+        return exp
+    if len(destinataires) == 1:
+        return destinataires[0]
+    dom = exp.rpartition("@")[2]
+    meme = [a for a in destinataires if a.rpartition("@")[2] == dom]
+    return meme[0] if len(meme) == 1 else None
+
+
+def adresse_visee(expediteur: str, destinataires, texte: str = "") -> str | None:
+    """Adresse à qui la réponse répond (D237) : adresse_repondue, sinon la
+    seule des adresses envoyées que le mail cite (citation de mon mail
+    comprise) ; None si on ne peut pas savoir."""
+    trouvee = adresse_repondue(expediteur, destinataires)
+    if trouvee:
+        return trouvee
+    bas = (texte or "").lower()
+    citees = [a.strip().lower() for a in destinataires or [] if a and a.strip().lower() in bas]
+    return citees[0] if len(citees) == 1 else None

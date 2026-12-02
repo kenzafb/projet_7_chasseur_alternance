@@ -257,6 +257,11 @@ def jooble_plafond_jour() -> int:
 
 
 # Boîte de réception (D229)
+# Relance proposée d'une candidature spontanée sans réponse humaine après N jours ouvrés (D238)
+try:
+    RELANCE_JOURS = max(1, int(os.getenv("RELANCE_JOURS", "10")))
+except ValueError:
+    RELANCE_JOURS = 10
 BOITE_FENETRE_JOURS = 90   # rattachement par domaine : réponse au plus 90 jours après l'envoi
 
 

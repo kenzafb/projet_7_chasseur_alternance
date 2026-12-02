@@ -11,14 +11,15 @@ from sqlalchemy import select, text
 from database.connexion import SessionLocal, engine
 from database.dedup_db import lire_emails_contactes
 from database.models import (Base, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
-                             EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, OffreVue, Profil, ReponseMail)
+                             EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, OffreVue, Profil, Relance,
+                             ReponseMail)
 from scripts import remettre_a_zero
 from scripts.remettre_a_zero import Refus, application_lancee, main
 from shared import config
 
 MODES = ("alternance", "job", "stage")
 EFFACEES = ("campagnes", "candidatures", "entreprises", "entreprises_modes", "offres_vues", "envois", "reponses",
-            "historique_statuts")
+            "historique_statuts", "relances")
 
 
 def remplir(user_id: int):
@@ -61,7 +62,8 @@ def remplir(user_id: int):
         db.add_all([HistoriqueStatut(user_id=user_id, entreprise_id=e.id, mode="stage", ancien="envoye",
                                      nouveau="bounce", source="boite", reponse_id=r.id),
                     EtatAdresse(user_id=user_id, email="morte@acme.fr", etat="invalide", code="5.1.1",
-                                raison="inexistante")])
+                                raison="inexistante"),
+                    Relance(user_id=user_id, entreprise_id=e.id, mode="stage", destinataire="rh@acme.fr")])
         db.commit()
 
 
