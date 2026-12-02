@@ -182,3 +182,72 @@ def test_403_sur_fr_jooble_dit_quoi_changer_sans_la_cle(cle, monkeypatch):
     with pytest.raises(jooble.CleRefusee) as e:
         jooble.appeler("stage", 1, session=FausseJooble(statuts=[403]))
     assert "fr.jooble.org" in str(e.value) and "laisse JOOBLE_URL vide" in str(e.value) and CLE not in str(e.value)
+
+
+# ─── D244 : filtre rejoué sur les réponses enregistrées le 2026-12-02 ──────────
+from pathlib import Path  # noqa: E402
+
+BRUT = Path(__file__).parent / "donnees" / "jooble_brut_20261202"
+
+
+def test_reponses_enregistrees_raisons_du_rejet():
+    from scripts.rejouer_jooble import lire_brut
+    par_mode = lire_brut(BRUT)
+    assert {m: len(j) for m, j in par_mode.items()} == {"stage": 30, "job": 17}
+    # Jooble (jooble.org, lieu « Île-de-France ») renvoie des offres situées « France », sans commune :
+    # aucune ne peut être placée en Île-de-France, ni par le champ, ni par le titre, ni par l'extrait
+    assert {j["location"] for js in par_mode.values() for j in js} == {"France"}
+    raisons = {m: [jooble.raison_du_rejet(j, m) for j in js] for m, js in par_mode.items()}
+    assert all("lieu : lieu « France » sans commune" in r for rs in raisons.values() for r in rs)
+    # Mode : les trois stages sont reconnus (titre « Stage… », type « Internship ») ; aucun job étudiant
+    du_mode = [j["title"] for j in par_mode["stage"] if "mode :" not in jooble.raison_du_rejet(j, "stage")]
+    assert sorted(du_mode) == ["Stage - Contrôleur / Contrôleuse de Gestion (H/F)",
+                               "Stage Ingénieur Infrastructure & DevOps H/F",
+                               "[STAGE] - Ingénieur risques industriels (H/F) - 6 mois"]
+    assert all("mode :" in r for r in raisons["job"])
+    # « Deux-Sèvres » n'est pas Sèvres (92)
+    assert all(jooble.normaliser(j, m) is None for m, js in par_mode.items() for j in js)
+
+
+def test_rejeu_compte_par_mode_et_juge_l_eligibilite(tmp_path):
+    from scripts.rejouer_jooble import lire_brut, rejouer
+    profil = {"niveau_actuel": "Bac+2", "niveau_vise": "Bac+3", "recherche": {}}
+    r = rejouer(lire_brut(BRUT), {"stage": profil, "job": profil})
+    assert r["stage"]["bilan"]["recues"] == 30 and r["stage"]["bilan"]["du_mode"] == 3
+    assert r["stage"]["bilan"].get("gardees", 0) == 0 and r["job"]["bilan"].get("du_mode", 0) == 0
+    jugees = [o for o in r["stage"]["offres"] if o["eligible"] is not None]
+    assert len(jugees) == 3      # les offres du mode sont jugées même hors lieu, à titre indicatif
+
+
+@pytest.mark.parametrize("lieu,titre,extrait,attendu", [
+    ("France", "Stage développeur", "Poste basé à Nanterre, proche RER.", "92 - Nanterre"),
+    ("France", "Stage développeur", "Adresse : 12 rue X, 75010 Paris", "75 - Paris"),
+    ("France", "Stage à Boulogne-Billancourt (92)", "", "92 - Boulogne-Billancourt"),
+    ("France", "Stage", "Locaux en Île-de-France", "Île de France"),
+    ("France", "Stage", "Siège à Issy-les-Moulineaux", "92 - Issy les Moulineaux"),
+    ("", "Stage", "Saint-Maur-des-Fossés", "94 - Saint Maur des Fossés"),
+    ("France", "Support (Charente / Deux-Sèvres)", "", None),     # pas Sèvres (92)
+    ("France", "Stage", "Vert, Us, Baby", None),                   # communes trop courtes sans code
+    ("Lyon (69)", "Stage", "Mission à Paris", None),               # le champ lieu décide
+    ("France", "Stage", "Bureaux à Lyon", None),
+])
+def test_lieu_par_commune_code_postal_departement_ou_mention(lieu, titre, extrait, attendu):
+    from shared.sources_offres import localiser_offre
+    trouve, raison = localiser_offre(lieu, titre, extrait)
+    assert (trouve or {}).get("lieu") == attendu and bool(raison) == (attendu is None)
+
+
+@pytest.mark.parametrize("titre,extrait,type_,mode,attendu", [
+    ("Développeur web", "Stage de 6 mois au sein de l'équipe.", "Full-time", "stage", True),
+    ("Data analyst", "Internship based in Paris.", "", "stage", True),
+    ("Développeur", "Convention de stage obligatoire.", "", "stage", True),
+    ("Développeur", "Vous avez déjà fait un stage.", "", "stage", False),
+    ("Senior Engineer", "Nous accueillons aussi des stagiaires.", "", "stage", False),
+    ("Développeur web", "Stage de 2 mois en équipe.", "CDI", "stage", False),    # le type l'emporte
+    ("Chargé de communication", "Poste en alternance, rythme 3 jours / 2 jours.", "", "alternance", True),
+    ("Équipier", "Contrat à temps partiel, 15 h par semaine.", "", "job", True),
+    ("Stagiaire vendeur", "temps partiel", "", "job", False),
+])
+def test_mode_par_le_titre_le_type_et_l_extrait(titre, extrait, type_, mode, attendu):
+    from shared.sources_offres import offre_du_mode
+    assert offre_du_mode(titre, extrait, type_, mode) is attendu

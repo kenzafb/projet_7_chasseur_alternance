@@ -1462,3 +1462,27 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
   - adresse par défaut `https://jooble.org/api/` ;
   - en-têtes explicites : `Content-Type: application/json`, `Accept: application/json` et un User-Agent honnête, `Chasseur/1.0 (outil personnel de recherche d'emploi; python-requests)`, comme pour le géocodage.
 - **403** : le message donne l'hôte visé, jamais la clé. Si cet hôte n'est pas `jooble.org`, il dit de laisser `JOOBLE_URL` vide.
+
+### D244. Jooble : filtre du mode et du lieu, rejoué sur les réponses enregistrées
+
+- **Constat** : la mesure du 2026-12-02 (`audit_exports/jooble_brut_20261202_182209`, rejouée sans appel à l'API par `scripts/rejouer_jooble.py`) donne 43 offres distinctes, toutes situées « France ». Aucune n'a de commune, de code postal ni de mention de l'Île-de-France, ni dans le titre ni dans l'extrait. `jooble.org` ne restreint donc pas au lieu demandé (« Île-de-France »). Sources surtout ev.careers et remoshift.
+- **Lieu** : le champ `location` décide s'il nomme un endroit. Un lieu hors Île-de-France n'est jamais rattrapé par le texte. S'il ne dit rien de précis (« France », vide), le titre puis l'extrait sont lus, avec dans l'ordre :
+  - un code postal d'Île-de-France ;
+  - « (92) » ;
+  - un nom de département ;
+  - « Île-de-France » ;
+  - un nom de commune d'Île-de-France du référentiel, avec une majuscule, 5 lettres au moins.
+
+  Jamais une coupure au milieu d'un nom composé : « Deux-Sèvres » n'est pas Sèvres.
+- **Mode** : le titre et le type, comme avant, et désormais aussi l'extrait, par des tournures nettes :
+  - « stage de 6 mois », « convention de stage », « stagiaire », « internship » ;
+  - pour l'alternance, « en alternance », « contrat d'apprentissage »…
+  - pour le job, les tournures existantes.
+
+  « Vous avez fait un stage » ne suffit pas. Un titre ou un type de poste (CDI, CDD, senior, manager…) l'emporte sur l'extrait.
+- **Rejeu** :
+  - stage : 3 offres du mode sur 30, 0 en Île-de-France ;
+  - job : 0 sur 17 ;
+  - jugées à titre indicatif sans le lieu, 2 des 3 stages restent éligibles aux règles Python ; la troisième est écartée pour « Bac+5 exigé ».
+- **Conséquence** : le filtre n'est pas en cause. Avec les réponses actuelles de Jooble, aucune offre ne peut être placée en Île-de-France sans inventer un lieu. Le filtre ne laisse jamais passer « France » seul.
+- `scripts/mesurer_jooble.py` compte désormais comme l'application.

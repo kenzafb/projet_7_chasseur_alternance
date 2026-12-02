@@ -52,7 +52,7 @@ def mesurer_mode(mode, profil, lieux, requetes_max, cles_ft, brut, journal):
     import json
 
     from offres import jooble
-    from shared.sources_offres import cle_doublon, html_en_texte, localiser, offre_du_mode
+    from shared.sources_offres import cle_doublon, html_en_texte, localiser_offre, offre_du_mode
     res = {"mode": mode, "mots_cles": jooble.mots_cles(profil, mode), "lieux": lieux, "requetes": 0, "arret": "",
            "par_lieu": {}}
     vus, offres = set(), []
@@ -94,12 +94,12 @@ def mesurer_mode(mode, profil, lieux, requetes_max, cles_ft, brut, journal):
             break
     presence = Counter()
     gardees, doublons, longueurs, lieux_lus = [], 0, [], Counter()
-    for lieu, j in offres:
+    for _lieu, j in offres:
         for champ in ("updated", "location", "type", "company", "salary", "snippet", "source", "link"):
             presence[champ] += bool(str(j.get(champ) or "").strip())
         extrait = html_en_texte(str(j.get("snippet") or ""))
         longueurs.append(len(extrait))
-        loc = localiser(str(j.get("location") or ""))
+        loc, _ = localiser_offre(str(j.get("location") or ""), j.get("title") or "", extrait)   # comme l'application (D244)
         lieux_lus["idf" if loc else "hors_idf_ou_illisible"] += 1
         du_mode = offre_du_mode(j.get("title") or "", extrait, j.get("type") or "", mode)
         if loc and du_mode:
