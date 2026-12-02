@@ -188,6 +188,7 @@ USAGES_IA = {
     "analyse":    "ministral-3:3b",   # notation des offres (critères bloquants en Python, D101)
     "lettre":     "ministral-3:8b",   # paragraphe des lettres de motivation
     "extraction": "ministral-3:3b",   # validation des emails douteux du scraper
+    "reponses":   "ministral-3:8b",   # tri des réponses reçues et brouillons de réponse (D227)
 }
 
 def modele_ia(usage: str) -> str:
@@ -253,6 +254,16 @@ def jooble_url() -> str:
 def jooble_plafond_jour() -> int:
     """Requêtes Jooble par jour au plus (défaut 80), jamais plus que les 100 de l'offre gratuite."""
     return min(100, int(_reel("JOOBLE_PLAFOND_JOUR", JOOBLE_PLAFOND_JOUR_DEFAUT, 0)))
+
+
+# Boîte de réception (D227)
+BOITE_FENETRE_JOURS = 90   # rattachement par domaine : réponse au plus 90 jours après l'envoi
+
+
+def brouillons_gmail_actifs() -> bool:
+    """Dépôt des brouillons de réponse dans Gmail (IMAP APPEND, une écriture
+    dans la boîte) : coupé sauf BOITE_BROUILLONS_GMAIL=true, à poser à la main."""
+    return os.getenv("BOITE_BROUILLONS_GMAIL", "").strip().lower() in ("1", "true", "oui", "yes")
 
 
 # Départements IDF (filtre des offres FT et LBA, calcul de la zone)

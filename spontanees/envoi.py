@@ -52,6 +52,7 @@ from shared.chiffrement import ChiffrementIndisponible
 from shared.compte_envoi import exiger_compte_verifie
 from shared.erreurs import ErreurUtilisateur
 from shared.validation_emails import emails_douteux, emails_valides
+from database.boite_db import adresses_invalides, enregistrer_envoi
 from database.compte_envoi_db import liberer_envoi, marquer_verification, reserver_envoi
 from database.dedup_db import ajouter_emails_contactes, lire_emails_contactes, normaliser_email
 from database.entreprises_db import deja_envoyee, lire_entreprises, sauvegarder_entreprises
@@ -158,6 +159,8 @@ def adresses_deja_contactees(user_id, mode, entreprises) -> set:
     Un contact dans un autre mode ne compte pas : il est seulement signalé
     dans la page Spontanées."""
     deja = lire_emails_contactes(user_id, mode)
+    # Adresses invalidées par un bounce définitif, tous modes (D227) : jamais réutilisées
+    deja.update(adresses_invalides(user_id))
     for e in entreprises:
         if e.get("mode") == mode and e.get("mail_envoye") and e.get("mail_destinataires"):
             deja.update(normaliser_email(a) for a in e["mail_destinataires"])
@@ -241,10 +244,13 @@ def charger_pieces_jointes(pieces_jointes, log_fn=journaliser) -> list[tuple[str
     return pieces
 
 
-def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=()):
-    """Envoie un mail avec le compte de l'utilisateur. Lève smtp.ErreurSmtp."""
+def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=()) -> str:
+    """Envoie un mail avec le compte de l'utilisateur ; retourne son
+    Message-ID (noté en base pour rattacher les réponses, D227). Lève
+    smtp.ErreurSmtp."""
     message = smtp.construire_message(compte, destinataires, objet, corps, pieces)
     smtp.envoyer_message(compte, message, destinataires)
+    return str(message["Message-ID"])
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
@@ -286,10 +292,11 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
 
     # ── Déduplication : adresses contactées + champ mail_destinataires ───────
     nb_contactes = len(lire_emails_contactes(user_id, mode))
+    invalides = adresses_invalides(user_id)
     emails_deja_envoyes = adresses_deja_contactees(user_id, mode, entreprises)
 
     _log(f"Déduplication : {nb_contactes} adresses déjà contactées + "
-         f"{len(emails_deja_envoyes) - nb_contactes} depuis les entreprises "
+         f"{len(emails_deja_envoyes) - nb_contactes} depuis les entreprises et les adresses invalides "
          f"= {len(emails_deja_envoyes)} total")
 
     # ── Queue ─────────────────────────────────────────────────────────────────
@@ -350,6 +357,10 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
             if not emails_nouveaux:
                 continue   # ses adresses ne sont plus celles approuvées
 
+        if not emails_nouveaux and emails_uniques and set(emails_uniques) <= invalides:
+            _log(f"  ⏭️  {nom} — adresses invalides (bounce définitif) : sans contact, skip")
+            continue   # jamais marquée envoyée : elle attend une nouvelle adresse
+
         if not emails_nouveaux:
             _log(f"  ⏭️  {nom} — tous les emails déjà contactés, skip")
             if test:
@@ -387,7 +398,7 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
 
         while True:
             try:
-                envoyer_mail(compte, destinataires, objet, corps_mail, pieces)
+                message_id = envoyer_mail(compte, destinataires, objet, corps_mail, pieces)
                 ok = True
                 break
             except smtp.ErreurSmtp as erreur:
@@ -423,6 +434,8 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
 
                 # Mise à jour immédiate de la déduplication (en base)
                 ajouter_emails_contactes(user_id, mode, destinataires)
+                # Message-ID noté : une réponse s'y rattachera (D227)
+                enregistrer_envoi(user_id, e["_id"], mode, message_id, destinataires, e["mail_envoye_le"])
                 touchees.append(e)
                 enregistrer()
             # En mémoire seulement en mode test : le lancement reste fidèle à un

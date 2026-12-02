@@ -28,7 +28,7 @@ router = routeur_prive()
 NOTE_BIEN = 6
 # Offres encore à regarder : ni gardées, ni écartées, ni postulées
 STATUTS_A_VOIR = ("nouveau", "en_cours", "", None)
-STATUTS_REPONSE = ("reponse", "entretien", "refus", "acceptee")
+STATUTS_REPONSE = ("reponse", "a_repondre", "entretien", "refus", "acceptee")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
         "novembre", "décembre")
 

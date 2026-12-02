@@ -11,13 +11,14 @@ from sqlalchemy import select, text
 from database.connexion import SessionLocal, engine
 from database.dedup_db import lire_emails_contactes
 from database.models import (Base, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
-                             EntrepriseMode, OffreVue, Profil)
+                             EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, OffreVue, Profil, ReponseMail)
 from scripts import remettre_a_zero
 from scripts.remettre_a_zero import Refus, application_lancee, main
 from shared import config
 
 MODES = ("alternance", "job", "stage")
-EFFACEES = ("campagnes", "candidatures", "entreprises", "entreprises_modes", "offres_vues")
+EFFACEES = ("campagnes", "candidatures", "entreprises", "entreprises_modes", "offres_vues", "envois", "reponses",
+            "historique_statuts")
 
 
 def remplir(user_id: int):
@@ -47,6 +48,20 @@ def remplir(user_id: int):
         db.add(CompteEnvoi(user_id=user_id, adresse="a@b.fr", preset="gmail", serveur="smtp.gmail.com", port=465,
                            chiffrement="ssl", identifiant="a@b.fr", mot_de_passe_chiffre="x", mode_test=True))
         db.add(CompteurEnvoi(user_id=user_id, jour=date(2026, 11, 25), nombre=4))
+        db.flush()
+        # Boîte de réception (D227) : envoi, réponse, historique effacés ; état de l'adresse gardé
+        e = db.scalars(select(Entreprise).where(Entreprise.user_id == user_id)).first()
+        instant = datetime(2026, 11, 2, tzinfo=timezone.utc)
+        db.add(Envoi(user_id=user_id, entreprise_id=e.id, mode="stage", message_id=f"<m{user_id}@x>",
+                     destinataires=["rh@acme.fr"], envoye_le=instant))
+        r = ReponseMail(user_id=user_id, message_id=f"<r{user_id}@x>", entreprise_id=e.id, mode="stage",
+                        recu_le=instant, type="bounce")
+        db.add(r)
+        db.flush()
+        db.add_all([HistoriqueStatut(user_id=user_id, entreprise_id=e.id, mode="stage", ancien="envoye",
+                                     nouveau="bounce", source="boite", reponse_id=r.id),
+                    EtatAdresse(user_id=user_id, email="morte@acme.fr", etat="invalide", code="5.1.1",
+                                raison="inexistante")])
         db.commit()
 
 

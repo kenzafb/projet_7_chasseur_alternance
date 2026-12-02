@@ -12,19 +12,19 @@ import { etiquettesAutresModes } from "./spontanees.js";
 const COLONNES = [
   { cle: "envoyee",   titre: "Envoyée",   statuts: ["envoye", "a_relancer"],
     aide: "Tes candidatures envoyées arrivent ici." },
-  { cle: "relancee",  titre: "Relancée",  statuts: ["relancee"], aide: "Après une relance, la carte passe ici." },
+  { cle: "relancee",  titre: "Relancée",  statuts: ["relancee", "a_repondre"], aide: "Après une relance, la carte passe ici. « À répondre » : la réponse reçue attend la tienne." },
   { cle: "entretien", titre: "Entretien", statuts: ["entretien"], aide: "Quand on te propose un entretien." },
   { cle: "reponse",   titre: "Réponse",   statuts: ["reponse", "acceptee", "refus", "bounce"],
     aide: "Acceptée ou refusée : la candidature se termine ici." },
 ];
 // Étape suivante et étape d'avant de chaque statut
 const SUIVANT = { envoye: ["relancee", "J'ai relancé"], a_relancer: ["relancee", "J'ai relancé"],
-  relancee: ["entretien", "J'ai un entretien"], entretien: ["reponse", "J'ai eu la réponse"] };
-const AVANT = { relancee: "envoye", entretien: "relancee", reponse: "entretien", acceptee: "reponse", refus: "reponse",
+  relancee: ["entretien", "J'ai un entretien"], a_repondre: ["entretien", "J'ai un entretien"], entretien: ["reponse", "J'ai eu la réponse"] };
+const AVANT = { relancee: "envoye", a_repondre: "envoye", entretien: "relancee", reponse: "entretien", acceptee: "reponse", refus: "reponse",
   bounce: "envoye" };
 // Tous les statuts, pour « Changer d'étape » (« envoye » : « Postulée » pour une offre)
 const LIBELLES = [["envoye", "Envoyée"], ["a_relancer", "À relancer"], ["relancee", "Relancée"],
-  ["entretien", "Entretien"], ["reponse", "Réponse, en attente de la suite"], ["acceptee", "Acceptée"],
+  ["a_repondre", "À répondre"], ["entretien", "Entretien"], ["reponse", "Réponse, en attente de la suite"], ["acceptee", "Acceptée"],
   ["refus", "Refusée"], ["bounce", "Adresse invalide"]];
 const ISSUES = { acceptee: ["Acceptée", "bien"], refus: ["Refusée", "refus"], bounce: ["Adresse invalide", "refus"] };
 const TYPES = { offre: "Offre", spontanee: "Entreprise" };

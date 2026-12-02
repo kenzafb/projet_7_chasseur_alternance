@@ -1,0 +1,15 @@
+[Unit]
+Description=Chasseur : relevé de la boîte de réception (réponses aux candidatures, D227)
+Documentation=file:%h/Bureau/workspace/chasseur/docs/DECISIONS.md
+# Lancé par chasseur-boite.timer. NON INSTALLÉ : à activer seulement après
+# validation de la mesure sur la vraie boîte (D227).
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Bureau/workspace/chasseur
+ExecStart=%h/Bureau/workspace/chasseur/venv/bin/python scripts/boite.py --utilisateur 1 --appliquer --telegram
+# 3 : campagne ou envoi en cours, le relevé attend l'heure suivante ; ce n'est pas un échec
+SuccessExitStatus=3
+TimeoutStartSec=30min
+MemoryMax=2G
+Nice=10

@@ -75,7 +75,7 @@ const deLOrigine = e => source === "all" || !Array.isArray(e.origines)
 const CLASSE_ORIGINE = { coeur: "chip--vert", transverse: "chip--gris", lba: "chip--lba" };
 const etiquettesOrigine = e => (e.origines || []).map(o =>
   ` <span class="chip ${CLASSE_ORIGINE[o.cle] || "chip--gris"}">${esc(o.texte)}</span>`).join("");
-const ETAPES_SUIVI = { envoye: "envoyée", a_relancer: "à relancer", relancee: "relancée", entretien: "entretien",
+const ETAPES_SUIVI = { envoye: "envoyée", a_relancer: "à relancer", relancee: "relancée", a_repondre: "à répondre", entretien: "entretien",
   reponse: "réponse reçue", acceptee: "acceptée", refus: "refusée", bounce: "adresse invalide" };
 let contactees = [];   // candidatures spontanées envoyées (suivi)
 

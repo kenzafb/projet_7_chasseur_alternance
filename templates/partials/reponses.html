@@ -1,0 +1,27 @@
+<!-- ════════════ PAGE RÉPONSES : réponses reçues aux candidatures spontanées (D227) ════════════ -->
+<section class="page" data-page-content="reponses">
+  <div class="cand-barre">
+    <label class="filtre filtre--ligne"><span>Catégorie</span>
+      <select class="filtre-menu" data-rep-categorie>
+        <option value="">Toutes</option>
+        <option value="positive">Positive ou entretien</option>
+        <option value="demande_infos">Demande d'informations</option>
+        <option value="redirection">Redirection</option>
+        <option value="refus">Refus</option>
+        <option value="autre">Autre</option>
+        <option value="a_trier">À trier à la main</option>
+        <option value="automatique">Réponses automatiques</option>
+        <option value="bounce">Adresses en échec</option>
+      </select></label>
+    <label class="filtre filtre--ligne"><span>Mode</span>
+      <select class="filtre-menu" data-rep-modes>
+        <option value="">Ce mode</option>
+        <option value="tous">Tous les modes</option>
+      </select></label>
+    <p class="cand-barre__aide">Seuls les mails rattachés à une candidature sont lus. Rien n'est envoyé sans toi.</p>
+  </div>
+  <p class="cand-message" data-rep-message role="status"></p>
+  <ul class="rep-liste" data-list="reponses">
+    <!-- réponses injectées par reponses.js -->
+  </ul>
+</section>
