@@ -423,6 +423,8 @@ class ReponseMail(Base):
     note_le       = Column(DateTime(timezone=True), default=maintenant_utc)
     # Actions à faire tirées du mail (D236) : [{"type": "lien" | "adresse", "valeur", "faite"}]
     actions       = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
+    # Vue par la notification groupée du relevé (D242) : jamais deux fois ; vide : pas encore
+    notifiee_le   = Column(DateTime(timezone=True), nullable=True)
 
     user = _relation_vers_user("reponses")
 

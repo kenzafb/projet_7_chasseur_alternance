@@ -191,32 +191,6 @@ def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = T
     return nouvelles
 
 
-def notifier(user_id: int, telegram) -> int:
-    """Message Telegram, une fois, pour chaque relance proposée pas encore
-    signalée. Sans le brouillon : l'entreprise, le mode, la date."""
-    from shared.telegram import ErreurTelegram
-    db = SessionLocal()
-    try:
-        a_dire = (db.query(Relance, Entreprise).join(Entreprise, Entreprise.id == Relance.entreprise_id)
-                    .filter(Relance.user_id == user_id, Relance.etat == PROPOSEE, Relance.notifiee_le.is_(None)).all())
-        n = 0
-        for rel, e in a_dire:
-            m = db.query(EntrepriseMode).filter_by(entreprise_id=e.id, mode=rel.mode).first()
-            quand = f" du {_jour_local(m.mail_envoye_le):%d/%m}" if m and m.mail_envoye_le else ""
-            try:
-                telegram.envoyer(f"🔁 Relance proposée : {e.nom_commercial or '?'} ({rel.mode}), candidature{quand} "
-                                 f"sans réponse depuis {config.RELANCE_JOURS} jours ouvrés.\n"
-                                 "Brouillon dans l'onglet Réponses : rien ne part sans ton clic.")
-            except ErreurTelegram:
-                break
-            rel.notifiee_le = maintenant_utc()
-            n += 1
-        db.commit()
-        return n
-    finally:
-        db.close()
-
-
 # ─── Interface ────────────────────────────────────────────────────────────────
 def lire(user_id: int, mode: str | None = None) -> list[dict]:
     db = SessionLocal()
