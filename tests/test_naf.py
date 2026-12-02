@@ -59,9 +59,16 @@ def test_secteurs_choisis_pour_indifferent_et_domaine_sans_correspondance():
     # Domaine sans correspondance : secteurs utilisés, en plus des cœurs des domaines couverts
     c = naf.secteurs_sirene(["J11", "C15"], ["86"], "NAFRev2")
     assert c["sans_correspondance"] == ["J11"] and c["secteurs"][0].startswith("86.") and len(c["coeurs"]) == 8
-    # Grand domaine : M18 cherché, le reste de M par les secteurs
+    # Grand domaine (D227) : aucun cœur ni transverse de M18, seulement les secteurs choisis
     c = naf.secteurs_sirene(["M"], [], "NAFRev2")
-    assert len(c["coeurs"]) == 18 and c["sans_correspondance"] == ["M"]
+    assert c["coeurs"] == [] and c["transverses"] == [] and c["sans_correspondance"] == ["M"]
+    # Profil job du 02/12 : grands domaines D, H, K, M, N et secteurs choisis
+    c = naf.secteurs_sirene(["D", "H", "K", "M", "N"], ["52", "53", "78", "80", "81", "82", "91", "93"], "NAFRev2")
+    assert c["coeurs"] == [] and c["transverses"] == [] and c["secteurs_requis"]
+    assert {s[:2] for s in c["secteurs"]} == {"52", "53", "78", "80", "81", "82", "91", "93"}
+    assert not {"62.01Z", "62.02A"} & set(c["secteurs"])
+    # M18 choisi lui-même : cœurs informatique, comme en stage
+    assert len(naf.secteurs_sirene(["M18"], [], "NAFRev2")["coeurs"]) == 18
     # Exclusions aussi pour une division entière, dans les deux nomenclatures
     assert "68.32B" not in naf.secteurs_sirene([], ["68"], "NAFRev2")["secteurs"]
     s2025 = naf.secteurs_sirene([], ["68"], "NAF2025")["secteurs"]

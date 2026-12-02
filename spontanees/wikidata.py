@@ -68,10 +68,17 @@ def precharger(sirens) -> int:
 
 
 def sites_wikidata(entreprise: dict) -> list[str]:
-    """Sites officiels déclarés dans Wikidata pour le SIREN de l'entreprise."""
+    """Sites officiels déclarés dans Wikidata pour le SIREN de l'entreprise,
+    ceux en .fr d'abord (D227) : Wikidata rend doctolib.de avant doctolib.fr,
+    et le premier site lisible est retenu sans autre preuve (D188)."""
     siren = _propre(entreprise.get("siren") or str((entreprise.get("_extra") or {}).get("siret") or "")[:9])
     if not siren:
         return []
     if siren not in _cache:
         precharger([siren])
-    return list(_cache.get(siren, []))
+    return sorted(_cache.get(siren, []), key=lambda url: not _en_fr(url))
+
+
+def _en_fr(url: str) -> bool:
+    hote = re.sub(r"^[a-z]+://", "", url.lower()).split("/")[0].split(":")[0]
+    return hote.endswith(".fr")

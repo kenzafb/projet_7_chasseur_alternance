@@ -7,6 +7,8 @@ Codes NAF cherchés sur Sirene pour un profil (SPEC_SOURCES section 4.1).
   fichier de données versionné) : secteurs cœurs, toutes tailles, et
   secteurs transverses, seulement pour les unités légales de 250 salariés
   et plus.
+- Grand domaine (une lettre) : jamais par la correspondance de ses domaines,
+  toujours par les secteurs choisis (D227).
 - Profil « indifférent », ou domaine sans correspondance : secteurs choisis
   directement dans le profil (divisions NAF à deux chiffres, les mêmes que
   le filtre « secteur de l'employeur » de France Travail), toutes leurs
@@ -31,7 +33,7 @@ from pathlib import Path
 
 from shared import referentiels
 from shared.config import BASE_DIR, nomenclature_naf
-from shared.domaines import domaines_du_grand_domaine, domaines_du_profil, est_grand_domaine, normaliser_domaines
+from shared.domaines import domaines_du_profil, est_grand_domaine, normaliser_domaines
 
 FICHIER = Path(__file__).resolve().parent / "referentiels" / "correspondance_naf.json"
 TABLE_INSEE = BASE_DIR / "docs" / "referentiels" / "insee" / "correspondance_naf_rev2_naf2025.csv"
@@ -118,21 +120,18 @@ def domaines_couverts() -> set[str]:
 
 
 def _domaines_cherches(code: str) -> list[str]:
-    """Domaines d'un code du profil qui ont une correspondance."""
-    if est_grand_domaine(code):
-        return [d for d in domaines_du_grand_domaine(code) if d in domaines_couverts()]
-    return [code] if code in domaines_couverts() else []
+    """Domaines d'un code du profil qui ont une correspondance : seulement un
+    domaine choisi lui-même (« M18 »). Un grand domaine (« M », Support à
+    l'entreprise) n'apporte pas les cœurs de ses domaines : le profil job qui
+    cochait « M » cherchait l'informatique et remplissait la limite avant ses
+    secteurs (D227). Il est cherché par les secteurs choisis."""
+    return [code] if not est_grand_domaine(code) and code in domaines_couverts() else []
 
 
 def domaines_sans_correspondance(codes) -> list[str]:
-    """Codes du profil pas entièrement couverts par la correspondance : un
-    domaine sans entrée, un grand domaine dont un domaine au moins n'en a pas."""
-    manquants = []
-    for c in normaliser_domaines(codes):
-        sous = domaines_du_grand_domaine(c) if est_grand_domaine(c) else [c]
-        if any(d not in domaines_couverts() for d in sous):
-            manquants.append(c)
-    return manquants
+    """Codes du profil cherchés par les secteurs choisis : un domaine sans
+    entrée dans la correspondance, ou un grand domaine (D227)."""
+    return [c for c in normaliser_domaines(codes) if not _domaines_cherches(c)]
 
 
 def _uniques(codes) -> list[str]:

@@ -107,6 +107,56 @@ newsletter
 unsubscribe
 desabonnement
 
+[mots_ecartes]
+# Mots qui écartent l'adresse où qu'ils soient dans la partie avant @ (D227) :
+# « contact-rgpd@ », « fr.privacy@ », « datenschutz@ » comme « presse@ ».
+# Un mot vaut comme mot entier (séparé par . - _ + ou un chiffre), pour la
+# partie avant @ sans séparateurs (« no-reply » -> « noreply »), et comme
+# début de celle-ci s'il a 6 lettres ou plus (« datenschutzbeauftragter »).
+# Données personnelles (fr, en, de, es, it, pt, nl)
+dpo
+rgpd
+gdpr
+dsgvo
+privacy
+privacidad
+privacidade
+riservatezza
+datenschutz
+dataprotection
+protectiondonnees
+protectiondesdonnees
+donneespersonnelles
+protecciondatos
+protezionedati
+gegevensbescherming
+# Juridique
+legal
+legale
+juridique
+juridico
+juridica
+recht
+rechtsabteilung
+# Technique et réponses impossibles
+abuse
+noreply
+donotreply
+nepasrepondre
+noresponder
+nonrispondere
+keineantwort
+webmaster
+postmaster
+hostmaster
+# Désabonnement
+unsubscribe
+desabonnement
+desinscription
+abmelden
+afmelden
+disiscrizione
+
 [fournisseurs_generiques]
 # Messageries et fournisseurs d'accès ou de sites grand public : une petite
 # entreprise s'en sert souvent, mais rien ne prouve que l'adresse est la

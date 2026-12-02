@@ -59,7 +59,7 @@ scripts/                Outils lancés à la main, jamais par l'application
   banc_ia/                Bancs de l'IA (analyse, emails, lettre), voir_texte_ia.py
   verifier_*.py, explorer_france_travail.py  Vérification des API ; sorties dans scripts/verifications/
   references/             Références annotées sans donnée personnelle (scraper_reference.json)
-  *.py de maintenance     Lecture seule par défaut, --appliquer pour écrire (revalider_emails_en_base,
+  *.py de maintenance     Lecture seule par défaut, --appliquer pour écrire (corriger_job_secteurs, revalider_emails_en_base,
                           completer_denominations, renommer_pieces_jointes, deplacer_lettres_pdf, remettre_a_zero,
                           completer_codes_rome...)
 tests/                  pytest, sous systemd-run MemoryMax=2G ; aucun appel réseau ni à la vraie base
