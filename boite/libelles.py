@@ -43,22 +43,22 @@ def _rien(*_a, **_k):
 def categorie_reponse(r) -> str:
     """Catégorie Gmail d'une réponse enregistrée (ligne de reponses), dans
     l'ordre : bounce ; à trier (seulement une décision à prendre : mode
-    inconnu, catégorie incertaine) ; répondue (j'ai déjà répondu, sans
-    action restante) ; positif ; refus ; action à faire (actions restantes,
-    redirection) ; à répondre ; automatique ; autre (réponse humaine sans
-    action). Le libellé attendu est recalculé à chaque relevé : si cette
+    inconnu, catégorie incertaine) ; positif ; refus (gardés même après ma
+    réponse) ; répondue (j'ai déjà répondu, sans action restante) ; action à
+    faire (actions restantes, redirection) ; à répondre ; automatique ; autre
+    (réponse humaine sans action). Le libellé attendu est recalculé à chaque relevé : si cette
     table change, les mails déjà libellés sont rerangés (D251)."""
     restantes = [a for a in (r.actions or []) if not a.get("faite")]
     if r.type == "bounce":
         return BOUNCE
     if r.etat == "a_trier" or not r.mode:
         return A_TRIER
-    if r.etat == "repondue" and not restantes:
-        return REPONDUE
     if r.type == "humaine" and (r.categorie == "positive" or r.statut_apres == "entretien"):
         return POSITIF
     if r.type == "humaine" and r.categorie == "refus":
         return REFUS
+    if r.etat == "repondue" and not restantes:
+        return REPONDUE
     if restantes or (r.type == "humaine" and r.etat != "repondue" and r.categorie == "redirection"):
         return ACTION
     if r.type == "humaine" and r.etat != "repondue" and (r.categorie == "demande_infos"

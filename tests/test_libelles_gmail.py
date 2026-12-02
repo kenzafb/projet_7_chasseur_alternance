@@ -253,7 +253,9 @@ def _r(**k):
     (_r(type="automatique"), L.AUTOMATIQUE),
     (_r(type="automatique", actions=[{"type": "adresse", "valeur": "x", "faite": False}]), L.ACTION),
     (_r(type="automatique", actions=[{"type": "adresse", "valeur": "x", "faite": True}]), L.AUTOMATIQUE),
-    (_r(categorie="demande_infos", etat="repondue"), L.REPONDUE), (_r(categorie="positive", etat="repondue"), L.REPONDUE),
+    (_r(categorie="demande_infos", etat="repondue"), L.REPONDUE), (_r(categorie="positive", etat="repondue"), L.POSITIF),
+    (_r(categorie="refus", etat="repondue"), L.REFUS), (_r(statut_apres="entretien", etat="repondue"), L.POSITIF),
+    (_r(categorie="positive", etat="repondue", actions=[{"type": "lien", "valeur": "x", "faite": False}]), L.POSITIF),
     (_r(categorie="redirection", etat="repondue"), L.REPONDUE),
     (_r(categorie="autre", etat="repondue", actions=[{"type": "lien", "valeur": "x", "faite": False}]), L.ACTION),
     (_r(categorie="autre"), L.AUTRE), (_r(categorie=""), L.AUTRE),
@@ -310,3 +312,26 @@ def test_reponse_deja_repondue_libellee_repondue_de_bout_en_bout(monde):
     L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
     assert libelles_de(s, monde.refus) == ["Chasseur/Stage/Répondue"]
     assert "Chasseur/Stage/R&AOk-pondue" in s.libelles_crees
+
+
+def test_ordre_d251():
+    """Bounce, À trier, Positif, Refus, Répondue, Action à faire, À répondre, Automatique, Autre."""
+    ordre = [(_r(type="bounce", etat="a_trier", categorie="positive"), L.BOUNCE),
+             (_r(etat="a_trier", categorie="positive"), L.A_TRIER),
+             (_r(categorie="positive", etat="repondue"), L.POSITIF),
+             (_r(categorie="refus", etat="repondue"), L.REFUS),
+             (_r(categorie="redirection", etat="repondue"), L.REPONDUE),
+             (_r(categorie="demande_infos", actions=[{"type": "lien", "valeur": "x", "faite": False}]), L.ACTION),
+             (_r(categorie="demande_infos"), L.A_REPONDRE),
+             (_r(type="automatique"), L.AUTOMATIQUE), (_r(categorie="autre"), L.AUTRE)]
+    for r, attendu in ordre:
+        assert L.categorie_reponse(r) == attendu
+
+
+def test_refus_repondu_garde_refus_de_bout_en_bout(monde):
+    s = monde.serveur
+    with SessionLocal() as db:
+        db.query(ReponseMail).update({ReponseMail.etat: "repondue"})
+        db.commit()
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert libelles_de(s, monde.refus) == [REFUS]
