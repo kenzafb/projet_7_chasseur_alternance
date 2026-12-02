@@ -6,8 +6,27 @@ mode et son journal, relus dans l'interface.
 """
 
 from database.connexion import SessionLocal
-from database.dates import JOUR_HEURE, en_texte, maintenant_affichage, maintenant_utc
+from database.dates import JOUR_HEURE, depuis_base, en_texte, fuseau_affichage, maintenant_affichage, maintenant_utc
 from database.models import Campagne
+
+
+def interrompre_restees(user_id: int) -> list[dict]:
+    """Campagnes restées « en cours » (processus tué, PC éteint ou redémarré
+    en pleine campagne) : passées « interrompue » et rendues pour être
+    signalées (D226) : {debut (heure d'affichage), derniere (dernière ligne
+    du journal), bilan}. L'appelant tient le verrou de la campagne."""
+    db = SessionLocal()
+    try:
+        restees = db.query(Campagne).filter_by(user_id=user_id, etat="en_cours").order_by(Campagne.id).all()
+        out = [{"debut": depuis_base(c.debut).astimezone(fuseau_affichage()) if c.debut else None,
+                "derniere": ((c.journal or "").strip().splitlines() or [""])[-1], "bilan": c.bilan or {}}
+               for c in restees]
+        for c in restees:
+            c.etat, c.fin = "interrompue", maintenant_utc()
+        db.commit()
+        return out
+    finally:
+        db.close()
 
 
 def ouvrir(user_id: int) -> int:

@@ -235,6 +235,10 @@ def dossiers_temporaires(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "UPLOADS_DIR", tmp_path / "uploads")
     monkeypatch.setattr(config, "VERROUS_DIR", tmp_path / "verrous")
     monkeypatch.setattr(config, "QUOTAS_DIR", tmp_path / "quotas")     # compteurs Jooble (D223)
+    monkeypatch.setattr(config, "CAMPAGNE_DIR", tmp_path / "campagne")  # message en attente (D226)
+    # État de NetworkManager (D226) : jamais lu pendant les tests
+    from shared import reseau
+    monkeypatch.setattr(reseau, "_etat_systeme", lambda: "")
     # Jamais de vrai message Telegram ni de vraie extinction (D213)
     from shared import extinction, telegram
     def interdit(*a, **k):
