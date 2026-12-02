@@ -75,7 +75,7 @@ def test_requete_et_pages(cle):
     assert bilan["requetes"] == 2 and len(bilan["offres"]) == 21 and bilan["arret"] == ""
     url, corps = faux.demandes[0]
     assert url == "https://jooble.org/api/" + CLE
-    assert corps == {"keywords": "stage informatique", "location": "Île-de-France", "page": 1, "ResultOnPage": 20}
+    assert corps == {"keywords": "stage informatique", "location": "Paris", "page": 1, "ResultOnPage": 20}   # D246
     assert faux.demandes[1][1]["page"] == 2
     assert quotas.etat("jooble")["appels"] == 2
 
@@ -173,7 +173,7 @@ def test_requete_jooble_org_post_json_user_agent_honnete(cle):
     assert q.method == "POST" and q.url == f"https://jooble.org/api/{CLE}"
     assert q.headers["Content-Type"] == "application/json" and q.headers["Accept"] == "application/json"
     assert q.headers["User-Agent"].startswith("Chasseur/") and "python-requests/" not in q.headers["User-Agent"].split(" (")[0]
-    assert json_mod.loads(q.body) == {"keywords": "stage informatique", "location": "Île-de-France", "page": 1,
+    assert json_mod.loads(q.body) == {"keywords": "stage informatique", "location": "Paris", "page": 1,
                                       "ResultOnPage": 20}
 
 
@@ -251,3 +251,43 @@ def test_lieu_par_commune_code_postal_departement_ou_mention(lieu, titre, extrai
 def test_mode_par_le_titre_le_type_et_l_extrait(titre, extrait, type_, mode, attendu):
     from shared.sources_offres import offre_du_mode
     assert offre_du_mode(titre, extrait, type_, mode) is attendu
+
+
+# ─── D246 : lieux de la recherche (JOOBLE_LIEUX, défaut Paris), 3 requêtes au plus ─
+def test_lieux_par_defaut_paris_et_reglage(monkeypatch):
+    assert config.jooble_lieux() == ["Paris"]
+    monkeypatch.setenv("JOOBLE_LIEUX", " Paris , Nanterre,,Paris ")
+    assert config.jooble_lieux() == ["Paris", "Nanterre"]
+
+
+def test_recherche_trois_requetes_au_plus_tous_lieux_confondus(cle, monkeypatch):
+    monkeypatch.setenv("JOOBLE_PLAFOND_JOUR", "80")
+    monkeypatch.setenv("JOOBLE_LIEUX", "Paris,Nanterre")
+    profil = {"recherche": {"mots_cles_sources": "stage informatique, stage développeur"}}
+    faux = FausseJooble(pages=[[job(i + 100 * p) for i in range(20)] for p in range(10)])
+    b = jooble.rechercher(profil, "stage", session=faux)
+    assert b["requetes"] == 3 == len(faux.demandes) and b["lieux"] == ["Paris", "Nanterre"]
+    assert [d[1]["location"] for d in faux.demandes] == ["Paris"] * 3      # pages pleines : on reste sur le premier
+    faux2 = FausseJooble(pages=[[job(1)], [job(2)], [job(3)], [job(4)]])
+    b2 = jooble.rechercher(profil, "stage", session=faux2)
+    assert [(d[1]["location"], d[1]["keywords"]) for d in faux2.demandes] == [
+        ("Paris", "stage informatique"), ("Paris", "stage développeur"), ("Nanterre", "stage informatique")]
+    assert b2["requetes"] == 3 and quotas.etat("jooble")["appels"] == 6
+
+
+def test_recherche_respecte_le_plafond_du_jour(cle):
+    quotas.prendre("jooble", 5) and quotas.prendre("jooble", 5) and quotas.prendre("jooble", 5) \
+        and quotas.prendre("jooble", 5)                               # 4 sur 5 déjà pris aujourd'hui
+    profil = {"recherche": {"mots_cles_sources": "stage informatique, stage développeur, stage réseaux"}}
+    faux = FausseJooble(pages=[[job(1)], [job(2)], [job(3)]])
+    b = jooble.rechercher(profil, "stage", session=faux)
+    assert b["requetes"] == 1 == len(faux.demandes) and "plafond du jour atteint" in b["arret"]
+
+
+def test_meme_filtre_que_la_mesure_sur_les_reponses_paris(cle):
+    """Une offre « France » qui nomme une commune d'Île-de-France dans l'extrait est gardée,
+    une offre « France » sans lieu ne l'est pas : le filtre de normaliser (D244)."""
+    situee = {**job(1, lieu="France"), "snippet": "Stage de 6 mois, poste basé à Nanterre."}
+    vague = {**job(2, lieu="France"), "snippet": "Stage de 6 mois, télétravail possible."}
+    b = jooble.rechercher(PROFIL, "stage", session=FausseJooble(pages=[[situee, vague]]))
+    assert [o["lieu"] for o in b["offres"]] == ["92 - Nanterre"] and b["hors_mode_ou_lieu"] == 1

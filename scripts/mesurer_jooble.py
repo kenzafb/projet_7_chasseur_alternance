@@ -126,7 +126,7 @@ def main(argv=None) -> int:
     ap.add_argument("--user", type=int, required=True)
     ap.add_argument("--base")
     ap.add_argument("--modes", default="stage,job")
-    ap.add_argument("--lieux", default="Île-de-France", help="lieux essayés, séparés par des virgules")
+    ap.add_argument("--lieux", default="", help="lieux essayés, séparés par des virgules (défaut : JOOBLE_LIEUX, sinon Paris)")
     ap.add_argument("--requetes", type=int, default=12, help="requêtes au plus par mode (défaut 12)")
     args = ap.parse_args(argv)
     from shared import config, quotas
@@ -143,7 +143,7 @@ def main(argv=None) -> int:
         profil = profil_du_mode(mode, args.user, args.base)
         ft = offres_ft_en_base(args.user, mode, args.base)
         print(f"\n=== {mode} : {len(ft)} offres France Travail en base")
-        sortie["modes"][mode] = mesurer_mode(mode, profil, [l.strip() for l in args.lieux.split(",") if l.strip()],
+        sortie["modes"][mode] = mesurer_mode(mode, profil, [l.strip() for l in args.lieux.split(",") if l.strip()] or config.jooble_lieux(),
                                              args.requetes, cles_france_travail(ft), brut, print)
         sortie["modes"][mode]["offres_france_travail_en_base"] = len(ft)
         r = sortie["modes"][mode]

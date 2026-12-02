@@ -53,8 +53,8 @@ def rechercher(user_id: int, mode: str, profil: dict, reste: int, log=journalise
         from offres import jooble
         log("🔍 Recherche Jooble démarrée")
         bilan = jooble.rechercher(profil, mode, log=log, session=session)
-        log(f"  Jooble : {bilan['recues']} offres reçues en {bilan['requetes']} requêtes, "
-            f"{len(bilan['offres'])} du mode en Île-de-France")
+        log(f"  Jooble ({', '.join(bilan['lieux'])}) : {bilan['recues']} offres reçues en {bilan['requetes']} "
+            f"requêtes, {len(bilan['offres'])} du mode en Île-de-France")
         total += _ecrire(user_id, mode, profil, bilan["offres"], reste - total, deja, cles, log, "Jooble")
     if "ats" in sources and reste - total > 0:
         from database.entreprises_db import entreprises_avec_ats

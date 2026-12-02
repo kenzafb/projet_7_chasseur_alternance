@@ -241,6 +241,9 @@ def geocodage_url() -> str:
 # Hôte jooble.org (D243) : fr.jooble.org répond 403 à l'API, même avec une clé valide
 JOOBLE_URL_DEFAUT = "https://jooble.org/api/"
 JOOBLE_PLAFOND_JOUR_DEFAUT = 80
+# Lieux envoyés à Jooble (D246) : « Paris » ramène des offres situées ; « Île-de-France »
+# ne ramenait que des offres « France », sans commune (mesures du 2026-12-02)
+JOOBLE_LIEUX_DEFAUT = ["Paris"]
 
 
 def jooble_cle() -> str:
@@ -249,6 +252,12 @@ def jooble_cle() -> str:
 
 def jooble_url() -> str:
     return (os.getenv("JOOBLE_URL", "").strip() or JOOBLE_URL_DEFAUT).rstrip("/") + "/"
+
+
+def jooble_lieux() -> list[str]:
+    """Lieux de la recherche Jooble (JOOBLE_LIEUX, séparés par des virgules), défaut Paris."""
+    lieux = [" ".join(x.split()) for x in os.getenv("JOOBLE_LIEUX", "").split(",") if x.strip()]
+    return list(dict.fromkeys(lieux)) or list(JOOBLE_LIEUX_DEFAUT)
 
 
 def jooble_plafond_jour() -> int:

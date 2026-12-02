@@ -34,11 +34,12 @@ from shared.sources_offres import html_en_texte, localiser_offre, offre_du_mode
 
 SOURCE = "jooble"
 LIBELLE = "Jooble"
-LIEU_RECHERCHE = "Île-de-France"
+LIEU_RECHERCHE = "Paris"   # défaut d'appeler ; la recherche suit config.jooble_lieux() (D246)
 RESULTATS_PAR_PAGE = 20
 DELAI_S = 20
-# Requêtes au plus par recherche (dans la limite du quota du jour)
-REQUETES_PAR_RECHERCHE = 10
+# Requêtes au plus par mode et par recherche, tous lieux et mots-clés confondus,
+# dans la limite du plafond du jour (D246)
+REQUETES_PAR_RECHERCHE = 3
 ENTETES = {"User-Agent": "Chasseur/1.0 (outil personnel de recherche d'emploi; python-requests)",
            "Content-Type": "application/json", "Accept": "application/json"}
 
@@ -150,16 +151,20 @@ def normaliser(job: dict, mode: str, exiger_lieu: bool = True) -> dict | None:
 
 
 def rechercher(profil: dict, mode: str, max_requetes: int = REQUETES_PAR_RECHERCHE, log=journaliser,
-               session=None) -> dict:
+               session=None, lieux: list[str] | None = None) -> dict:
     """Offres du mode en Île-de-France : {"offres", "requetes", "recues",
-    "hors_mode_ou_lieu", "arret" (raison d'un arrêt avant la fin, "")}."""
-    bilan = {"offres": [], "requetes": 0, "recues": 0, "hors_mode_ou_lieu": 0, "arret": ""}
+    "hors_mode_ou_lieu", "lieux", "arret" (raison d'un arrêt avant la fin, "")}.
+    Chaque lieu (config.jooble_lieux(), défaut Paris) avec chaque mot-clé,
+    au plus max_requetes en tout ; même filtre que scripts/mesurer_jooble.py
+    (normaliser : mode et lieu, D244)."""
+    lieux = lieux or config.jooble_lieux()
+    bilan = {"offres": [], "requetes": 0, "recues": 0, "hors_mode_ou_lieu": 0, "lieux": lieux, "arret": ""}
     vus = set()
-    for mots in mots_cles(profil, mode):
+    for lieu, mots in [(lieu, mots) for lieu in lieux for mots in mots_cles(profil, mode)]:
         page = 1
         while bilan["requetes"] < max_requetes:
             try:
-                donnees = appeler(mots, page, session=session)
+                donnees = appeler(mots, page, session=session, lieu=lieu)
             except (QuotaJooble, CleRefusee) as e:
                 bilan["arret"] = str(e)
                 log(f"  ⚠️  Jooble : {e}")
