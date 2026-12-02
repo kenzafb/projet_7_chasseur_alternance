@@ -253,7 +253,11 @@ def _r(**k):
     (_r(type="automatique"), L.AUTOMATIQUE),
     (_r(type="automatique", actions=[{"type": "adresse", "valeur": "x", "faite": False}]), L.ACTION),
     (_r(type="automatique", actions=[{"type": "adresse", "valeur": "x", "faite": True}]), L.AUTOMATIQUE),
-    (_r(categorie="demande_infos", etat="repondue"), L.A_TRIER), (_r(categorie="autre"), L.A_TRIER),
+    (_r(categorie="demande_infos", etat="repondue"), L.REPONDUE), (_r(categorie="positive", etat="repondue"), L.REPONDUE),
+    (_r(categorie="redirection", etat="repondue"), L.REPONDUE),
+    (_r(categorie="autre", etat="repondue", actions=[{"type": "lien", "valeur": "x", "faite": False}]), L.ACTION),
+    (_r(categorie="autre"), L.AUTRE), (_r(categorie=""), L.AUTRE),
+    (_r(categorie="autre", etat="a_trier"), L.A_TRIER), (_r(categorie="positive", mode=""), L.A_TRIER),
 ])
 def test_categorie_de_chaque_reponse(r, attendu):
     assert L.categorie_reponse(r) == attendu
@@ -265,3 +269,44 @@ def test_libelle_et_utf7():
     assert utf7_imap("Chasseur/Stage/À répondre") == "Chasseur/Stage/&AMA- r&AOk-pondre"
     for t in ("Chasseur/Job/Envoyés", "A&B", "Action à faire"):
         assert depuis_utf7_imap(utf7_imap(t)) == t
+
+
+def test_a_trier_reserve_aux_decisions_a_prendre():
+    """« À trier » : seulement mode inconnu ou catégorie incertaine (état a_trier)."""
+    for r in (_r(categorie="autre"), _r(categorie="demande_infos", etat="repondue"), _r(type="automatique")):
+        assert L.categorie_reponse(r) != L.A_TRIER
+
+
+def test_repondue_et_autre_libelles():
+    assert L.libelle("stage", L.REPONDUE) == "Chasseur/Stage/Répondue"
+    assert L.libelle("job", L.AUTRE) == "Chasseur/Job/Autre"
+
+
+def test_table_changee_les_mails_deja_libelles_sont_reranges(monde, monkeypatch):
+    """La catégorie en base ne change pas ; seule la table de correspondance
+    change : le relevé horaire rerange quand même (libellé attendu recalculé)."""
+    s = monde.serveur
+    monkeypatch.setenv("BOITE_LIBELLES_GMAIL", "true")
+    assert L.ranger_au_fil_de_l_eau(monde.uid, fabrique=s.fabrique)["ranges"] == 2
+    assert libelles_de(s, monde.refus) == [REFUS]
+    s.commandes.clear()
+    assert L.ranger_au_fil_de_l_eau(monde.uid, fabrique=s.fabrique)["ranges"] == 0 and s.commandes == []
+    ancienne = L.categorie_reponse
+    monkeypatch.setattr(L, "categorie_reponse", lambda r: "Refus définitif" if ancienne(r) == L.REFUS else ancienne(r))
+    r = L.ranger_au_fil_de_l_eau(monde.uid, fabrique=s.fabrique)
+    assert r["ranges"] == 1 and r["archives"] == 0                    # déjà archivé : pas de nouvel archivage
+    assert libelles_de(s, monde.refus) == ["Chasseur/Stage/Refus définitif"]
+    assert libelles_de(s, monde.envoi) == ["\\Sent", ENVOYES]           # libellé attendu inchangé : pas touché
+    with SessionLocal() as db:
+        ligne = db.query(LibelleGmail).filter_by(message_id=_mid(s, monde.refus)).one()
+        assert (ligne.libelle, ligne.archive) == ("Chasseur/Stage/Refus définitif", True)
+
+
+def test_reponse_deja_repondue_libellee_repondue_de_bout_en_bout(monde):
+    s = monde.serveur
+    with SessionLocal() as db:
+        db.query(ReponseMail).update({ReponseMail.etat: "repondue", ReponseMail.categorie: "demande_infos"})
+        db.commit()
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert libelles_de(s, monde.refus) == ["Chasseur/Stage/Répondue"]
+    assert "Chasseur/Stage/R&AOk-pondue" in s.libelles_crees
