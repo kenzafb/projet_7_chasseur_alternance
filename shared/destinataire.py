@@ -8,7 +8,8 @@ adresses validées (shared/validation_emails.emails_valides), sans IA :
   2. contact général (contact@, accueil@, info@, bonjour@, hello@) ;
   3. toute autre adresse validée.
 
-Dans un rang, une adresse française (mot « fr », « france » ou « paris »
+Une adresse « confirmée » (elle a reçu une réponse humaine, D232) passe
+avant tous les rangs. Dans un rang, une adresse française (mot « fr », « france » ou « paris »
 dans la partie avant @, ou domaine en .fr) d'abord, puis l'ordre trouvé.
 Une variante d'un autre pays ou d'une autre langue (« contact-uk@ »,
 « kontakt@ », « info@acme.de ») est écartée du choix dès qu'une autre
@@ -23,8 +24,9 @@ Listes : sections [destinataire_recrutement], [destinataire_generique] et
 
 from shared.validation_emails import _mots, contient_mot, regles
 
-RECRUTEMENT, GENERIQUE, AUTRE, MAIN = "recrutement", "generique", "autre", "manuel"
+RECRUTEMENT, GENERIQUE, AUTRE, MAIN, CONFIRMEE = "recrutement", "generique", "autre", "manuel", "confirmee"
 RAISONS = {
+    CONFIRMEE: "adresse confirmée par une réponse reçue",
     RECRUTEMENT: "adresse de recrutement",
     GENERIQUE: "contact général",
     AUTRE: "seule adresse validée hors recrutement et contact général",
@@ -65,16 +67,24 @@ def etrangere(adresse: str) -> bool:
     return bool(pays & set(_mots(local))) or domaine.rsplit(".", 1)[-1] in pays
 
 
-def choisir(valides, choisie: str | None = None) -> dict:
+def confirmees_de(extra: dict | None) -> set[str]:
+    """Adresses confirmées d'une entreprise (extra.validation_emails, D232)."""
+    return {a.lower() for a, v in ((extra or {}).get("validation_emails") or {}).items() if v == CONFIRMEE}
+
+
+def choisir(valides, choisie: str | None = None, confirmees=()) -> dict:
     """{"adresse", "rang", "raison", "secours" [adresses, dans l'ordre],
-    "ecartees" [(adresse, raison)]} ; adresse None sans adresse validée."""
+    "ecartees" [(adresse, raison)]} ; adresse None sans adresse validée.
+    confirmees : adresses qui ont reçu une réponse humaine, préférées."""
+    confirmees = {a.strip().lower() for a in confirmees or ()}
     valides = list(dict.fromkeys(a.strip().lower() for a in valides or [] if a and a.strip()))
     ecartees = []
     if any(not etrangere(a) for a in valides):
-        ecartees = [(a, RAISON_ETRANGERE) for a in valides if etrangere(a)]
+        ecartees = [(a, RAISON_ETRANGERE) for a in valides if etrangere(a) and a not in confirmees]
     candidates = [a for a in valides if a not in dict(ecartees)]
     ordre = {RECRUTEMENT: 0, GENERIQUE: 1, AUTRE: 2}
-    classees = sorted(candidates, key=lambda a: (ordre[rang(a)], not francaise(a), candidates.index(a)))
+    classees = sorted(candidates, key=lambda a: (a not in confirmees, ordre[rang(a)], not francaise(a),
+                                                 candidates.index(a)))
     choisie = (choisie or "").strip().lower()
     if choisie and choisie in valides:
         reste = [a for a in classees if a != choisie]
@@ -83,6 +93,9 @@ def choisir(valides, choisie: str | None = None) -> dict:
     if not classees:
         return {"adresse": None, "rang": None, "raison": "", "secours": [], "ecartees": ecartees}
     premiere = classees[0]
+    if premiere in confirmees:
+        return {"adresse": premiere, "rang": CONFIRMEE, "raison": RAISONS[CONFIRMEE], "secours": classees[1:],
+                "ecartees": ecartees}
     raison = RAISONS[rang(premiere)] + (" en français" if francaise(premiere) and len(classees) > 1 else "")
     return {"adresse": premiere, "rang": rang(premiere), "raison": raison, "secours": classees[1:],
             "ecartees": ecartees}
