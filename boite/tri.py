@@ -7,8 +7,10 @@ un bounce ou une réponse automatique (le code suffit).
 
 Tri : catégorie (positive, refus, demande_infos, redirection, autre) et
 phrase du mail qui la justifie. La phrase doit se trouver dans le mail
-(espaces, casse et apostrophes mis à part) ; sinon, comme pour une
-catégorie hors liste ou une IA en panne : « à trier à la main ».
+(espaces, casse, accents, apostrophes, guillemets et entités HTML mis à
+part), ou au moins 80 % de ses mots s'y suivre d'un seul tenant ;
+sinon, comme pour une catégorie hors liste ou une IA en panne : « à trier
+à la main ».
 
 Brouillon (positive, demande_infos, redirection) : contrôle anti-invention
 (D221) contre le profil du mode de la candidature et le mail reçu, un second
@@ -17,6 +19,7 @@ typographie française (D222). Jamais envoyé : copié ou déposé dans les
 brouillons Gmail à la demande.
 """
 
+import html
 import re
 import unicodedata
 
@@ -29,14 +32,48 @@ LIBELLES = {"positive": "positive ou entretien", "refus": "refus", "demande_info
 LONGUEUR_PHRASE_MIN = 8
 
 
+SEUIL_MOTS_SUIVIS = 0.8
+_APOSTROPHES = str.maketrans({"’": "'", "‘": "'", "ʼ": "'", "´": "'", "`": "'"})
+
+
 def _norm(texte: str) -> str:
-    t = unicodedata.normalize("NFKC", texte or "").lower().replace("’", "'").replace(" ", " ")
-    return " ".join(re.sub(r"[«»\"“”]", " ", t).split())
+    """Comparaison tolérante : entités HTML, casse, accents, apostrophes,
+    guillemets, espaces et retours à la ligne mis à part."""
+    t = html.unescape(texte or "")
+    t = unicodedata.normalize("NFKD", t.translate(_APOSTROPHES))
+    t = "".join(c for c in t if not unicodedata.combining(c)).lower()
+    t = re.sub(r"[«»\"“”„‟‹›]", " ", t)
+    return " ".join(t.split())
+
+
+def _mots(texte: str) -> list[str]:
+    return re.findall(r"\w+", _norm(texte))
+
+
+def plus_longue_suite(mots: list[str], dans: list[str]) -> int:
+    """Nombre de mots de `mots` qui se suivent, d'un seul tenant, dans `dans`."""
+    meilleur, precedent = 0, [0] * (len(dans) + 1)
+    for m in mots:
+        courant = [0] * (len(dans) + 1)
+        for j, d in enumerate(dans, 1):
+            if m == d:
+                courant[j] = precedent[j - 1] + 1
+                meilleur = max(meilleur, courant[j])
+        precedent = courant
+    return meilleur
 
 
 def phrase_presente(phrase: str, texte: str) -> bool:
-    p = _norm(phrase).strip(" .;:!?")
-    return len(p) >= LONGUEUR_PHRASE_MIN and p in _norm(texte)
+    """La phrase est dans le mail, à la normalisation près (_norm), ou au
+    moins SEUIL_MOTS_SUIVIS de ses mots s'y suivent d'un seul tenant (l'IA
+    abrège ou corrige parfois un mot)."""
+    p = _norm(phrase).strip(" .;:!?,")
+    if len(p) < LONGUEUR_PHRASE_MIN:
+        return False
+    if p in _norm(texte):
+        return True
+    mots = _mots(p)
+    return bool(mots) and plus_longue_suite(mots, _mots(texte)) >= SEUIL_MOTS_SUIVIS * len(mots)
 
 
 def messages_tri(texte: str) -> list[dict]:

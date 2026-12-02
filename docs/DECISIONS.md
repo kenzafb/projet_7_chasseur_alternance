@@ -1348,3 +1348,10 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
   Le gain est toute la préparation du job, faite pendant l'envoi du stage (plus long qu'elle). Une préparation plus longue que l'envoi ne gagnerait que la durée de l'envoi.
 - Tests : `tests/test_envoi_parallele.py` (14, dont la mesure longue, sautée sauf `MESURE_LONGUE=1`) ; `tests/test_campagne.py` : deux tests adaptés (l'envoi tourne dans son fil : le faux SMTP attend que la boucle ait réagi).
 
+### D231. Phrase de justification du tri comparée avec tolérance
+
+- **Constat** : sur les 10 réponses humaines de la mesure du 02/12, 6 restaient « à trier à la main » pour « justification absente » alors que la catégorie était juste (7 sur 13 avec les réponses déjà faites) : la phrase recopiée par l'IA différait du mail par une apostrophe, un accent, une entité HTML ou un retour à la ligne.
+- **Règle** (`boite/tri.phrase_presente`) : phrase et mail normalisés (entités HTML, casse, accents, apostrophes ’ ‘ ' et guillemets, espaces et retours à la ligne), puis phrase acceptée si elle est dans le mail, ou si au moins 80 % de ses mots s'y suivent d'un seul tenant (`plus_longue_suite`). Toujours au moins 8 caractères.
+- **Mesure** (phrases et catégories enregistrées par `boite.py --appliquer`, base en lecture seule, annotations du CSV) : 10 réponses humaines, 4 acceptées avant, 9 après ; la 10ᵉ (31 mots sur 51 à la suite) reste à trier. Parmi les 9, **une mauvaise catégorie acceptée** : La Poste Telecom, « redirection » au lieu de « autre » (service des réquisitions judiciaires), avec une phrase réellement présente : la vérification de la phrase prouve que l'IA cite le mail, pas qu'elle le classe bien. Réponses déjà faites : 2 sur 3 avant, 3 sur 3 après, toutes justes.
+- Tests : `tests/test_tri_justification.py` (7).
+
