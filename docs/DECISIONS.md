@@ -1603,3 +1603,12 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
   - Mode test du compte : rien n'est noté en base, l'adresse est seulement écartée pour ce lancement.
 - **Raison affichée** : « Invalide : adresse (domaine inexistant (DNS)) » dans Spontanées, au lieu de « Revenue invalide : adresse » ; les invalides par bounce montrent aussi leur raison.
 - **Mesure en lecture seule** (vraie base, `scripts/mesurer_mx.py`, sans cache) : 949 adresses, 555 domaines ; 539 avec MX, 7 avec A seulement, 9 inexistants, 0 panne. Les 10 adresses déjà invalidées par un bounce « domaine introuvable » sont toutes sur ces domaines inexistants (10 sur 10) ; les 86 autres adresses invalides (adresse inexistante, boîte désactivée, non destinée...) sont sur des domaines valides : aucun faux positif. Les 9 domaines inexistants ressemblent à des erreurs d'extraction (akur8.the, front.since, risk.the, digitalcook.ea...). Aucune entreprise à envoyer en ce moment : effet immédiat nul.
+
+### D253. Export du suivi des candidatures et des réponses (CSV, XLSX)
+
+- **Quoi** : page Candidatures, « Exporter en CSV » et « Exporter en XLSX », pour le mode de la page ou « Tous les modes » (`GET /api/suivi/export?format=csv|xlsx&tous_modes=true`, lecture seule). Une ligne par candidature, lue par `database/suivi_db.lire_suivi` comme le tableau : offres postulées et candidatures spontanées envoyées.
+- **Colonnes** : Mode, Type, Entreprise, Poste, Adresse visée, Date d'envoi, Statut (libellés du tableau, « Postulée » pour une offre), Dernière réponse (date et heure de Paris), Catégorie de la réponse (bounce avec sa raison ; « déjà répondu » noté), Action à faire, Relance (proposée le, envoyée le, écartée).
+- **Action à faire** : les mêmes que le message Telegram (D242, `boite/notifications.categorie_et_actions`) pour les réponses qui demandent quelque chose de moi, puis « relance proposée, à valider », ou « à relancer » sans relance proposée.
+- **Jamais** le texte d'un mail, un brouillon de réponse ou de relance.
+- **CSV** : UTF-8 avec BOM, séparateur « ; » ; une cellule qui commence par = + - @ est précédée d'une apostrophe (jamais lue comme une formule). **XLSX** : écrit sans nouvelle dépendance (Office Open XML minimal, chaînes en ligne, aucune formule), en-tête en gras et figé, filtre automatique.
+- **Mesure** (vraie base, lecture seule, tous modes) : 502 lignes (alternance 415, stage 87), 180 avec une réponse, 45 avec une action à faire ; le XLSX relu par LibreOffice donne exactement les mêmes cellules que le CSV.

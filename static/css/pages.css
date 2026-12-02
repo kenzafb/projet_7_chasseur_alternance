@@ -714,3 +714,5 @@
 .rep-stats { border-collapse: collapse; width: 100%; font-size: .92rem; margin-top: 8px; }
 .rep-stats th, .rep-stats td { border-bottom: 1px solid var(--bordure, #ddd); padding: 4px 6px; text-align: right; }
 .rep-stats th:first-child, .rep-stats td:first-child { text-align: left; }
+/* Export du suivi (D253) */
+.cand-export { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
