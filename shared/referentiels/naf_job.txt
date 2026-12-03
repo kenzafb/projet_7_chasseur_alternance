@@ -25,15 +25,18 @@ K = 80 81 88 96
 # Support à l'entreprise : agences d'emploi et d'intérim, services
 # administratifs (secrétariat, centres d'appels)
 M = 78 82
-# Transport et logistique : transports terrestres, entreposage, courrier
-N = 49 52 53
+# Transport et logistique : entreposage, courrier (pas 49, transports
+# terrestres : surtout des postes de chauffeur, pas de permis, D260)
+N = 52 53
 
 [exclus]
 # Débits de boissons (bars, cafés, discothèques avec boissons)
 56.30Z
 # Boissons alcoolisées : production, gros, détail
 11.01Z 11.02A 11.02B 11.03Z 11.04Z 11.05Z 11.06Z 46.34Z 47.25Z
-# Viande de boucherie et charcuterie (porc)
+# Viande de boucherie et charcuterie (porc) : abattage, charcuterie
+# industrielle (préparation industrielle 10.13A, charcuterie 10.13B),
+# commerce de boucherie-charcuterie
 10.11Z 10.13A 10.13B 47.22Z
 # Tabac
 12.00Z 46.35Z 47.26Z

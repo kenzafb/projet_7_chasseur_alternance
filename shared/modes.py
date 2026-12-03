@@ -34,10 +34,11 @@ MODES = {
         "ft_exclure_alternance": True,    # les contrats d'alternance en CDD sont écartés
         "limite_lot": 100,                # analyse 100 offres par run (le reste aux runs suivants)
         # Sirene (D259) : codes NAF des grands domaines et exclusions du job
-        # (naf_job.txt), ni syndicat de copropriété (catégorie juridique 91)
-        # ni unité sans salarié, 10 à 249 salariés d'abord, une part égale
+        # (naf_job.txt), ni syndicat de copropriété (catégorie juridique 91),
+        # ni administration publique (7, D260), ni unité sans salarié, 10 à
+        # 249 salariés d'abord, une part égale
         # pour chaque département ; recherche web réduite pour les moins de 10
-        "sirene": {"naf_job": True, "categories_juridiques_exclues": ["91"], "sans_salarie_exclu": True,
+        "sirene": {"naf_job": True, "categories_juridiques_exclues": ["91", "7"], "sans_salarie_exclu": True,
                    "tailles_d_abord": ["10_49", "50_249"], "par_departement": True},
         "sites_recherche_tpe": 2,
     },

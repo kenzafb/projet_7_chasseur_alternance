@@ -38,10 +38,21 @@ def test_grands_domaines_apportent_leurs_divisions_en_job_seulement():
     assert "62.01Z" not in job["secteurs"]                                 # M n'apporte pas l'informatique
 
 
+def test_n_sans_transports_terrestres():
+    """D260 : pas de permis, la division 49 (surtout des chauffeurs) n'est pas cherchée."""
+    assert naf.divisions_grands_domaines(["N"]) == ["52", "53"]
+    codes = naf.secteurs_sirene(["N"], [], "NAFRev2", job=True)["secteurs"]
+    assert "52.29A" in codes and "53.20Z" in codes and not any(c.startswith("49.") for c in codes)
+
+
 def test_exclusions_du_job():
     rev2, n25 = naf.exclus_job("NAFRev2"), naf.exclus_job("NAF2025")
     assert {"56.30Z", "47.25Z", "47.26Z", "92.00Z", "10.13A", "49.42Z", "64.19Z", "43.99C"} <= rev2
     assert {"56.30Y", "10.13G", "10.13H"} <= n25 and "10.89Y" not in n25   # cible d'une autre classe : gardée
+    # Charcuterie industrielle et commerce de boucherie-charcuterie (D260)
+    assert {"10.13A", "10.13B", "10.11Z", "47.22Z"} <= rev2
+    codes = naf.secteurs_sirene(["H"], [], "NAFRev2", job=True)["secteurs"]
+    assert "10.13A" not in codes and "10.13B" not in codes and "10.12Z" in codes
     codes = naf.secteurs_sirene(["G"], ["56", "47"], "NAFRev2", job=True)["secteurs"]
     assert "56.30Z" not in codes and "56.10A" in codes and "47.25Z" not in codes
     assert "56.30Z" in naf.secteurs_sirene(["G"], ["56"], "NAFRev2")["secteurs"]   # hors job : inchangé
@@ -57,7 +68,7 @@ def test_plan_job_paliers_departements_et_filtres(monkeypatch):
     premiers = [q for (_, q), p in zip(plan, plan.paliers, strict=True) if p == 0]
     assert len(premiers) % 4 == 0 and all(q.count("codePostalEtablissement:") == 1 for q, in [(x,) for x in premiers])
     assert all("trancheEffectifsUniteLegale:(11 OR 12 OR 21 OR 22 OR 31)" in q for q in premiers)
-    assert all("-categorieJuridiqueUniteLegale:91*" in q for _, q in plan)
+    assert all("-categorieJuridiqueUniteLegale:(91* OR 7*)" in q for _, q in plan)
     assert not any("NN" in q or " 00 " in q or "(00 " in q for _, q in plan)       # sans salarié : jamais en job
     ensuite = [q for (_, q), p in zip(plan, plan.paliers, strict=True) if p == 1]
     assert any("trancheEffectifsUniteLegale:(01 OR 02 OR 03)" in q for q in ensuite)
@@ -98,7 +109,8 @@ def _jeu_job():
     out += [etablissement(101, naf="81.10Z", cp="75001", tranche="11", categorie_juridique="9110"),  # copropriété
             etablissement(102, naf="52.29A", cp="75001", tranche="00"),                            # 0 salarié
             etablissement(103, naf="52.29A", cp="75001", tranche="NN"),                            # non employeuse
-            etablissement(104, naf="56.30Z", cp="75001", tranche="12")]                            # débit de boissons
+            etablissement(104, naf="56.30Z", cp="75001", tranche="12"),                            # débit de boissons
+            etablissement(105, naf="52.29A", cp="75001", tranche="12", categorie_juridique="7361")]  # CCAS
     return out
 
 
@@ -126,7 +138,7 @@ def test_complement_puis_autres_tailles_et_filtres(utilisateur, sirene):  # noqa
     fetch.main(uid, max_entreprises=500, log_fn=Journal(), mode="job")
     s = set(_sirens(uid))
     assert s == set(range(1, 41))                                          # tout le jeu utile, petites comprises
-    assert not s & {101, 102, 103, 104}
+    assert not s & {101, 102, 103, 104, 105}
 
 
 def test_ecartee_a_la_reception_meme_si_la_requete_laisse_passer(utilisateur, sirene, monkeypatch):  # noqa: F811
@@ -137,19 +149,21 @@ def test_ecartee_a_la_reception_meme_si_la_requete_laisse_passer(utilisateur, si
 
     def sans_clauses(profil, log=None, mode=None):              # requête sans les clauses du job
         p = reel(profil, log or Journal(), mode)
-        return fetch.PlanSirene([(g, q.replace(" AND -categorieJuridiqueUniteLegale:91*", "")) for g, q in p],
+        return fetch.PlanSirene([(g, q.replace(" AND -categorieJuridiqueUniteLegale:(91* OR 7*)", ""))
+                                 for g, q in p],
                                 p.paliers, p.repartir)
     monkeypatch.setattr(fetch, "plan_sirene", sans_clauses)
     sauvegarder_profil(uid, profil_job(secteurs=("52", "81"), tailles=["10_49"]), mode="job")
     logs = Journal()
     fetch.main(uid, max_entreprises=500, log_fn=logs, mode="job")
-    assert 101 not in _sirens(uid)
+    assert not {101, 105} & set(_sirens(uid))
     assert "écartés à la réception" in logs.texte()
 
 
 def test_ecartee():
     r = fetch.reglages_sirene("job")
     assert fetch.ecartee({"categorie_juridique": "9110", "taille": "20-49"}, r) == "catégorie juridique 9110"
+    assert fetch.ecartee({"categorie_juridique": "7361", "taille": "20-49"}, r) == "catégorie juridique 7361"
     assert fetch.ecartee({"categorie_juridique": "5710", "taille": "0"}, r) == "sans salarié"
     assert fetch.ecartee({"categorie_juridique": "5710", "taille": "1-2"}, r) == ""
     assert fetch.reglages_sirene("stage") == {} and fetch.reglages_sirene(None) == {}
@@ -194,6 +208,8 @@ def base_job(tmp_path):
     ajouter(4, cj="9110", envoye=True)                       # contactée : jamais touchée
     ajouter(5, taille="0", emails=["rh@e5.fr"])              # adresse déjà contactée : jamais touchée
     ajouter(6, cj="9110", modes=("job", "stage"))            # retirée du job, gardée en stage
+    ajouter(7, cj="7361")                                    # administration publique : retirée (D260)
+    ajouter(8, cj="7210", modes=("stage",))                  # hors du job : jamais touchée
     cx.execute("INSERT INTO emails_contactes VALUES ('RH@e5.fr', 1)")
     cx.commit()
     cx.close()
@@ -205,15 +221,15 @@ def test_retrait_plan_en_lecture_seule_puis_appliquer(base_job, capsys):
     avant = base.read_bytes()
     assert retrait.main(["--base", str(base), "--detail"]) == 0
     sortie = capsys.readouterr().out
-    assert "à retirer : 3 (2 syndicat de copropriété, 1 sans salarié)" in sortie
-    assert "dont 2 supprimée(s)" in sortie and "1 gardée(s) dans un autre mode" in sortie
+    assert "à retirer : 4 (2 syndicat de copropriété, 1 sans salarié, 1 administration publique)" in sortie
+    assert "dont 3 supprimée(s)" in sortie and "1 gardée(s) dans un autre mode" in sortie
     assert base.read_bytes() == avant                                     # rien d'écrit
     assert retrait.main(["--base", str(base), "--appliquer"]) == 0
     assert "'ecrit': True" in capsys.readouterr().out
     cx = sqlite3.connect(base)
-    assert [r[0] for r in cx.execute("SELECT id FROM entreprises ORDER BY id")] == [3, 4, 5, 6]
+    assert [r[0] for r in cx.execute("SELECT id FROM entreprises ORDER BY id")] == [3, 4, 5, 6, 8]
     assert sorted(cx.execute("SELECT entreprise_id, mode FROM entreprises_modes")) == [
-        (3, "job"), (4, "job"), (5, "job"), (6, "stage")]
+        (3, "job"), (4, "job"), (5, "job"), (6, "stage"), (8, "stage")]
 
 
 def test_retrait_refuse_si_la_base_a_change(base_job):
@@ -221,4 +237,4 @@ def test_retrait_refuse_si_la_base_a_change(base_job):
     assert retrait.appliquer(base, 1, [1, 2]) == {"ecrit": False,
                                                    "raison": "la base a changé depuis le plan : relancer sans --appliquer"}
     cx = sqlite3.connect(base)
-    assert cx.execute("SELECT COUNT(*) FROM entreprises").fetchone()[0] == 6
+    assert cx.execute("SELECT COUNT(*) FROM entreprises").fetchone()[0] == 8
