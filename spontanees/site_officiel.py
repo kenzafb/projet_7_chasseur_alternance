@@ -48,6 +48,13 @@ PREUVES = {"siren": "SIREN", "siret": "SIRET", "tva": "numéro de TVA", "nom_tit
            "wikidata": "site officiel déclaré dans Wikidata pour le SIREN"}
 PREUVES_NUMERO = ("siren", "siret", "tva")
 MAX_CANDIDATS_RECHERCHE = 8      # domaines de la recherche web essayés au plus (4 avant D171)
+# Moins de 10 salariés (D259) : tailles Sirene affichées
+TAILLES_TPE = frozenset({"0", "1-2", "3-5", "6-9"})
+
+
+def tres_petite(entreprise: dict) -> bool:
+    """Moins de 10 salariés d'après Sirene (taille connue seulement)."""
+    return str(entreprise.get("taille") or "") in TAILLES_TPE
 MOTS_DISTINCTIFS_MIN = 2         # preuve par le nom : au moins 2 mots distinctifs, sinon SIREN (D172)
 
 # Formes juridiques et mots trop généraux pour prouver un nom
@@ -364,9 +371,12 @@ def domaines_devines(entreprise: dict) -> list[str]:
     return out[:MAX_DOMAINES_DEVINES]
 
 
-def candidats(entreprise: dict, sites_france_travail: dict, recherche=None, sites_export=None):
+def candidats(entreprise: dict, sites_france_travail: dict, recherche=None, sites_export=None,
+              max_recherche: int | None = None):
     """(url, source) dans l'ordre : déjà vérifié, Wikidata (D188), LBA,
-    France Travail, domaines devinés (D168), recherche web (générateur)."""
+    France Travail, domaines devinés (D168), recherche web (générateur) ;
+    max_recherche : domaines de la recherche web au plus (défaut
+    MAX_CANDIDATS_RECHERCHE)."""
     from spontanees.wikidata import sites_wikidata
     vus = set()
 
@@ -402,7 +412,7 @@ def candidats(entreprise: dict, sites_france_travail: dict, recherche=None, site
                 continue
             essayes += 1
             yield url, RECHERCHE
-            if essayes >= MAX_CANDIDATS_RECHERCHE:
+            if essayes >= (max_recherche or MAX_CANDIDATS_RECHERCHE):
                 return
 
 
@@ -435,10 +445,11 @@ def preferer_fr(v: Verification, entreprise: dict, essais: list[dict], lecteur_c
 
 
 def identifier(entreprise: dict, sites_france_travail: dict | None = None, recherche=None,
-               lecteur_cls=L.LecteurSite, log=None, sites_export=None) -> tuple[Verification | None, list[dict]]:
+               lecteur_cls=L.LecteurSite, log=None, sites_export=None,
+               max_recherche: int | None = None) -> tuple[Verification | None, list[dict]]:
     """(vérification retenue ou None, toutes les vérifications essayées)."""
     essais = []
-    for url, source in candidats(entreprise, sites_france_travail or {}, recherche, sites_export):
+    for url, source in candidats(entreprise, sites_france_travail or {}, recherche, sites_export, max_recherche):
         # Domaine deviné : aussi avec « www. » (certains n'existent que sous ce nom)
         a_essayer = racines(url) + ([url.replace("https://", "https://www.", 1)] if source == DEVINE else [])
         for racine in a_essayer:

@@ -37,6 +37,7 @@ spontanees/parametres_sirene.py (vérifié par scripts/verifier_sirene.py).
 """
 
 import os
+import re
 import time
 
 import requests
@@ -46,9 +47,10 @@ from shared import geo
 from shared.config import DEPTS_IDF
 from shared.criteres import normaliser_recherche
 from shared.domaines import domaines_du_profil
-from shared.modes import MODE_DEFAUT
-from shared.naf import avertissement_sirene, deux_codes, exclusions, secteurs_sirene
-from shared.tailles import TAILLES_250_PLUS, tranches_insee
+from shared.modes import MODE_DEFAUT, get_mode
+from shared.naf import (avertissement_sirene, deux_codes, divisions_grands_domaines, exclus_job, exclusions,
+                        secteurs_sirene)
+from shared.tailles import TAILLES_250_PLUS, TRANCHES_PAR_TAILLE, tranches_insee
 from spontanees import parametres_sirene as P
 from spontanees.noms_entreprise import depuis_sirene
 from shared.journal import journaliser
@@ -63,6 +65,37 @@ TRANCHES_EFFECTIF = {
     "51": "2000-4999", "52": "5000-9999", "53": "10000+",
 }
 
+
+
+# Tranches d'unités sans salarié (D259) : non employeuse (NN), 0 salarié au
+# 31 décembre (00) ; affichées « 0 »
+TRANCHES_ZERO = ("NN", "00")
+
+
+def reglages_sirene(mode) -> dict:
+    """Réglages Sirene propres au mode (shared/modes.py, clé « sirene »)."""
+    return dict(get_mode(mode).get("sirene") or {}) if mode else {}
+
+
+def ecartee(infos: dict, reglages: dict) -> str:
+    """Raison d'écarter un établissement reçu de Sirene (D259), "" sinon :
+    contrôle à la réception, en plus des clauses de la requête."""
+    cj = infos.get("categorie_juridique") or ""
+    if any(cj.startswith(c) for c in reglages.get("categories_juridiques_exclues") or ()):
+        return f"catégorie juridique {cj}"
+    if reglages.get("sans_salarie_exclu") and infos.get("taille") == "0":
+        return "sans salarié"
+    return ""
+
+
+class PlanSirene(list):
+    """Liste de (groupe, requête), dans l'ordre. paliers : rang de chaque
+    requête ; repartir (D259) : dans un palier, chaque requête a une part
+    égale de ce qui reste de la limite, puis le reste va à qui en a encore."""
+    def __init__(self, recherches=(), paliers=None, repartir=False):
+        super().__init__(recherches)
+        self.paliers = list(paliers) if paliers is not None else [0] * len(self)
+        self.repartir = repartir
 
 
 def _cle() -> str:
@@ -117,21 +150,25 @@ def construire_query(codes, departements, variable_naf: str, filtre: str | None 
     return " AND ".join([c for c in clauses if c] + ([filtre] if filtre else []))
 
 
-def plan_sirene(profil: dict, log=journaliser) -> list[tuple[str, str]]:
+def plan_sirene(profil: dict, log=journaliser, mode=None) -> PlanSirene:
     """(groupe, requête) à faire pour un profil : groupes « cœurs »,
     « secteurs », « transverses », « tous secteurs ». Vide si rien n'est à
-    chercher (raison écrite dans les logs)."""
+    chercher (raison écrite dans les logs). mode : réglages Sirene du mode
+    (job, D259)."""
     rech = normaliser_recherche((profil or {}).get("recherche") or {})
     domaines, secteurs = domaines_du_profil(profil or {}), rech.get("secteurs") or []
     tous = bool(rech.get("tous_secteurs"))
+    rs = reglages_sirene(mode)
+    job = bool(rs.get("naf_job"))
     if avertissement := avertissement_sirene(domaines, secteurs, tous):
-        log(f"ℹ️  {avertissement}")
-    codes = secteurs_sirene(domaines, secteurs)
+        if not (job and divisions_grands_domaines(domaines)):
+            log(f"ℹ️  {avertissement}")
+    codes = secteurs_sirene(domaines, secteurs, job=job)
     variable = P.VARIABLE_NAF.get(codes["nomenclature"])
     if not variable:
         log(f"⚠️  Sirene : variable du code {codes['nomenclature']} inconnue (scripts/verifier_sirene.py), "
             "recherche en NAF rév. 2")
-        codes = secteurs_sirene(domaines, secteurs, "NAFRev2")
+        codes = secteurs_sirene(domaines, secteurs, "NAFRev2", job=job)
         variable = P.VARIABLE_NAF["NAFRev2"]
     # Tailles des candidatures spontanées, distinctes de celles des offres (D63)
     tailles = rech.get("tailles_spontanees") or []
@@ -140,36 +177,61 @@ def plan_sirene(profil: dict, log=journaliser) -> list[tuple[str, str]]:
     # Ordre du plan = ordre de remplissage de la limite : cœurs d'abord,
     # secteurs choisis, transverses seulement pour compléter
     inconnus = filtre_inconnus(tailles, inconnue)
-    groupes = []
+    tranches = tranches_insee(tailles)
+    if rs.get("sans_salarie_exclu"):
+        tranches = [t for t in tranches if t not in TRANCHES_ZERO]
+    # Job (D259) : 10 à 249 salariés d'abord (palier 0), les autres tailles ensuite
+    d_abord = [t for c in rs.get("tailles_d_abord") or () for t in TRANCHES_PAR_TAILLE[c] if t in tranches]
+    paliers_tailles = ([(0, d_abord)] + ([(1, [t for t in tranches if t not in d_abord])]
+                                         if len(d_abord) < len(tranches) else [])) if d_abord else [(0, tranches)]
+    apres = 1 if d_abord else 0
+    groupes = []                       # (nom, codes, filtre, palier)
     for nom in ("cœurs", "secteurs"):
-        groupes.append((nom, codes["coeurs" if nom == "cœurs" else "secteurs"], filtre_tailles(tailles)))
+        liste = codes["coeurs" if nom == "cœurs" else "secteurs"]
+        groupes += [(nom, liste, _ou(P.VARIABLE_TRANCHE, t), p) for p, t in paliers_tailles if t]
         if inconnus:
-            groupes.append((nom, codes["coeurs" if nom == "cœurs" else "secteurs"], inconnus))
+            groupes.append((nom, liste, inconnus, apres))
     if codes["transverses"] and rech.get("inclure_transverses") is False:
         log("ℹ️  Sirene : grandes entreprises hors de tes secteurs (service interne) non cherchées, "
             "option du profil")
     elif codes["transverses"]:
         grandes = filtre_grandes(tailles)
         if grandes:
-            groupes.append(("transverses", codes["transverses"], grandes))
+            groupes.append(("transverses", codes["transverses"], grandes, apres))
         else:
             log("ℹ️  Sirene : secteurs transverses non cherchés (aucune taille de 250 salariés et plus choisie)")
-    plan = [(nom, construire_query(paquet, depts, variable, filtre))
-            for nom, liste, filtre in groupes if liste
-            for paquet in _paquets(liste, P.NAF_PAR_REQUETE)
-            for depts in _paquets(departements, P.DEPARTEMENTS_PAR_REQUETE)]
+    # Job (D259) : une requête par département, syndicats de copropriété exclus
+    par_requete = 1 if rs.get("par_departement") else P.DEPARTEMENTS_PAR_REQUETE
+    cj = rs.get("categories_juridiques_exclues") or []
+    sans_cj = f"-{_ou(P.VARIABLE_CATEGORIE_JURIDIQUE, [f'{c}*' for c in cj])}" if cj else None
+
+    def avec(filtre):
+        return " AND ".join(f for f in (filtre, sans_cj) if f) or None
+
+    recherches = [(p, nom, construire_query(paquet, depts, variable, avec(filtre)))
+                  for nom, liste, filtre, p in groupes if liste
+                  for paquet in _paquets(liste, P.NAF_PAR_REQUETE)
+                  for depts in _paquets(departements, par_requete)]
     if tous:
         # Toutes les activités sauf les exclusions, mêmes tailles que les cœurs
-        exclus = exclusions(codes["nomenclature"])
-        plan += [("tous secteurs", construire_query(None, depts, variable, filtre, exclus))
-                 for filtre in [filtre_tailles(tailles)] + ([inconnus] if inconnus else [])
-                 for depts in _paquets(departements, P.DEPARTEMENTS_PAR_REQUETE)]
+        exclus = exclusions(codes["nomenclature"]) | (exclus_job(codes["nomenclature"]) if job else set())
+        recherches += [(apres + 1 if d_abord else 0, "tous secteurs",
+                        construire_query(None, depts, variable, avec(filtre), exclus))
+                       for filtre in ([_ou(P.VARIABLE_TRANCHE, tranches)] if tranches else [])
+                       + ([inconnus] if inconnus else [])
+                       for depts in _paquets(departements, par_requete)]
+    recherches.sort(key=lambda r: r[0])          # stable : ordre gardé dans un palier
+    plan = PlanSirene([(nom, q) for _, nom, q in recherches], [p for p, _, _ in recherches],
+                      repartir=bool(rs.get("par_departement")))
     log(f"  Sirene ({codes['nomenclature']}, variable {variable}) : "
         f"{len(codes['coeurs'])} codes cœurs, {len(codes['secteurs'])} codes de secteurs choisis, "
         f"{len(codes['transverses'])} codes transverses{', tous les secteurs' if tous else ''} ; "
         f"départements {', '.join(departements)} ; "
         f"tailles {', '.join(tailles) or 'toutes sauf sans salarié'}{' et inconnues' if tailles and inconnue else ''} ; "
-        f"{len(plan)} recherches")
+        + (f"job : sans salarié et catégories juridiques {', '.join(cj)} exclus, "
+           f"{len(divisions_grands_domaines(domaines))} divisions des grands domaines, "
+           f"10 à 249 salariés d'abord, une part par département ; " if job else "")
+        + f"{len(plan)} recherches")
     return plan
 
 
@@ -208,8 +270,10 @@ def avec_repli(q: str) -> tuple[str, str] | None:
 
 
 class Collecte:
-    def __init__(self, cle: str, log=journaliser, sirens_connus=frozenset()):
+    def __init__(self, cle: str, log=journaliser, sirens_connus=frozenset(), reglages=None):
         self.cle, self.log = cle, log
+        self.reglages = reglages or {}       # réglages Sirene du mode (D259)
+        self.ecartees = 0                    # reçues mais écartées (syndicat de copropriété, sans salarié)
         self.requetes = 0
         self.erreurs = 0
         self.sirens_connus = sirens_connus   # entreprises déjà en base (D59)
@@ -263,7 +327,9 @@ class Collecte:
                     return nouvelles
                 infos = extraire_infos(etab)
                 siret, siren = infos["siret"], infos["siren"]
-                if infos["etat_etablissement"] not in ("A", None):
+                if self.reglages and ecartee(infos, self.reglages):
+                    self.ecartees += 1
+                elif infos["etat_etablissement"] not in ("A", None):
                     self.fermes += 1                        # trouvé par periode(), fermé aujourd'hui
                 elif siret and (entreprises.get(siret) or {}).get("_deja_en_base"):
                     entreprises[siret]["_vue_par_sirene"] = True
@@ -428,6 +494,33 @@ def entreprises_lba(user_id, profil, max_entreprises=None, stop_event=None, log_
     return b["ajoutees"]
 
 
+def _zone(q: str) -> str:
+    """Clause de département d'une requête (« codePostalEtablissement:75* »)."""
+    m = re.search(rf"{P.VARIABLE_CODE_POSTAL}:(\([^)]*\)|\S+)", q)
+    return m.group(1) if m else ""
+
+
+def _etapes(plan: PlanSirene):
+    """(groupe, requête, part) dans l'ordre. Sans répartition : chaque
+    requête une fois, part None. Avec (D259), pour chaque palier, département
+    par département : ses requêtes partagent une part (clé, départements
+    restants du palier, celui-ci compris), puis toutes sans part, pour
+    compléter avec ce que les autres n'ont pas pris."""
+    if not getattr(plan, "repartir", False):
+        yield from ((g, q, None) for g, q in plan)
+        return
+    paliers = getattr(plan, "paliers", [0] * len(plan))
+    for p in sorted(set(paliers)):
+        par_zone: dict[str, list] = {}
+        for (g, q), x in zip(plan, paliers, strict=True):
+            if x == p:
+                par_zone.setdefault(_zone(q), []).append((g, q))
+        for k, (zone, requetes) in enumerate(par_zone.items()):
+            yield from ((g, q, ((p, zone), len(par_zone) - k)) for g, q in requetes)
+        if len(par_zone) > 1:
+            yield from ((g, q, None) for requetes in par_zone.values() for g, q in requetes)
+
+
 def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_fn=None, mode=MODE_DEFAUT):
     """Sélectionne dans le mode au plus max_entreprises NOUVELLES entreprises
     (None : toutes), de La Bonne Alternance (modes qui l'utilisent) et de
@@ -456,7 +549,7 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
     if not cle:
         _log("❌  INSEE_API_KEY manquante dans le .env : Sirene non interrogé.")
         return
-    plan = plan_sirene(profil, _log)
+    plan = plan_sirene(profil, _log, mode)
     if not plan:
         _log("ℹ️  Sirene : rien à chercher pour ce profil.")
         return
@@ -470,14 +563,16 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
     sirens = frozenset(e.get("siren") or ((e.get("_extra") or {}).get("siret") or "")[:9] for e in existantes) - {""}
     au_depart = len(entreprises)
     plafond = au_depart + max_entreprises if max_entreprises else None
-    collecte, debut = Collecte(cle, _log, sirens), time.monotonic()
+    collecte, debut = Collecte(cle, _log, sirens, reglages_sirene(mode)), time.monotonic()
     # Tous les groupes du plan, dans l'ordre, même ceux qui ne donnent rien
     par_groupe = dict.fromkeys((g for g, _ in plan), 0)
     repli, variables = None, set()     # variable NAF de repli (D113), variables employées
     naf_remplie = False                # la variable NAF 2025 a déjà donné des résultats (D116)
     _log(f"🔍 Sirene : {len(plan)} recherches, cœurs d'abord, transverses pour compléter"
          + (", tous les secteurs en dernier" if "tous secteurs" in par_groupe else ""))
-    for i, (groupe, q) in enumerate(plan, 1):
+    etapes = list(_etapes(plan))
+    part_de, limite_part = None, plafond
+    for i, (groupe, q, parts) in enumerate(etapes, 1):
         if stop_event and stop_event.is_set():
             _log("⏹️  Arrêt demandé : entreprises déjà reçues enregistrées")
             break
@@ -486,9 +581,14 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
             break
         if repli:
             q = (avec_repli(q) or (q,))[0]
+        # Part égale de ce qui reste pour chaque département du palier (D259),
+        # fixée à sa première requête et partagée par les suivantes
+        if parts and plafond is not None and parts[0] != part_de:
+            part_de, limite_part = parts[0], min(plafond, len(entreprises) + -(-(plafond - len(entreprises)) // parts[1]))
+        limite = limite_part if parts and plafond is not None else plafond
         try:
             try:
-                n = collecte.recuperer(q, entreprises, plafond)
+                n = collecte.recuperer(q, entreprises, limite)
             except ErreurSirene as e:
                 # Variable NAF refusée (400) : même recherche avec la variable
                 # de repli, gardée pour les suivantes (D113)
@@ -497,7 +597,7 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
                 _log(f"  ⚠️  Sirene refuse {variable_naf_de(q)} ({e}) : nouvel essai avec "
                      f"{alternative[1]} et les mêmes codes")
                 q = alternative[0]
-                n = collecte.recuperer(q, entreprises, plafond)    # refusée aussi : recherche abandonnée
+                n = collecte.recuperer(q, entreprises, limite)     # refusée aussi : recherche abandonnée
                 repli = alternative[1]
                 _log(f"  Sirene : variable {repli} acceptée, employée pour les recherches suivantes")
             # Variable acceptée mais aucun résultat au total : peut-être vide
@@ -505,7 +605,7 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
             # sauf si elle a déjà donné des résultats dans ce lancement (D116)
             if not repli and not collecte.annonce and not naf_remplie and (alternative := avec_repli(q)):
                 origine = variable_naf_de(q)
-                n_repli = _essayer_repli(collecte, alternative[0], entreprises, plafond, _log)
+                n_repli = _essayer_repli(collecte, alternative[0], entreprises, limite, _log)
                 if collecte.annonce:
                     _log(f"  ⚠️  Sirene : variable NAF25 vide, repli utilisé : 0 établissement avec {origine}, "
                          f"{collecte.annonce} avec {alternative[1]} et les mêmes codes ; "
@@ -525,7 +625,7 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
             if "clé refusée" in str(e):
                 break
         if on_progress:
-            on_progress(round(i / len(plan) * 100), f"{i}/{len(plan)} recherches · {len(entreprises) - au_depart} nouvelles")
+            on_progress(round(i / len(etapes) * 100), f"{i}/{len(etapes)} recherches · {len(entreprises) - au_depart} nouvelles")
 
     nb_ajoutees = enregistrer(user_id, entreprises, collecte.sirens_vus, mode)
     deja = sum(1 for e in entreprises.values() if e.get("_vue_par_sirene")) + len(collecte.sirens_vus)
@@ -540,6 +640,8 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
          + (f" ; {collecte.autres_etablissements} autres établissements des mêmes entreprises ignorés"
             if collecte.autres_etablissements else "")
          + (f" ; {collecte.fermes} établissements fermés écartés" if collecte.fermes else "")
+         + (f" ; {collecte.ecartees} écartés à la réception (syndicat de copropriété, sans salarié)"
+            if collecte.ecartees else "")
          + (f", {deja} déjà en base retrouvées" if deja else "")
          + f" ; {collecte.requetes} requêtes en {int(duree) // 60} min {int(duree) % 60:02d} s"
          + (f", {collecte.erreurs} en erreur" if collecte.erreurs else "")

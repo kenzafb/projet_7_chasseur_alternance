@@ -41,9 +41,10 @@ from database.dates import maintenant_utc
 from database.entreprises_db import a_scraper, lire_entreprises, sauvegarder_enrichissement
 from spontanees.lecture_site import MAX_PAGES, categorie, formulaires, liens_du_sitemap, liens_utiles
 from spontanees.noms_entreprise import completer as completer_noms
-from spontanees.site_officiel import SOURCES, autres_noms, domaine_interdit, identifier, site_deja_verifie
+from spontanees.site_officiel import (SOURCES, autres_noms, domaine_interdit, identifier, site_deja_verifie,
+                                      tres_petite)
 from shared.journal import journaliser
-from shared.modes import MODE_DEFAUT
+from shared.modes import MODE_DEFAUT, get_mode
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -698,6 +699,8 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
         _log("✅ Tout traité !")
         return
 
+    # Moins de 10 salariés (D259) : moins de domaines de la recherche web (job)
+    sites_tpe = get_mode(mode).get("sites_recherche_tpe")
     traites_ce_run = 0
     touchees = []   # seules écrites : les autres ont pu changer dans un autre processus (D213)
     sites_offres = sites_des_offres(user_id)   # sites donnés par les offres France Travail et LBA
@@ -755,7 +758,8 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
             while True:
                 completer_noms(e)   # sigle, dénominations usuelles, enseignes (D167)
                 verification, essais = identifier(e, sites_offres, recherche=urls_recherche,
-                                                  log=_log if DEBUG else None)
+                                                  log=_log if DEBUG else None,
+                                                  max_recherche=sites_tpe if tres_petite(e) else None)
                 resultat = extraire(verification, nom, dirigeant) if verification else None
                 if not coupure(e, avant):
                     break

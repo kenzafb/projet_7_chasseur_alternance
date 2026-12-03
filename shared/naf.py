@@ -8,7 +8,9 @@ Codes NAF cherchés sur Sirene pour un profil (SPEC_SOURCES section 4.1).
   secteurs transverses, seulement pour les unités légales de 250 salariés
   et plus.
 - Grand domaine (une lettre) : jamais par la correspondance de ses domaines,
-  toujours par les secteurs choisis (D227).
+  toujours par les secteurs choisis (D227) ; en job, aussi par ses
+  divisions de shared/referentiels/naf_job.txt, avec les exclusions du job
+  (D259).
 - Profil « indifférent », ou domaine sans correspondance : secteurs choisis
   directement dans le profil (divisions NAF à deux chiffres, les mêmes que
   le filtre « secteur de l'employeur » de France Travail), toutes leurs
@@ -95,6 +97,49 @@ def deux_codes(*codes) -> dict:
     return {"naf_rev2": rev2, "naf_2025": naf2025}
 
 
+# ─── Mode job (D259) ──────────────────────────────────────────────────────────
+FICHIER_JOB = Path(__file__).resolve().parent / "referentiels" / "naf_job.txt"
+
+
+@lru_cache(maxsize=1)
+def _naf_job() -> dict:
+    """{grands_domaines: {lettre: [divisions]}, exclus: [codes ou divisions]}
+    de shared/referentiels/naf_job.txt."""
+    out, section = {"grands_domaines": {}, "exclus": []}, None
+    for ligne in FICHIER_JOB.read_text(encoding="utf-8").splitlines():
+        ligne = ligne.split("#", 1)[0].strip()
+        if not ligne:
+            continue
+        if ligne.startswith("[") and ligne.endswith("]"):
+            section = ligne[1:-1]
+        elif section == "grands_domaines" and "=" in ligne:
+            lettre, divisions = ligne.split("=", 1)
+            out["grands_domaines"][lettre.strip()] = divisions.split()
+        elif section == "exclus":
+            out["exclus"] += ligne.split()
+    return out
+
+
+def divisions_grands_domaines(domaines) -> list[str]:
+    """Divisions NAF des grands domaines du profil job (« D » -> « 47 »)."""
+    table = _naf_job()["grands_domaines"]
+    return _uniques(d for code in normaliser_domaines(domaines) if est_grand_domaine(code)
+                    for d in table.get(code, []))
+
+
+def exclus_job(nomenclature: str) -> set[str]:
+    """Codes jamais cherchés en job (D259), dans la nomenclature demandée.
+    NAF 2025 : cibles de la même classe que le code rév. 2, ou cible unique
+    (10.13A -> 10.13G et 10.13H, pas 10.89Y)."""
+    rev2 = set()
+    for x in _naf_job()["exclus"]:
+        rev2 |= {c for c in table_insee() if c.startswith(f"{x}.")} if len(x) == 2 else {x}
+    if nomenclature == "NAFRev2":
+        return rev2
+    return {c for code in rev2 for c in table_insee().get(code, ())
+            if c[:5] == code[:5] or len(table_insee()[code]) == 1}
+
+
 def _codes(entree: dict, nomenclature: str) -> list[str]:
     return [entree["naf_rev2"]] if nomenclature == "NAFRev2" else list(entree["retenus_2025"])
 
@@ -138,12 +183,15 @@ def _uniques(codes) -> list[str]:
     return list(dict.fromkeys(codes))
 
 
-def secteurs_sirene(domaines, secteurs=(), nomenclature: str | None = None) -> dict:
+def secteurs_sirene(domaines, secteurs=(), nomenclature: str | None = None, job: bool = False) -> dict:
     """Codes à chercher : {nomenclature, coeurs, transverses, secteurs,
     sans_correspondance, secteurs_requis}. secteurs (divisions) ne servent
-    que pour un profil indifférent ou un domaine sans correspondance."""
+    que pour un profil indifférent ou un domaine sans correspondance.
+    job (D259) : les grands domaines apportent leurs divisions
+    (naf_job.txt), cherchées comme les secteurs choisis, et les codes exclus
+    du job ne sont jamais cherchés."""
     nomenclature = nomenclature or nomenclature_naf()
-    exclus = exclusions(nomenclature)
+    exclus = exclusions(nomenclature) | (exclus_job(nomenclature) if job else set())
     domaines = normaliser_domaines(domaines)
     table = correspondance()["domaines"]
     coeurs, transverses = [], []
@@ -154,6 +202,8 @@ def secteurs_sirene(domaines, secteurs=(), nomenclature: str | None = None) -> d
     manquants = domaines_sans_correspondance(domaines)
     requis = not domaines or bool(manquants)
     divisions = [d for d in (secteurs or []) if requis]
+    if job:
+        divisions = _uniques(divisions + divisions_grands_domaines(domaines))
     par_secteurs = [c for d in divisions for c in codes_division(d, nomenclature)]
     coeurs = [c for c in _uniques(coeurs) if c not in exclus]
     par_secteurs = [c for c in _uniques(par_secteurs) if c not in exclus and c not in coeurs]
