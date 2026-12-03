@@ -1696,3 +1696,11 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - Sans adresse de domicile dans le profil : filtre, case et tri par trajet désactivés.
 - **Aucune note automatique** : l'affichage seulement ; ni la note, ni l'ordre de la recherche d'emails et de l'envoi ne changent.
 - Logique commune `static/js/trajet.js` ; tests exécutés par Node (`tests/test_filtre_trajet.py`).
+
+### D264. Ordre des tailles dans la file job
+- Constat du 3 décembre : 79 entreprises sur 100 de La Bonne Boîte avaient 250 salariés et plus (tri par potentiel d'embauche), et les grandes entreprises finissaient surtout en « site carrières », sans mail.
+- **Ordre** : 1. La Bonne Boîte, 10 à 249 salariés ; 2. Sirene, 10 à 249 salariés ; 3. La Bonne Boîte, 250 salariés et plus ; 4. le reste (Sirene, autres tailles, puis La Bonne Boîte, autres tailles du profil). Une part égale par département à chaque étape.
+- La Bonne Boîte ne filtre pas par taille dans la requête : la taille est celle relue dans Sirene. Les pages lues en 1 sont gardées en mémoire et reprises en 3 et 4, sans nouvel appel. La Bonne Boîte suit désormais aussi les tailles du profil, comme Sirene (effectif inconnu seulement si l'option est cochée).
+- Une passe n'est pas lancée si la limite est déjà atteinte ; après une erreur de La Bonne Boîte, Sirene seul.
+- **Mesure** (lecture seule, copie de la base, profil job réel) : limite 150, 150 entreprises de La Bonne Boîte 10 à 249 en 28 s (38/38/37/37 par département), tailles 50-99 : 48, 100-199 : 47, 20-49 : 28, 200-249 : 17, 10-19 : 10 ; Sirene non interrogé. Limite 600 : encore 600 de La Bonne Boîte 10 à 249 (2 000 reçues). Avec une seule page par département (essai) : 77 de La Bonne Boîte puis 523 de Sirene, toutes de 10 à 249.
+- Tests : `tests/test_la_bonne_boite.py`.

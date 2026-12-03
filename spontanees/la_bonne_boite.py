@@ -105,18 +105,50 @@ def page(criteres: dict, departement: str, numero: int) -> tuple[int, list[dict]
     return int(corps.get("hits") or 0), list(corps.get("items") or [])
 
 
+class Lectures:
+    """Pages déjà lues d'un lancement, relues dans Sirene : une passe suivante
+    (autres tailles, D264) les reprend sans les redemander ni les recompter."""
+    def __init__(self):
+        self.pages = {}            # (département, numéro) -> (annoncées, items, infos Sirene)
+        self.ecartees = set()      # SIRET écartés (département, domaine non choisi)
+        self.recues = 0
+
+
+def _lire(criteres, dept, numero, collecte, entreprises, lectures, ecarter_infos):
+    cle = (dept, numero)
+    if cle not in lectures.pages:
+        total, items = page(criteres, dept, numero)
+        lectures.recues += len(items)
+        sirets = [str(i.get("siret") or "") for i in items]
+        sirets = [s for s in dict.fromkeys(sirets) if len(s) == 14 and s.isdigit() and s not in entreprises]
+        infos = {}
+        if sirets:
+            collecte.siret_par_siren = {}        # un lot à la fois : les SIREN déjà pris sont vus ici
+            collecte.recuperer(f"{P.FILTRE_ETABLISSEMENT} AND etatAdministratifUniteLegale:A AND "
+                               f"siret:({' OR '.join(sirets)})", infos)
+        for s, e in infos.items():
+            if not e.get("_deja_en_base") and ((ecarter_infos(e) if ecarter_infos else "")
+                                               or e.get("departement") != dept):
+                lectures.ecartees.add(s)
+        lectures.pages[cle] = (total, items, infos)
+    return lectures.pages[cle]
+
+
 def collecter(profil_domaines, departements, collecte, entreprises: dict, plafond, stop_event=None,
-              log=journaliser, ecarter_infos=None) -> int:
+              log=journaliser, ecarter_infos=None, garder=None, nom="La Bonne Boîte", lectures=None) -> int:
     """Ajoute à entreprises (SIRET -> infos Sirene, dans l'ordre de La Bonne
     Boîte) au plus plafond - len(entreprises) nouvelles entreprises, une part
     égale par département. collecte : spontanees.recuperation.Collecte (relecture
-    Sirene, mêmes filtres que Sirene) ; ecarter_infos(infos) -> raison ou "".
-    Retourne le nombre ajouté."""
+    Sirene, mêmes filtres que Sirene) ; ecarter_infos(infos) -> raison ou "" ;
+    garder(infos) -> bool : tailles de cette passe (D264) ; lectures : pages
+    déjà lues par une passe précédente. Retourne le nombre ajouté."""
     criteres = parametres(profil_domaines)
     if not criteres:
         log("ℹ️  La Bonne Boîte : aucun domaine dans le profil, non interrogée")
         return 0
-    ajoutees, ecartees, recues = 0, 0, 0
+    lectures = lectures if lectures is not None else Lectures()
+    avant = (lectures.recues, len(lectures.ecartees) + collecte.ecartees, collecte.fermes)
+    ajoutees = 0
     sirens_pris = {e.get("siren") for e in entreprises.values() if e.get("siren")}
     departements = list(departements)
     for k, dept in enumerate(departements):
@@ -127,24 +159,13 @@ def collecter(profil_domaines, departements, collecte, entreprises: dict, plafon
         for numero in range(1, PAGES_MAX + 1):
             if (stop_event and stop_event.is_set()) or (part is not None and prises >= part):
                 break
-            total, items = page(criteres, dept, numero)
-            recues += len(items)
-            sirets = [str(i.get("siret") or "") for i in items]
-            sirets = [s for s in dict.fromkeys(sirets) if len(s) == 14 and s.isdigit() and s not in entreprises]
-            infos = {}
-            if sirets:
-                collecte.siret_par_siren = {}        # un lot à la fois : les SIREN déjà pris sont vus ici
-                collecte.recuperer(f"{P.FILTRE_ETABLISSEMENT} AND etatAdministratifUniteLegale:A AND "
-                                   f"siret:({' OR '.join(sirets)})", infos)
+            total, items, infos = _lire(criteres, dept, numero, collecte, entreprises, lectures, ecarter_infos)
             potentiel = {str(i.get("siret")): i.get("hiring_potential") for i in items}
-            for s in sirets:
+            for i in items:
+                s = str(i.get("siret") or "")
                 e = infos.get(s)
-                if e is None or e.get("_deja_en_base") or e.get("siren") in sirens_pris:
-                    continue
-                raison = (ecarter_infos(e) if ecarter_infos else "") or (
-                    "" if e.get("departement") == dept else "hors du département")
-                if raison:
-                    ecartees += 1
+                if (e is None or s in entreprises or s in lectures.ecartees or e.get("_deja_en_base")
+                        or e.get("siren") in sirens_pris or (garder and not garder(e))):
                     continue
                 if part is not None and prises >= part:
                     break
@@ -157,8 +178,9 @@ def collecter(profil_domaines, departements, collecte, entreprises: dict, plafon
             if len(items) < PAR_PAGE:
                 break
         ajoutees += prises
-        log(f"  La Bonne Boîte, {dept} : {total or 0} entreprises annoncées, {prises} nouvelles")
-    log(f"🏢 La Bonne Boîte : {ajoutees} nouvelles entreprises sur {recues} reçues ; écartées : "
-        f"{collecte.ecartees + ecartees} (copropriété, administration, sans salarié, code NAF exclu, domaine "
-        f"non choisi, autre département), {collecte.fermes} fermées, {len(collecte.sirens_vus)} déjà en base")
+        log(f"  {nom}, {dept} : {total or 0} entreprises annoncées, {prises} nouvelles")
+    log(f"🏢 {nom} : {ajoutees} nouvelles entreprises ; {lectures.recues - avant[0]} reçues, écartées : "
+        f"{len(lectures.ecartees) + collecte.ecartees - avant[1]} (copropriété, administration, sans salarié, "
+        f"code NAF exclu, domaine non choisi, autre département), {collecte.fermes - avant[2]} fermées, "
+        f"{len(collecte.sirens_vus)} déjà en base")
     return ajoutees

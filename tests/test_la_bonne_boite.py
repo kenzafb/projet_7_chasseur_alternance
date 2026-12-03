@@ -64,7 +64,8 @@ def apis(monkeypatch):
 
 
 def profil_job():
-    return {"recherche": {"domaines": ["D", "M", "N"], "secteurs": ["52"], "tailles_spontanees": ["10_49"],
+    return {"recherche": {"domaines": ["D", "M", "N"], "secteurs": ["52"],
+                          "tailles_spontanees": ["10_49", "50_249", "250_4999", "5000_plus"],
                           "taille_inconnue_spontanees": False, "departements": ["75", "93"]}}
 
 
@@ -159,3 +160,38 @@ def test_parametres_et_origine():
     assert fetch.ecartee({"naf_rev2": "56.30Z", "taille": "20-49"}, r).startswith("code NAF exclu du job")
     assert fetch.ecartee({"naf_rev2": "49.41A", "taille": "20-49"}, r) and not fetch.ecartee(
         {"naf_rev2": "49.31Z", "taille": "20-49"}, r)
+
+
+def test_ordre_des_tailles_en_job(utilisateur, apis):
+    """D264 : La Bonne Boîte 10 à 249, Sirene 10 à 249, La Bonne Boîte 250 et
+    plus, puis le reste ; pages de La Bonne Boîte lues une seule fois."""
+    _, uid = utilisateur("o@test.fr", prenom="Oli")
+    sir = [etablissement(n, naf="81.21Z", cp="75011", tranche="32") for n in (1, 2)]         # LBB, 250-499
+    sir += [etablissement(n, naf="81.21Z", cp="75011", tranche="12") for n in (3, 4)]        # LBB, 20-49
+    sir += [etablissement(5, naf="81.21Z", cp="75011", tranche="03")]                        # LBB, 6-9 : reste
+    sir += [etablissement(n, naf="52.29A", cp="75011", tranche="11") for n in (40, 41)]      # Sirene, 10-19
+    sir += [etablissement(n, naf="52.29A", cp="75011", tranche="41") for n in (50, 51)]      # Sirene, 500-999
+    lbb = FausseLBB({"75": [item(n) for n in (1, 2, 3, 4, 5)]})
+    _, lbb = apis(FausseSirene(sir), lbb)
+    profil = profil_job()
+    profil["recherche"].update(departements=["75"], tailles_spontanees=[], taille_inconnue_spontanees=False)
+    sauvegarder_profil(uid, profil, mode="job")
+    logs = Journal()
+    fetch.main(uid, max_entreprises=100, log_fn=logs, mode="job")
+    assert _sirens(uid) == [3, 4, 40, 41, 1, 2, 50, 51, 5]
+    assert len(lbb.appels) == 1                                         # une page, relue en mémoire
+    assert "La Bonne Boîte, 250 salariés et plus : 2 nouvelles" in logs.texte()
+
+
+def test_ordre_limite_part_egale_par_departement(utilisateur, apis):
+    _, uid = utilisateur("p@test.fr", prenom="Pia")
+    sir = [etablissement(n, naf="81.21Z", cp="75011", tranche="12") for n in (1, 2)]
+    sir += [etablissement(n, naf="81.21Z", cp="93200", tranche="12") for n in (3, 4)]
+    sir += [etablissement(n, naf="81.21Z", cp=cp, tranche="32") for n, cp in ((5, "75011"), (6, "93200"))]
+    sir += [etablissement(n, naf="52.29A", cp=cp, tranche="11") for n, cp in ((40, "75011"), (41, "93200"))]
+    apis(FausseSirene(sir), FausseLBB({"75": [item(5), item(1), item(2)], "93": [item(6), item(3), item(4)]}))
+    sauvegarder_profil(uid, profil_job(), mode="job")
+    logs = Journal()
+    fetch.main(uid, max_entreprises=2, log_fn=logs, mode="job")
+    assert _sirens(uid) == [1, 3]                                       # une petite par département
+    assert "250 salariés et plus" not in logs.texte()                   # limite atteinte : passe sautée

@@ -50,7 +50,8 @@ from shared.domaines import domaines_du_profil
 from shared.modes import MODE_DEFAUT, get_mode
 from shared.naf import (avertissement_sirene, coeurs_non_choisis, deux_codes, divisions_grands_domaines,
                         exclus_job, exclusions, secteurs_sirene)
-from shared.tailles import TAILLES_250_PLUS, TRANCHES_PAR_TAILLE, tranches_insee
+from shared.tailles import (TAILLES_250_PLUS, TRANCHES_PAR_TAILLE, taille_depuis_tranche, tailles_effectives,
+                            tranches_insee)
 from spontanees import parametres_sirene as P
 from spontanees.noms_entreprise import depuis_sirene
 from shared.journal import journaliser
@@ -524,6 +525,82 @@ def _etapes(plan: PlanSirene):
             yield from ((g, q, None) for requetes in par_zone.values() for g, q in requetes)
 
 
+class _PassesLBB:
+    """Passes de La Bonne Boîte d'un lancement (D264), chacune une fois, dans
+    l'ordre voulu : d_abord (tailles « d'abord » du mode), grandes (250 et
+    plus), reste (autres tailles du profil, effectif inconnu si accepté).
+    Pages lues une seule fois ; après une erreur, plus aucune passe."""
+    def __init__(self, appel, gardes, collecte_sirene):
+        self.appel, self.gardes, self.collecte_sirene = appel, gardes, collecte_sirene
+        self.faites, self.ajoutees, self.hs = set(), 0, False
+
+    def passe(self, cle) -> bool:
+        """Lance la passe si elle n'a pas eu lieu ; True si la limite est atteinte."""
+        if self.plein():
+            return True
+        if cle not in self.faites and not self.hs and self.gardes.get(cle):
+            self.faites.add(cle)
+            self.hs, n = self.appel(*self.gardes[cle])
+            self.ajoutees += n
+            ent = self.appel.entreprises
+            self.collecte_sirene.sirens_connus = self.collecte_sirene.sirens_connus | {
+                e.get("siren") for e in ent.values() if e.get("_sources") and e.get("siren")}
+        return self.plein()
+
+    def plein(self) -> bool:
+        return self.appel.plafond is not None and len(self.appel.entreprises) >= self.appel.plafond
+
+
+def _passes_lbb(user_id, profil, mode, cle, sirens, entreprises, plafond, stop_event, _log, collecte):
+    """None si La Bonne Boîte ne sert pas dans ce mode ou sans identifiants."""
+    from shared.modes import get_mode
+    if not get_mode(mode).get("la_bonne_boite"):
+        return None
+    if not (os.getenv("FT_CLIENT_ID") and os.getenv("FT_CLIENT_SECRET")):
+        _log("ℹ️  La Bonne Boîte non interrogée : FT_CLIENT_ID ou FT_CLIENT_SECRET absent du .env")
+        return None
+    from spontanees import la_bonne_boite
+    rech = normaliser_recherche((profil or {}).get("recherche") or {})
+    domaines = domaines_du_profil(profil or {})
+    hors = coeurs_non_choisis(domaines)
+
+    def ecarter_lbb(infos):
+        naf = {infos.get("naf_rev2") or "", infos.get("naf_2025") or ""}
+        return "domaine non choisi (D227)" if naf & hors else ""
+
+    # Tailles du profil, comme Sirene ; effectif inconnu seulement si accepté
+    tailles = rech.get("tailles_spontanees") or []
+    permises = set(tailles_effectives(tailles))
+    inconnue = bool(filtre_inconnus(tailles, rech.get("taille_inconnue_spontanees", True)))
+    d_abord = {c for c in reglages_sirene(mode).get("tailles_d_abord") or () if c in permises}
+    grandes = {c for c in TAILLES_250_PLUS if c in permises} - d_abord
+
+    def taille(e):
+        return taille_depuis_tranche(e.get("taille") or None)
+
+    gardes = {
+        "d_abord": ("La Bonne Boîte, 10 à 249 salariés", lambda e: taille(e) in d_abord) if d_abord else None,
+        "grandes": ("La Bonne Boîte, 250 salariés et plus", lambda e: taille(e) in grandes) if grandes else None,
+        "reste": ("La Bonne Boîte, autres tailles", lambda e: (
+            taille(e) in permises - d_abord - grandes if taille(e) else inconnue)),
+    }
+    if not d_abord:                    # mode sans tailles « d'abord » : une seule passe, avant Sirene
+        gardes = {"d_abord": ("La Bonne Boîte", lambda e: taille(e) in permises if taille(e) else inconnue)}
+    lectures = la_bonne_boite.Lectures()
+    collecte_lbb = Collecte(cle, _log, sirens, reglages_sirene(mode))
+    departements = rech.get("departements") or sorted(DEPTS_IDF)
+
+    def appel(nom, garder):
+        try:
+            return False, la_bonne_boite.collecter(domaines, departements, collecte_lbb, entreprises, plafond,
+                                                   stop_event, _log, ecarter_lbb, garder, nom, lectures)
+        except (la_bonne_boite.ErreurLBB, ErreurSirene) as e:
+            _log(f"  ⚠️  La Bonne Boîte non utilisée ce lancement ({nom}) : {e} ; Sirene prend la suite")
+            return True, 0
+    appel.entreprises, appel.plafond = entreprises, plafond
+    return _PassesLBB(appel, gardes, collecte)
+
+
 def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_fn=None, mode=MODE_DEFAUT):
     """Sélectionne dans le mode au plus max_entreprises NOUVELLES entreprises
     (None : toutes), de La Bonne Alternance (modes qui l'utilisent) et de
@@ -567,32 +644,15 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
     au_depart = len(entreprises)
     plafond = au_depart + max_entreprises if max_entreprises else None
     collecte, debut = Collecte(cle, _log, sirens, reglages_sirene(mode)), time.monotonic()
-    # La Bonne Boîte avant Sirene (job, D262) : même relecture Sirene, mêmes filtres
-    ajoutees_lbb = 0
-    if get_mode(mode).get("la_bonne_boite") and not (os.getenv("FT_CLIENT_ID") and os.getenv("FT_CLIENT_SECRET")):
-        _log("ℹ️  La Bonne Boîte non interrogée : FT_CLIENT_ID ou FT_CLIENT_SECRET absent du .env")
-    elif get_mode(mode).get("la_bonne_boite"):
-        from spontanees import la_bonne_boite
-        rech = normaliser_recherche((profil or {}).get("recherche") or {})
-        hors = coeurs_non_choisis(domaines_du_profil(profil or {}))
-
-        def ecarter_lbb(infos):
-            naf = {infos.get("naf_rev2") or "", infos.get("naf_2025") or ""}
-            return "domaine non choisi (D227)" if naf & hors else ""
-        try:
-            ajoutees_lbb = la_bonne_boite.collecter(
-                domaines_du_profil(profil or {}), rech.get("departements") or sorted(DEPTS_IDF),
-                Collecte(cle, _log, sirens, reglages_sirene(mode)), entreprises, plafond, stop_event, _log,
-                ecarter_lbb)
-        except (la_bonne_boite.ErreurLBB, ErreurSirene) as e:
-            _log(f"  ⚠️  La Bonne Boîte non utilisée ce lancement : {e} ; Sirene prend la suite")
-        collecte.sirens_connus = collecte.sirens_connus | {
-            e.get("siren") for e in entreprises.values() if e.get("_sources") and e.get("siren")}
-        if plafond is not None and len(entreprises) >= plafond:
-            nb = enregistrer(user_id, entreprises, (), mode)
-            _log(f"⏹️  Limite de {max_entreprises} nouvelles entreprises atteinte par La Bonne Boîte "
-                 f"({nb} enregistrées) : Sirene non interrogé.")
-            return
+    # La Bonne Boîte avant Sirene (job, D262), par tailles (D264) : 10 à 249
+    # salariés avant Sirene, 250 et plus entre les deux paliers de Sirene, le
+    # reste à la fin ; même relecture Sirene, mêmes filtres
+    lbb = _passes_lbb(user_id, profil, mode, cle, sirens, entreprises, plafond, stop_event, _log, collecte)
+    if lbb and lbb.passe("d_abord"):
+        enregistrer(user_id, entreprises, (), mode)
+        _log(f"⏹️  Limite de {max_entreprises} nouvelles entreprises atteinte par La Bonne Boîte "
+             f"({lbb.ajoutees} enregistrées) : Sirene non interrogé.")
+        return
     # Tous les groupes du plan, dans l'ordre, même ceux qui ne donnent rien
     par_groupe = dict.fromkeys((g for g, _ in plan), 0)
     repli, variables = None, set()     # variable NAF de repli (D113), variables employées
@@ -600,11 +660,14 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
     _log(f"🔍 Sirene : {len(plan)} recherches, cœurs d'abord, transverses pour compléter"
          + (", tous les secteurs en dernier" if "tous secteurs" in par_groupe else ""))
     etapes = list(_etapes(plan))
+    palier_de = dict(zip((q for _, q in plan), getattr(plan, "paliers", [0] * len(plan)), strict=True))
     part_de, limite_part = None, plafond
     for i, (groupe, q, parts) in enumerate(etapes, 1):
         if stop_event and stop_event.is_set():
             _log("⏹️  Arrêt demandé : entreprises déjà reçues enregistrées")
             break
+        if lbb and palier_de.get(q, 0) > 0:
+            lbb.passe("grandes")           # La Bonne Boîte, 250 salariés et plus (D264)
         if plafond is not None and len(entreprises) >= plafond:
             _log(f"⏹️  Limite de {max_entreprises} nouvelles entreprises atteinte.")
             break
@@ -656,7 +719,10 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
         if on_progress:
             on_progress(round(i / len(etapes) * 100), f"{i}/{len(etapes)} recherches · {len(entreprises) - au_depart} nouvelles")
 
-    nb_ajoutees = enregistrer(user_id, entreprises, collecte.sirens_vus, mode) - ajoutees_lbb
+    if lbb and not (stop_event and stop_event.is_set()):
+        lbb.passe("grandes")
+        lbb.passe("reste")
+    nb_ajoutees = enregistrer(user_id, entreprises, collecte.sirens_vus, mode) - (lbb.ajoutees if lbb else 0)
     deja = sum(1 for e in entreprises.values() if e.get("_vue_par_sirene")) + len(collecte.sirens_vus)
     duree = time.monotonic() - debut
     nouvelles = [e for e in entreprises.values() if not e.get("_deja_en_base")]
