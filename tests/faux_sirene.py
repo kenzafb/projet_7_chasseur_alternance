@@ -88,6 +88,7 @@ class FausseSirene:
             "trancheEffectifsEtablissement": e["tranche_etab"],
             "categorieEntreprise": e["categorie"],
             "categorieJuridiqueUniteLegale": e["categorie_juridique"],
+            "siret": e["siret"],
         }
         if self.variable_naf25:
             table[self.variable_naf25] = "" if self.naf25_vide else e["naf25"]

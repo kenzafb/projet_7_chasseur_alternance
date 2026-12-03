@@ -37,6 +37,7 @@ LONGUEUR_CONTACT_RH = 200   # taille de la colonne entreprises.contact_rh
 # affichées ensemble, sans priorité de l'une sur l'autre (décision D44)
 SOURCE_LBA = "lba"
 SOURCE_SIRENE = "sirene"
+SOURCE_LBB = "lbb"           # La Bonne Boîte v2, relue dans Sirene (D262)
 SOURCES = (SOURCE_SIRENE, SOURCE_LBA)
 PROCHAINES_AFFICHEES = 30
 # Statuts de suivi comptés comme une réponse de l'entreprise
@@ -806,7 +807,8 @@ def ajouter_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DEFAUT
                 _completer_naf(e, d)
                 if _dans_le_mode(e, mode):
                     continue  # déjà dans le mode (la source est notée par noter_source)
-                _avec_source(e, SOURCE_SIRENE)
+                for source in d.get("_sources") or [SOURCE_SIRENE]:
+                    _avec_source(e, source)
                 _selectionner(db, e, mode)
                 ajoutees += 1
                 continue
@@ -826,6 +828,7 @@ def ajouter_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DEFAUT
                 "autres_noms": d.get("autres_noms") or [],   # D167
                 "code_commune": d.get("code_commune", ""),
                 "geo":         d.get("geo"),                  # D220
+                **({"la_bonne_boite": d["la_bonne_boite"]} if d.get("la_bonne_boite") else {}),   # D262
             }
             e = Entreprise(
                 user_id        = user_id,
@@ -836,7 +839,7 @@ def ajouter_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DEFAUT
                 site_web       = d.get("site_web") or "",
                 secteur        = d.get("code_naf", ""),
                 **_codes_naf(d),
-                sources        = [SOURCE_SIRENE],
+                sources        = list(d.get("_sources") or [SOURCE_SIRENE]),
                 extra          = extra,
             )
             db.add(e)
