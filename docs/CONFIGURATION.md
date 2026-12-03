@@ -36,6 +36,9 @@ La base, `UPLOADS_DIR` et `LETTRES_PDF_DIR` sont à sauvegarder ensemble. La bas
 | `JOOBLE_LIEUX` | Lieux demandés à Jooble, séparés par des virgules (D246). Chaque lieu est essayé avec chaque mot-clé, dans la limite de 3 requêtes par mode et par recherche ; seules les offres placées en Île-de-France sont gardées (D244). « Île-de-France » ne ramène que des offres « France », sans commune. | `Paris` |
 | `JOOBLE_PLAFOND_JOUR` | Requêtes Jooble par jour au plus, application et campagne confondues, remises à zéro à minuit UTC ; jamais plus de 100 (offre gratuite). | `80` |
 | `GEOCODAGE_URL` | Service d'adresses qui situe les points de départ du profil (domicile, école), une fois à l'enregistrement (D220). Même format que l'API Adresse. | `https://api-adresse.data.gouv.fr/search/` |
+| `PRIM_API_KEY` | Jeton PRIM (Île-de-France Mobilités) pour les temps de trajet en transports (D256) ; envoyé dans l'en-tête `apikey`, jamais journalisé. Vide : fonction désactivée, sans erreur. | vide |
+| `PRIM_URL` | Calculateur d'itinéraires Navitia de PRIM. | `https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/journeys` |
+| `PRIM_PLAFOND_JOUR` | Appels PRIM par jour au plus, remis à zéro à minuit UTC ; 4 par seconde au plus. | `500` |
 | `NOMENCLATURE_NAF` | `NAFRev2` ou `NAF2025` pour forcer la nomenclature cherchée sur Sirene. Vide (conseillé) : NAF rév. 2 jusqu'au 31 décembre 2026, NAF 2025 à partir du 1er janvier 2027. | vide |
 
 ## IA locale

@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from database.connexion import SessionLocal, engine
 from database.dedup_db import lire_emails_contactes
 from database.models import (Base, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
-                             DomaineMx, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, LibelleGmail, OffreVue, Profil,
+                             DomaineMx, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, LibelleGmail, OffreVue, Profil, Trajet,
                              Relance, ReponseMail)
 from scripts import remettre_a_zero
 from scripts.remettre_a_zero import Refus, application_lancee, main
@@ -66,7 +66,9 @@ def remplir(user_id: int):
                     Relance(user_id=user_id, entreprise_id=e.id, mode="stage", destinataire="rh@acme.fr"),
                     LibelleGmail(user_id=user_id, message_id=f"<r{user_id}@x>", libelle="Chasseur/Stage/Bounce",
                                  archive=True),
-                    DomaineMx(domaine=f"acme{user_id}.fr", etat="valide", verifie_le=instant)])
+                    DomaineMx(domaine=f"acme{user_id}.fr", etat="valide", verifie_le=instant),
+                    Trajet(user_id=user_id, depart="48.8566,2.3522", arrivee="48.8912,2.2385", minutes=35,
+                           correspondances=1, jour=date(2026, 12, 8), calcule_le=instant)])
         db.commit()
 
 

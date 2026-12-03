@@ -237,6 +237,28 @@ def geocodage_url() -> str:
     return os.getenv("GEOCODAGE_URL", "").strip() or GEOCODAGE_URL_DEFAUT
 
 
+# Temps de trajet en transports (D256) : calculateur Navitia de PRIM
+# (Île-de-France Mobilités). Jeton : PRIM_API_KEY, jamais affiché ni écrit
+# dans un journal ; sans jeton, la fonction est désactivée. Quota d'une
+# clé nouvelle : 1 000 requêtes par jour et 5 par seconde selon les
+# sources publiques (à vérifier dans « Ma consommation API ») : plafond
+# par défaut 500 par jour.
+PRIM_URL_DEFAUT = "https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/journeys"
+PRIM_PLAFOND_JOUR_DEFAUT = 500
+
+
+def prim_api_key() -> str:
+    return os.getenv("PRIM_API_KEY", "").strip()
+
+
+def prim_url() -> str:
+    return os.getenv("PRIM_URL", "").strip() or PRIM_URL_DEFAUT
+
+
+def prim_plafond_jour() -> int:
+    return min(20000, int(_reel("PRIM_PLAFOND_JOUR", PRIM_PLAFOND_JOUR_DEFAUT, 0)))
+
+
 # Jooble (D223) : 100 requêtes par jour et par clé (remise à zéro à minuit UTC,
 # 429 au-delà) ; plafond de l'application 80 par jour pour garder une marge.
 # Hôte jooble.org (D243) : fr.jooble.org répond 403 à l'API, même avec une clé valide

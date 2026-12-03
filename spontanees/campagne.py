@@ -249,6 +249,10 @@ class _ArretRecherche:
         return bool(self.raison())
 
 
+# Étape « trajets » (D256) : durée maximale à chaque campagne
+DUREE_TRAJETS_S = 10 * 60
+
+
 class _ArretOffres:
     """stop_event de la recherche et de l'analyse des offres (D249) : arrêt
     demandé, connexion coupée ou durée CAMPAGNE_OFFRES_DUREE_MAX écoulée.
@@ -726,6 +730,7 @@ class Campagne:
             self._signaler_passe(interrompues)
             self._relever_boite()
             self._offres()
+            self._trajets()
             for mode in self.modes:
                 if raison := self._rien_a_chercher(mode):
                     self.notifier(f"⚠️ {mode} : aucune entreprise à examiner, et rien à chercher. {raison}")
@@ -793,6 +798,20 @@ class Campagne:
         o["fin"] = (f"{o['ajoutees']} nouvelles, {o['analysees']} analysées, {o['notifiees']} dans l'alerte"
                     + (f" ({arret.raison()})" if arret.raison() else ""))
         self.log(f"Offres : {o['fin']}")
+
+    def _trajets(self):
+        """Temps de trajet manquants (D256), après les offres : dans le
+        plafond PRIM du jour et DUREE_TRAJETS_S au plus. Sans jeton : rien.
+        Jamais bloquant (une erreur n'est notée qu'au journal)."""
+        if self.arret or self.hors_ligne:
+            return
+        try:
+            import time as _time
+
+            from shared import trajets
+            trajets.calculer_manquants(self.user_id, self.modes, self.log, fin=_time.monotonic() + DUREE_TRAJETS_S)
+        except Exception as e:      # jamais bloquant pour la campagne
+            self.log(f"❌ Trajets : {type(e).__name__} ; la campagne continue")
 
     def _chercher_offres(self, arret):
         from database.profil_db import lire_profil as profil_de

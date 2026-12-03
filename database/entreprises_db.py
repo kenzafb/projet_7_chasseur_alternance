@@ -290,6 +290,13 @@ def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
             }
             for e, m in prochaines_paires
         ]
+        # Temps de trajet en transports depuis le domicile (D256) : cache seulement
+        from shared import trajets
+        par_id = {e.id: e for e, _ in recentes + prochaines_paires}
+        lignes = dernieres + prochaines
+        for ligne, t in zip(lignes, trajets.lire(user_id, points.get("domicile"),
+                                                 [lieu_de_l_entreprise(par_id[x["id"]]) for x in lignes]), strict=True):
+            ligne["trajet"] = t
         return {
             "raw": raw,
             "avec_email": avec_email,
