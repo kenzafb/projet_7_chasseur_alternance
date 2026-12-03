@@ -42,7 +42,8 @@ FICHIER = Path(__file__).resolve().parent / "referentiels" / "validation_emails.
 
 VALIDE, ECARTE, DOUTEUX = "valide", "ecarte", "douteux"
 SECTIONS = ("prefixes_contact", "prefixes_ecartes", "mots_ecartes", "fournisseurs_generiques", "hebergeurs",
-            "extensions", "destinataire_recrutement", "destinataire_generique", "pays_etrangers")
+            "extensions", "destinataire_recrutement", "destinataire_generique", "pays_etrangers",
+            "extensions_etrangeres")
 # Comment une adresse a été validée (extra.validation_emails), affiché dans l'interface
 REGLE, IA, MANUELLE = "regle", "ia", "manuelle"
 # Adresse qui a reçu une réponse humaine (boîte, D232) : validée, préférée par le choix du destinataire

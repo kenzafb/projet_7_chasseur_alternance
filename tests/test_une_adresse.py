@@ -45,9 +45,9 @@ def test_variantes_etrangeres_ecartees_si_une_francaise_existe():
     assert {a for a, _ in c["ecartees"]} == {"contact_romania@g.com", "info-italia@g.com", "benelux@g.com"}
     # Doctolib : kontakt@doctolib.de écartée devant contact@doctolib.fr
     assert choisir(["kontakt@doctolib.de", "contact@doctolib.fr"])["adresse"] == "contact@doctolib.fr"
-    # Seulement des variantes étrangères : gardées, il n'y a rien d'autre
+    # Seulement des variantes étrangères : aucune retenue (D261)
     c = choisir(["contact-uk@x.com", "contacto@x.com"])
-    assert c["adresse"] == "contact-uk@x.com" and c["ecartees"] == []
+    assert c["adresse"] is None and {a for a, _ in c["ecartees"]} == {"contact-uk@x.com", "contacto@x.com"}
 
 
 @pytest.mark.parametrize("adresse, etr", [
@@ -158,7 +158,7 @@ def test_interface_montre_et_change_le_destinataire(alice, smtp_simule):
     d = ligne["destinataire"]
     assert ligne["email"] == d["adresse"] == "rh@itr.com" and d["raison"] == "adresse de recrutement"
     assert d["secours"] == ["contact@itr.com", "info@itr.com"] and not d["manuel"]
-    assert d["ecartees"] == [{"adresse": "contact-uk@itr.com", "raison": "variante d'un autre pays, une autre adresse existe"}]
+    assert d["ecartees"] == [{"adresse": "contact-uk@itr.com", "raison": "adresse d'un autre pays ou d'une autre langue, jamais retenue"}]
     assert client.post("/api/spontanees/destinataire", json={"id": ident, "adresse": "info@itr.com"}).json() == {"ok": True}
     d = next(p for p in client.get("/api/spontanees/stats").json()["prochaines"] if p["id"] == ident)["destinataire"]
     assert (d["adresse"], d["raison"], d["manuel"]) == ("info@itr.com", "choisie à la main", True)

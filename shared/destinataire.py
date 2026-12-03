@@ -12,9 +12,10 @@ Une adresse « donnée » par l'entreprise dans une réponse (D236) passe
 avant tout le reste, puis une adresse « confirmée » (elle a reçu une
 réponse humaine, D232), puis les rangs. Dans un rang, une adresse française (mot « fr », « france » ou « paris »
 dans la partie avant @, ou domaine en .fr) d'abord, puis l'ordre trouvé.
-Une variante d'un autre pays ou d'une autre langue (« contact-uk@ »,
-« kontakt@ », « info@acme.de ») est écartée du choix dès qu'une autre
-adresse validée existe. Le choix fait à la main (extra.destinataire_choisi)
+Une variante d'un autre pays, d'une autre région ou d'une autre langue
+(« contact-uk@ », « jobs.zambia@ », « careersanz@ », « kontakt@ »,
+« info@acme.de ») n'est jamais retenue, même seule (D261), sauf adresse
+donnée dans une réponse, confirmée par une réponse, ou choisie à la main. Le choix fait à la main (extra.destinataire_choisi)
 passe avant tout, tant que l'adresse est validée. Les autres adresses
 restent en base : elles servent de secours, dans l'ordre, seulement après
 un retour « adresse invalide » (bounce) de la précédente.
@@ -22,6 +23,8 @@ un retour « adresse invalide » (bounce) de la précédente.
 Listes : sections [destinataire_recrutement], [destinataire_generique] et
 [pays_etrangers] de shared/referentiels/validation_emails.txt.
 """
+
+import re
 
 from shared.validation_emails import _mots, contient_mot, regles
 
@@ -36,8 +39,15 @@ RAISONS = {
     MAIN: "choisie à la main",
 }
 RAISON_SECOURS = "adresse de secours, la précédente est revenue invalide"
-RAISON_ETRANGERE = "variante d'un autre pays, une autre adresse existe"
+RAISON_ETRANGERE = "adresse d'un autre pays ou d'une autre langue, jamais retenue"
 _FRANCAIS = {"fr", "france", "paris"}
+# Identifiant hexadécimal (« 023cc7bc…9ca4@ ») : jamais lu comme des mots
+_HEXA = re.compile(r"[0-9a-f]{16,}")
+# Collé à un mot de recrutement de 3 lettres et plus (« careersanz », « ukjobs ») ;
+# pas « us » : « joinus », « contactus » sont de l'anglais, pas un pays
+_PAS_COLLES = {"it", "us"}
+# « contact-us@ », « join-us@ », « tell.us@ » : de l'anglais, pas les États-Unis
+_AVANT_US = {"contact", "join", "tell", "write", "email", "mail", "reach", "talk", "meet"}
 
 
 def _local_domaine(adresse: str) -> tuple[str, str]:
@@ -60,14 +70,32 @@ def francaise(adresse: str) -> bool:
     return domaine.endswith(".fr") or bool(_FRANCAIS & set(_mots(local)))
 
 
+def _colle(mot: str, pays, recrutement) -> bool:
+    """« careersanz », « jobsuk », « ukjobs » : mot de recrutement collé à un pays."""
+    for r in recrutement:
+        if len(r) < 3 or len(mot) <= len(r):
+            continue
+        reste = mot[len(r):] if mot.startswith(r) else mot[:-len(r)] if mot.endswith(r) else ""
+        if reste in pays and reste not in _PAS_COLLES:
+            return True
+    return False
+
+
 def etrangere(adresse: str) -> bool:
-    """Variante d'un autre pays : mot de [pays_etrangers] dans la partie avant
-    @, ou extension de domaine de cette liste (.de, .it, .uk...)."""
+    """Variante d'un autre pays (D228, D261) : mot de [pays_etrangers] dans la
+    partie avant @, collé à un mot de recrutement, ou extension de domaine de
+    [pays_etrangers] ou [extensions_etrangeres] (.de, .it, .sn...). Jamais une
+    adresse française."""
     local, domaine = _local_domaine(adresse)
-    pays = regles()["pays_etrangers"]
+    r = regles()
+    pays = r["pays_etrangers"]
     if francaise(adresse):
         return False
-    return bool(pays & set(_mots(local))) or domaine.rsplit(".", 1)[-1] in pays
+    if domaine.rsplit(".", 1)[-1] in pays | r["extensions_etrangeres"]:
+        return True
+    liste = [] if _HEXA.fullmatch(local) else _mots(local)
+    mots = {m for i, m in enumerate(liste) if not (m == "us" and i and liste[i - 1] in _AVANT_US)}
+    return bool(pays & mots) or any(_colle(m, pays, r["destinataire_recrutement"]) for m in mots)
 
 
 def confirmees_de(extra: dict | None) -> set[str]:
@@ -88,9 +116,8 @@ def choisir(valides, choisie: str | None = None, confirmees=(), donnees=()) -> d
     confirmees = {a.strip().lower() for a in confirmees or ()}
     donnees = {a.strip().lower() for a in donnees or ()}
     valides = list(dict.fromkeys(a.strip().lower() for a in valides or [] if a and a.strip()))
-    ecartees = []
-    if any(not etrangere(a) for a in valides):
-        ecartees = [(a, RAISON_ETRANGERE) for a in valides if etrangere(a) and a not in confirmees | donnees]
+    # Jamais retenue, même seule (D261) ; le choix à la main reste possible
+    ecartees = [(a, RAISON_ETRANGERE) for a in valides if etrangere(a) and a not in confirmees | donnees]
     candidates = [a for a in valides if a not in dict(ecartees)]
     ordre = {RECRUTEMENT: 0, GENERIQUE: 1, AUTRE: 2}
     classees = sorted(candidates, key=lambda a: (a not in donnees, a not in confirmees, ordre[rang(a)], not francaise(a),
