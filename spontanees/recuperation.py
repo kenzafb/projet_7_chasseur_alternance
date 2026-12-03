@@ -228,7 +228,7 @@ def plan_sirene(profil: dict, log=journaliser, mode=None) -> PlanSirene:
         f"{len(codes['transverses'])} codes transverses{', tous les secteurs' if tous else ''} ; "
         f"départements {', '.join(departements)} ; "
         f"tailles {', '.join(tailles) or 'toutes sauf sans salarié'}{' et inconnues' if tailles and inconnue else ''} ; "
-        + (f"job : sans salarié et catégories juridiques {', '.join(cj)} exclus, "
+        + (f"job : sans salarié et catégories juridiques {', '.join(f'{c}…' for c in cj)} exclus, "
            f"{len(divisions_grands_domaines(domaines))} divisions des grands domaines, "
            f"10 à 249 salariés d'abord, une part par département ; " if job else "")
         + f"{len(plan)} recherches")
@@ -273,7 +273,7 @@ class Collecte:
     def __init__(self, cle: str, log=journaliser, sirens_connus=frozenset(), reglages=None):
         self.cle, self.log = cle, log
         self.reglages = reglages or {}       # réglages Sirene du mode (D259)
-        self.ecartees = 0                    # reçues mais écartées (syndicat de copropriété, sans salarié)
+        self.ecartees = 0                    # reçues mais écartées (copropriété, administration, sans salarié)
         self.requetes = 0
         self.erreurs = 0
         self.sirens_connus = sirens_connus   # entreprises déjà en base (D59)
@@ -640,7 +640,8 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
          + (f" ; {collecte.autres_etablissements} autres établissements des mêmes entreprises ignorés"
             if collecte.autres_etablissements else "")
          + (f" ; {collecte.fermes} établissements fermés écartés" if collecte.fermes else "")
-         + (f" ; {collecte.ecartees} écartés à la réception (syndicat de copropriété, sans salarié)"
+         + (f" ; {collecte.ecartees} écartés à la réception (syndicat de copropriété, administration publique, "
+            "sans salarié)"
             if collecte.ecartees else "")
          + (f", {deja} déjà en base retrouvées" if deja else "")
          + f" ; {collecte.requetes} requêtes en {int(duree) // 60} min {int(duree) % 60:02d} s"

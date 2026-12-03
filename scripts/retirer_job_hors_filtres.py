@@ -2,8 +2,9 @@
 scripts/retirer_job_hors_filtres.py
 ===================================
 Retire de la file job les entreprises déjà en base qui tomberaient sous les
-filtres Sirene du job (D259) : syndicat de copropriété (catégorie
-juridique 91…) ou sans salarié (taille « 0 », tranches NN et 00).
+filtres Sirene du job (D259, D260) : syndicat de copropriété (catégorie
+juridique 91…), administration publique (catégorie juridique 7…) ou sans
+salarié (taille « 0 », tranches NN et 00).
 
 Jamais touchées :
   - une entreprise contactée dans un mode (mail_envoye) ;
@@ -30,14 +31,16 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 BASE = RACINE / "data" / "chasseur_v2.db"
-CATEGORIES_EXCLUES = ("91",)          # syndicats de copropriété (comme shared/modes.py, job)
+# Comme shared/modes.py (job) : syndicats de copropriété, administrations publiques
+CATEGORIES_EXCLUES = {"91": "syndicat de copropriété", "7": "administration publique"}
 TAILLE_SANS_SALARIE = "0"             # NN et 00 (spontanees/recuperation.TRANCHES_EFFECTIF)
 
 
 def raison(extra: dict) -> str:
     cj = str(extra.get("categorie_juridique") or "")
-    if cj.startswith(CATEGORIES_EXCLUES):
-        return f"catégorie juridique {cj}"
+    for prefixe, libelle in CATEGORIES_EXCLUES.items():
+        if cj.startswith(prefixe):
+            return f"{libelle} ({cj})"
     if str(extra.get("taille") or "") == TAILLE_SANS_SALARIE:
         return "sans salarié"
     return ""
@@ -101,7 +104,7 @@ def main(argv=None) -> int:
         liste = a_retirer(cx, args.user)
     finally:
         cx.close()
-    par_raison = Counter("syndicat de copropriété" if r[2].startswith("catégorie") else r[2] for r in liste)
+    par_raison = Counter(r[2].split(" (")[0] for r in liste)
     print(f"File job : {total} entreprise(s) ; à retirer : {len(liste)} "
           f"({', '.join(f'{n} {k}' for k, n in par_raison.most_common()) or 'aucune'}), jamais contactées")
     print(f"  dont {sum(1 for r in liste if r[3])} supprimée(s) (dans le job seulement), "

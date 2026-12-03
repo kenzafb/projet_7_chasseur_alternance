@@ -1669,3 +1669,9 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Base** : `scripts/retirer_job_hors_filtres.py` liste (lecture seule) les entreprises de la file job sous ces filtres, jamais contactées (ni `mail_envoye`, ni date d'envoi, ni adresse donnée, ni historique, ni adresse dans `emails_contactes`) ; `--appliquer` retire la ligne job, et l'entreprise si elle n'est dans aucun autre mode, en une transaction, refusée si la base a changé depuis le plan. Plan du 3 décembre : 100 sur 100 (98 copropriétés, 2 sans salarié).
 - La Bonne Boîte (avant Sirene) : plus tard, l'application France Travail n'a pas encore l'API (`invalid_scope`).
 - Tests : `tests/test_sources_job.py`.
+
+### D260. Ajustements des sources du job : sans transports terrestres, sans administrations publiques
+- **Domaine N** : 52 et 53 seulement ; la division 49 (transports terrestres) n'est plus cherchée : surtout des postes de chauffeur, et pas de permis.
+- **Administrations publiques** (catégorie juridique 7…) : écartées du job comme les copropriétés, dans la requête (`-categorieJuridiqueUniteLegale:(91* OR 7*)`, essayée sur l'API : 4 276 = 4 047 + 229 dans le 93 pour 88.10A, 88.99B, 52.29A) et à la réception. Le 3 décembre, la mesure de D259 en comptait 16 sur 100 (CCAS, communes). `scripts/retirer_job_hors_filtres.py` les retire aussi de la file job, mêmes garanties (jamais une entreprise contactée, autres modes gardés).
+- **Charcuterie** : déjà exclue par D259 (10.11Z, 10.13A, 10.13B, 47.22Z) ; tests ajoutés.
+- Tests : `tests/test_sources_job.py`.
