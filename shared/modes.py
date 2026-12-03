@@ -41,6 +41,8 @@ MODES = {
         "sirene": {"naf_job": True, "categories_juridiques_exclues": ["91", "7"], "sans_salarie_exclu": True,
                    "tailles_d_abord": ["10_49", "50_249"], "par_departement": True},
         "sites_recherche_tpe": 2,
+        # La Bonne Boîte v2 avant Sirene (D262)
+        "la_bonne_boite": True,
     },
     "stage": {
         "label": "Chasseur de Stage",

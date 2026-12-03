@@ -120,6 +120,15 @@ def _naf_job() -> dict:
     return out
 
 
+def coeurs_non_choisis(domaines) -> set[str]:
+    """Codes cœurs (deux nomenclatures) des domaines de la correspondance que
+    le profil n'a pas choisis eux-mêmes (« M18 » informatique, D227) : une
+    source par grand domaine (La Bonne Boîte, D262) ne les apporte pas."""
+    choisis = set(normaliser_domaines(domaines))
+    return {c for d, entree in correspondance()["domaines"].items() if d not in choisis
+            for e in entree["coeurs"] for nom in ("NAFRev2", "NAF2025") for c in _codes(e, nom)}
+
+
 def divisions_grands_domaines(domaines) -> list[str]:
     """Divisions NAF des grands domaines du profil job (« D » -> « 47 »)."""
     table = _naf_job()["grands_domaines"]
@@ -269,6 +278,7 @@ def sirene_pour_profil(profil: dict) -> dict:
 # Pourquoi elle est là, déduit à la lecture : sources (LBA, Sirene), code NAF
 # de l'entreprise (rév. 2 et 2025) comparé aux secteurs du profil actuel.
 ORIGINE_LBA = ("lba", "La Bonne Alternance, recrute des alternants dans ton métier")
+ORIGINE_LBB = ("lbb", "La Bonne Boîte, susceptible de recruter dans tes domaines")
 ORIGINE_SECTEUR = ("secteur", "Secteur choisi dans ton profil")
 ORIGINE_TOUS = ("tous", "Tous les secteurs")
 ORIGINE_SIRENE = ("sirene", "Sirene, hors des secteurs actuels de ton profil")
@@ -306,6 +316,8 @@ def origines(sources, naf_rev2: str, naf_2025: str, codes: dict) -> list[dict]:
     out = []
     if "lba" in (sources or []):
         out.append(ORIGINE_LBA)
+    if "lbb" in (sources or []):
+        out.append(ORIGINE_LBB)
     if "sirene" in (sources or []):
         out.append(codes.get(naf_2025 or "") or codes.get(naf_rev2 or "") or codes.get("_tous", ORIGINE_SIRENE))
     return [{"cle": cle, "texte": texte} for cle, texte in out]

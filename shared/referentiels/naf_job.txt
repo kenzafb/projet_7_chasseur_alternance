@@ -46,3 +46,6 @@ N = 52 53
 64 66
 # Déménagement, bâtiment et travaux publics
 49.42Z 41 42 43
+# Postes de chauffeur, sans permis (D262, La Bonne Boîte en grand domaine N) :
+# taxis, autocars, fret routier ; transports urbains (49.31Z) gardés
+49.32Z 49.39A 49.39B 49.39C 49.41A 49.41B 49.41C
