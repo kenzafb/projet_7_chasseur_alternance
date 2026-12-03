@@ -88,13 +88,16 @@ class Telegram:
             raise ErreurTelegram(f"Telegram refuse {methode} : {detail.replace(self._jeton, '***')}", attendre)
         return corps.get("result")
 
-    def envoyer(self, texte: str, boutons=None) -> int:
+    def envoyer(self, texte: str, boutons=None, silencieux: bool = False) -> int:
         """Envoie le texte (en plusieurs messages s'il est long) ; boutons, une
-        ligne de [(texte, donnée)], sous le dernier. Retourne son identifiant."""
+        ligne de [(texte, donnée)], sous le dernier. Retourne son identifiant.
+        silencieux : sans sonnerie (disable_notification, heures calmes D258)."""
         morceaux = decouper(texte)
         resultat = None
         for i, morceau in enumerate(morceaux):
             charge = {"chat_id": self.chat_id, "text": morceau, "disable_web_page_preview": True}
+            if silencieux:
+                charge["disable_notification"] = True
             if boutons and i == len(morceaux) - 1:
                 charge["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in boutons]]}
             resultat = self._appeler("sendMessage", charge)

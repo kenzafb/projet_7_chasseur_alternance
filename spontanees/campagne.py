@@ -66,7 +66,7 @@ from shared.erreurs import ErreurUtilisateur
 from shared.journal import journaliser
 from shared.modes import get_mode
 from shared.pipelines import SPONTANEES
-from shared.reseau import ESSAI_S, HEURE_BUTOIR, Reseau
+from shared.reseau import ESSAI_S, HEURE_BUTOIR, Reseau, duree_lisible
 from shared.telegram import Clic, Commande, ErreurTelegram, Telegram
 from shared.verrous import CAMPAGNE, Verrou, nom_pipeline, occupes
 from spontanees import envoi, recherche_emails, recuperation
@@ -76,6 +76,10 @@ NOUVELLES_ENTREPRISES = 100      # par nouvelle recherche Sirene, LBA
 PAUSE_ENVOIS = (120, 300)        # secondes entre deux mails
 ATTENTE_INTERFACE_S = 15 * 60    # l'interface tient le verrou : attente au plus
 ATTENTE_TELEGRAM_S = 25          # interrogation longue
+# Heures calmes (D258) : de CALME_DEBUT à l'heure de fin de recherche, les
+# messages Telegram partent sans sonnerie ; la liste à valider attend la fin
+# des heures calmes et sonne
+CALME_DEBUT = "22:00"
 DELAI_EXTINCTION_S = 120
 REPRISE_ECOUTE_S = 5             # Telegram injoignable : avant de réessayer
 RETOUR_MAX_S = 12 * 3600       # arrêt faute de connexion : message au retour, attendu au plus
@@ -102,7 +106,8 @@ class Reglages:
     cible: int = 30
     validation: str = "telegram"
     heure_limite: str = "16:00"
-    duree_max_min: int = 90        # par mode et par campagne (D226)
+    duree_max_min: int = 90        # par mode et par campagne (D226), hors de la nuit
+    heure_fin_recherche: str = "07:30"   # campagne de nuit (D258) : recherche jusqu'à cette heure
     max_entreprises: int = 150     # entreprises examinées, par mode et par campagne
     fin: str = "demander"
     fin_attente_min: int = 60
@@ -116,7 +121,8 @@ class Reglages:
         if self.fin not in FINS:
             raise ErreurUtilisateur(f"CAMPAGNE_FIN : {', '.join(FINS)}, pas « {self.fin} ».")
         for variable, heure, exemple in (("CAMPAGNE_HEURE_LIMITE", self.heure_limite, "16:00"),
-                                         ("CAMPAGNE_HEURE_BUTOIR", self.heure_butoir, "13:00")):
+                                         ("CAMPAGNE_HEURE_BUTOIR", self.heure_butoir, "13:00"),
+                                         ("CAMPAGNE_HEURE_FIN_RECHERCHE", self.heure_fin_recherche, "07:30")):
             try:
                 datetime.strptime(heure, "%H:%M")
             except ValueError:
@@ -131,7 +137,8 @@ _VARIABLES = {"validation": "CAMPAGNE_VALIDATION", "heure_limite": "CAMPAGNE_HEU
               "duree_max_min": "CAMPAGNE_DUREE_MAX_MODE", "max_entreprises": "CAMPAGNE_ENTREPRISES_MAX_MODE",
               "fin": "CAMPAGNE_FIN", "fin_attente_min": "CAMPAGNE_FIN_ATTENTE_MIN",
               "heure_butoir": "CAMPAGNE_HEURE_BUTOIR", "envoi_parallele": "CAMPAGNE_ENVOI_PARALLELE",
-              "duree_offres_min": "CAMPAGNE_OFFRES_DUREE_MAX"}
+              "duree_offres_min": "CAMPAGNE_OFFRES_DUREE_MAX",
+              "heure_fin_recherche": "CAMPAGNE_HEURE_FIN_RECHERCHE"}
 
 
 _ANCIENNES = {"CAMPAGNE_DUREE_MAX_MIN": "CAMPAGNE_DUREE_MAX_MODE",
@@ -183,6 +190,7 @@ class Attente:
     test: bool
     jeton: str = field(default_factory=lambda: secrets.token_hex(6))
     message_id: int = 0
+    differee: bool = False      # prête pendant les heures calmes : envoyée à leur fin (D258)
 
     @property
     def annonce(self) -> str:
@@ -230,8 +238,21 @@ class _ArretRecherche:
     """stop_event d'une recherche : arrêt demandé, durée écoulée, ou recherche
     web en panne (D187). Regardé entre deux entreprises."""
 
-    def __init__(self, campagne: "Campagne", fin: datetime):
-        self.campagne, self.fin = campagne, fin
+    def __init__(self, campagne: "Campagne", fin: datetime, quoi: str = "", detail: str = ""):
+        self.campagne, self._fin = campagne, fin
+        self.quoi = quoi or "durée maximale atteinte"
+        self.detail = detail or f"{campagne.reglages.duree_max_min} min"
+        self._coupees_avant = campagne.reseau.secondes_coupees
+
+    @property
+    def coupees(self) -> float:
+        """Secondes sans connexion depuis le début de la recherche (D258)."""
+        return max(0.0, self.campagne.reseau.secondes_coupees - self._coupees_avant)
+
+    @property
+    def fin(self) -> datetime:
+        """Échéance repoussée de chaque minute sans connexion (D258)."""
+        return self._fin + timedelta(seconds=self.coupees)
 
     def raison(self) -> str:
         if self.campagne.hors_ligne:
@@ -239,7 +260,8 @@ class _ArretRecherche:
         if self.campagne.arret:
             return "arrêt demandé"
         if self.campagne.horloge.maintenant() >= self.fin:
-            return f"durée maximale atteinte ({self.campagne.reglages.duree_max_min} min)"
+            coupure = f", coupure de {duree_lisible(self.coupees)} non comptée" if self.coupees >= 60 else ""
+            return f"{self.quoi} ({self.detail}{coupure})"
         if recherche_emails.recherche_arretee:
             return "recherche web en panne"
         return ""
@@ -366,6 +388,7 @@ class Campagne:
                                        heure_butoir=reglages.heure_butoir)
         self.reseau.au_retour = self._connexion_revenue
         self._lancee = False               # attente de la connexion au démarrage passée
+        self.fin_recherche: datetime | None = None   # campagne de nuit (D258) : fin de toute recherche
         self.bilan = {}                    # mode -> chiffres
         self.offres = {}                   # étape « offres » (D249) : etape, fin, ajoutees, analysees, notifiees
         self.attentes: dict[str, Attente] = {}
@@ -427,19 +450,33 @@ class Campagne:
             except Exception as e:   # la base occupée ne doit pas arrêter la campagne
                 journaliser(f"[campagne] journal non écrit ({type(e).__name__})")
 
-    def notifier(self, texte: str, boutons=None) -> int:
+    def _calme(self) -> bool:
+        """Heures calmes (D258) : de CALME_DEBUT à l'heure de fin de recherche."""
+        t = self.horloge.maintenant()
+        minutes = t.hour * 60 + t.minute
+        debut, fin = (int(h) * 60 + int(m) for h, m in (x.split(":") for x in (CALME_DEBUT,
+                                                                                 self.reglages.heure_fin_recherche)))
+        return minutes >= debut or minutes < fin if debut > fin else debut <= minutes < fin
+
+    def _envoyer_tg(self, texte: str, boutons=None, sonner: bool = False) -> int:
+        """telegram.envoyer, sans sonnerie pendant les heures calmes (sauf sonner)."""
+        if self._calme() and not sonner:
+            return self.telegram.envoyer(texte, boutons, silencieux=True)
+        return self.telegram.envoyer(texte, boutons)
+
+    def notifier(self, texte: str, boutons=None, sonner: bool = False) -> int:
         """Message Telegram ; 0 s'il n'est pas parti (la campagne continue)."""
         self.log(f"📨 {texte.splitlines()[0]}")
         if not self.telegram or self.hors_ligne:
             return 0
         try:
-            return self.telegram.envoyer(texte, boutons)
+            return self._envoyer_tg(texte, boutons, sonner)
         except ErreurTelegram as e:
             self.log(f"⚠️  {e}")
         # Connexion coupée : pause, puis un second essai (D218)
         if not self.reseau.en_ligne() and self.reseau.attendre("message Telegram"):
             try:
-                return self.telegram.envoyer(texte, boutons)
+                return self._envoyer_tg(texte, boutons, sonner)
             except ErreurTelegram as e:
                 self.log(f"⚠️  {e}")
         return 0
@@ -479,7 +516,7 @@ class Campagne:
             texte = (self.texte_etat() if nom in ("etat", "état", "status")
                      else AIDE if nom in ("aide", "help", "start") else f"Commande inconnue : /{nom}\n\n{AIDE}")
             self.log(f"📨 Réponse à /{nom}")
-            self._telegram(lambda t=texte: self.telegram.envoyer(t))
+            self._telegram(lambda t=texte: self._envoyer_tg(t))
 
     # ─── Avancement (D226) ────────────────────────────────────────────────────
     def _suivi_actif(self) -> _Suivi | None:
@@ -499,7 +536,8 @@ class Campagne:
         lignes = [titre,
                   f"Entreprises examinées : {s.examinees} / {r.max_entreprises}",
                   f"Emails prêts : {s.pretes} / {r.cible} ({s.trouves} trouvés par cette campagne)",
-                  f"Recherche : {duree} min / {r.duree_max_min} min" + ("" if s.duree_min is None else ", finie")]
+                  (f"Recherche : {duree} min, jusqu'à {r.heure_fin_recherche}" if self.fin_recherche
+                   else f"Recherche : {duree} min / {r.duree_max_min} min") + ("" if s.duree_min is None else ", finie")]
         if s.en_cours and s.duree_min is None:
             lignes.append(f"En cours : {s.en_cours}")
         return "\n".join(lignes)
@@ -528,7 +566,7 @@ class Campagne:
         s = self.suivis[mode] = _Suivi(mode, self.horloge.maintenant())
         if self.telegram and not self.hors_ligne:
             texte = self._texte_suivi(s)
-            s.message_id = self._telegram(lambda: self.telegram.envoyer(texte)) or 0
+            s.message_id = self._telegram(lambda: self._envoyer_tg(texte)) or 0
             s.envoye, s.maj = texte, self.horloge.maintenant()
         return s
 
@@ -594,6 +632,7 @@ class Campagne:
         """Relève les clics reçus, en attendant au plus `attente` secondes qu'il
         en vienne un ; « Voir d'abord » est fait tout de suite, le reste attend
         la boucle principale."""
+        self._envoyer_differees()
         if self._ecoute is not None:
             self._attendre_un_clic(attente)
         elif not self.telegram:
@@ -714,6 +753,11 @@ class Campagne:
             self.reseau.fixer_butoir(self._debut)
             heures, minutes = map(int, self.reglages.heure_limite.split(":"))
             self.limite = self.horloge.maintenant().replace(hour=heures, minute=minutes, second=0, microsecond=0)
+            # Campagne de nuit (D258) : lancée avant l'heure de fin de recherche, elle cherche jusqu'à elle ;
+            # lancée après (rattrapage au réveil du PC), durée maximale par mode comme avant
+            heures, minutes = map(int, self.reglages.heure_fin_recherche.split(":"))
+            fin = self._debut.replace(hour=heures, minute=minutes, second=0, microsecond=0)
+            self.fin_recherche = fin if self._debut < fin else None
             if not self.reseau.attendre("démarrage"):
                 self.log("⏹️ Campagne arrêtée avant de commencer : pas d'accès internet, rien n'est cherché ni envoyé.")
                 campagnes_db.enregistrer_bilan(self._id, self.bilan, "arretee")
@@ -725,6 +769,7 @@ class Campagne:
                     self._ecoute = _Ecoute(self)
                     self._ecoute.start()
             self.notifier(f"▶️ Campagne commencée : {', '.join(self.modes)}, {self.reglages.cible} entreprises par mode"
+                          + (f", recherche jusqu'à {self.reglages.heure_fin_recherche}" if self.fin_recherche else "")
                           + (f". Réponse attendue avant {self.reglages.heure_limite}."
                              if self.reglages.validation == "telegram" else ". Envoi automatique."))
             self._signaler_passe(interrompues)
@@ -936,7 +981,7 @@ class Campagne:
                  f"(coupure depuis {debut:%H:%M}).")
         self.log(f"📨 {texte}")
         if self.telegram:
-            self._telegram(lambda: self.telegram.envoyer(texte))
+            self._telegram(lambda: self._envoyer_tg(texte))
 
     def _prochaine(self) -> tuple[str, datetime | None]:
         """« prochaine campagne vendredi 27/11 à 07:00 », et cet instant."""
@@ -965,7 +1010,7 @@ class Campagne:
                 texte = (f"🌐 Connexion revenue à {revenue:%H:%M}, trop tard pour aujourd'hui, "
                          f"{self._prochaine()[0]}.\n{resume}")
                 try:
-                    self.telegram.envoyer(texte)
+                    self._envoyer_tg(texte)
                     self.log(f"📨 {texte.splitlines()[0]}")
                     return
                 except ErreurTelegram as e:
@@ -1040,7 +1085,7 @@ class Campagne:
         examinees, raison = 0, "cible atteinte"
         avant = len(envoi.pretes(self.user_id, mode))
         try:
-            arret = _ArretRecherche(self, debut + timedelta(minutes=self.reglages.duree_max_min))
+            arret = _ArretRecherche(self, *self._echeance(mode, debut))
             recherche_emails.reinitialiser_recherche()
             while (pretes := len(envoi.pretes(self.user_id, mode, self.reglages.cible))) < self.reglages.cible:
                 suivi.pretes, suivi.trouves, suivi.examinees = pretes, max(0, pretes - min(avant, self.reglages.cible)), examinees
@@ -1090,6 +1135,17 @@ class Campagne:
         self.notifier(f"{signe} {mode} : recherche finie ({raison}).\n{examinees} entreprises examinées, "
                       f"{max(0, toutes - avant)} avec un email vérifié, {toutes} prêtes, {duree} min.")
 
+    def _echeance(self, mode: str, debut: datetime) -> tuple[datetime, str, str]:
+        """(échéance, quoi, détail) de la recherche du mode (D258). La nuit :
+        jusqu'à l'heure de fin de recherche, moins un tiers du temps restant
+        par mode suivant (au plus tout) ; le jour : durée maximale par mode."""
+        if self.fin_recherche is None or debut >= self.fin_recherche:
+            return debut + timedelta(minutes=self.reglages.duree_max_min), "", ""
+        suivants = self.modes[self.modes.index(mode) + 1:] if mode in self.modes else []
+        fin = self.fin_recherche - (self.fin_recherche - debut) * min(1.0, len(suivants) / 3)
+        detail = f"{fin:%H:%M}" + (f", la suite gardée pour {', '.join(suivants)}" if suivants else "")
+        return fin, "heure de fin de recherche atteinte", detail
+
     def _nouvelles_entreprises(self, mode: str, arret) -> bool:
         """Nouvelle recherche Sirene et LBA du profil ; vrai si le mode a gagné
         des entreprises."""
@@ -1124,10 +1180,34 @@ class Campagne:
             return
         # Enregistrée avant le message : un clic immédiat est reconnu
         self.attentes[attente.mode] = attente
+        if self.telegram and self._calme():
+            # Heures calmes (D258) : la liste attend leur fin, puis sonne
+            attente.differee = True
+            self.log(f"{attente.mode} : {len(attente.liste)} emails prêts, liste envoyée à "
+                     f"{self.reglages.heure_fin_recherche} (heures calmes)")
+            if s := self.suivis.get(attente.mode):
+                s.etape = (f"{len(attente.liste)} emails prêts, liste envoyée à {self.reglages.heure_fin_recherche} "
+                           f"(réponse avant {self.reglages.heure_limite})")
+                self.avancer(s, force=True)
+            return
+        self._proposer_liste(attente)
+
+    def _envoyer_differees(self):
+        """Listes prêtes pendant les heures calmes : envoyées, avec sonnerie, à
+        leur fin. Boucle principale seulement."""
+        if self._fil_principal is not None and threading.current_thread() is not self._fil_principal:
+            return
+        for attente in [a for a in list(self.attentes.values()) if a.differee]:
+            if self._calme() or self.arret:
+                return
+            attente.differee = False
+            self._proposer_liste(attente, sonner=True)
+
+    def _proposer_liste(self, attente: Attente, sonner: bool = False):
         attente.message_id = self.notifier(
             f"📬 {attente.mode} : {len(attente.liste)} emails prêts. Réponse avant {self.reglages.heure_limite}.\n"
             f"{attente.annonce}\n\n{self._lignes(attente)}\n\n{attente.annonce}",
-            [("Envoyer", f"envoyer:{attente.jeton}"), ("Voir d'abord", f"voir:{attente.jeton}")])
+            [("Envoyer", f"envoyer:{attente.jeton}"), ("Voir d'abord", f"voir:{attente.jeton}")], sonner=sonner)
         if not attente.message_id:
             del self.attentes[attente.mode]
             self._noter(attente.mode, validation="message non parti")
@@ -1283,7 +1363,7 @@ class Campagne:
         se = self.suivis_envoi[mode] = _SuiviEnvoi(mode, self.horloge.maintenant(), len(attente.liste), attente.test)
         if self.telegram and not self.hors_ligne:
             texte = self._texte_envoi(se)
-            se.message_id = self._telegram(lambda: self.telegram.envoyer(texte)) or 0
+            se.message_id = self._telegram(lambda: self._envoyer_tg(texte)) or 0
             se.envoye, se.maj = texte, self.horloge.maintenant()
 
         def progression(_pct, texte):
