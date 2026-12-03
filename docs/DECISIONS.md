@@ -1647,3 +1647,9 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Quota** : plafond de `PRIM_PLAFOND_JOUR` appels par jour (défaut 500 ; une clé nouvelle aurait 1 000 par jour et 5 par seconde selon les sources publiques, à vérifier dans « Ma consommation API »), 4 appels par seconde au plus ; un 429 arrête les appels jusqu'à minuit UTC ; un 401 ou 403 arrête l'étape.
 - **Quand** : étape « trajets » de la campagne, après les offres, 10 minutes au plus ; offres éligibles non archivées d'abord, puis entreprises des modes (pas encore contactées d'abord) ; lieu connu à la commune au moins. Jamais bloquante : une erreur n'est notée qu'au journal. Une page ne calcule jamais : elle lit le cache.
 - **Mesure** : `scripts/mesurer_trajets.py`, en lecture seule (base en mode=ro, ni cache ni compteur de quota), sans afficher le jeton ni le domicile ; à lancer une fois le jeton mis.
+
+### D257. Envoi en parallèle : chevauchement vérifié sans durée réelle
+
+- **Constat** : `test_mesure_du_gain` (D230) mesurait le gain en minutes simulées avec une horloge réelle accélérée (1 s réelle = 10 min simulées) ; sur une machine chargée, il a échoué après la fusion d'import-cv (8,97 min < 9,5).
+- **Test déterministe** (`test_la_preparation_du_job_tient_pendant_l_envoi_du_stage`) : après son premier mail, le fil d'envoi du stage attend (30 s au plus) que la liste du job soit proposée sur Telegram. En parallèle, la préparation du job se termine pendant cette attente ; en séquentiel, l'attente s'épuiserait et le test échoue. Aucune durée réelle n'est comparée ; vérifié aussi avec un processeur bridé à 15 %.
+- **La mesure du gain** reste disponible à la demande (`MESURE_LONGUE=1`), comme celle des réglages par défaut.

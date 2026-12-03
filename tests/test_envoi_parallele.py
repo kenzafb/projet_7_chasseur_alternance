@@ -292,11 +292,43 @@ def _mesurer(monde, monkeypatch, cible, pause_seq, pause_par):
     return gain
 
 
+@pytest.mark.timeout(60)
+def test_la_preparation_du_job_tient_pendant_l_envoi_du_stage(monde, journal, monkeypatch):
+    """Chevauchement vérifié sans durée réelle (D257) : après son premier
+    mail, le fil d'envoi du stage attend que la liste du job soit proposée.
+    En parallèle, la préparation du job se termine pendant cette attente ;
+    en séquentiel, elle ne pourrait pas (attente épuisée : échec)."""
+    stage_et_job(monde, 3, 6)
+    job_propose = threading.Event()
+    attentes = []
+    mail = envoi.envoyer_mail
+
+    def attendre_le_job(compte, destinataires, *a, **k):
+        if "stage" in destinataires[0] and any(e[0] == "mail" for e in journal):
+            attentes.append(job_propose.wait(30))
+        return mail(compte, destinataires, *a, **k)
+    monkeypatch.setattr(envoi, "envoyer_mail", attendre_le_job)
+    clics = deux_envoyer()
+
+    def repondre(t):
+        if len(t.boutons.get("Envoyer", [])) > 1:          # liste du job proposée : préparation finie
+            job_propose.set()
+        return clics(t)
+    b = lancer(monde, repondre, modes=("stage", "job"), cible=6)
+    assert attentes == [True, True]                         # 2e et 3e mails du stage : job déjà prêt
+    mails_stage = [i for i, e in enumerate(journal) if e[0] == "mail" and "stage" in e[1]]
+    scrapes_job = [i for i, e in enumerate(journal) if e[0] == "scrape" and e[1] == "job"]
+    assert scrapes_job and scrapes_job[-1] < mails_stage[1]     # job préparé entre deux mails du stage
+    assert (b["stage"]["envoyes"], b["job"]["envoyes"]) == (3, 6)
+
+
+@pytest.mark.skipif(not os.environ.get("MESURE_LONGUE"), reason="mesure en temps réel accéléré (MESURE_LONGUE=1)")
 @pytest.mark.timeout(90)
 def test_mesure_du_gain(monde, monkeypatch, capsys):
     """10 entreprises par mode, 3 min entre deux mails. Mesuré (D230) :
     séquentiel 77,6 min, parallèle 67,0 min : la préparation du job (10,6 min)
-    tient entièrement pendant l'envoi du stage."""
+    tient entièrement pendant l'envoi du stage. Dépend de la vitesse de la
+    machine (horloge réelle accélérée, D257) : mesure à la demande seulement."""
     with capsys.disabled():
         gain = _mesurer(monde, monkeypatch, 10, lambda a, b: 180, lambda a, b: 180)
     assert gain >= 9.5
