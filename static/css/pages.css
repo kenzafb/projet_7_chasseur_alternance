@@ -728,3 +728,7 @@
 .rep-stats th:first-child, .rep-stats td:first-child { text-align: left; }
 /* Export du suivi (D253) */
 .cand-export { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+/* Case à cocher dans une barre de filtres (D263 : « Garder celles sans durée connue ») */
+.filtre--case { flex-direction: row; align-items: center; gap: 6px; min-height: 38px; align-self: flex-end; }
+.filtre--case input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent, currentColor); }

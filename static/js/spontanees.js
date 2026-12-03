@@ -3,6 +3,7 @@
    chercher les emails, envoyer), entreprises rangées par moyen de contact
    ============================================================================ */
 import { api, limite, confirmerLancement, majCompteur, lienSur } from "./api.js";
+import { dansLeTemps, parTrajet } from "./trajet.js";
 
 let stats = null;
 let compte = null;    // compte d'envoi (mode test affiché en bandeau)
@@ -10,7 +11,9 @@ let aValider = [];    // entreprises aux emails non validés par l'IA
 let filtre = "pretes";
 let source = "all";   // origine : all | coeur | transverse | lba | autre (D190)
 let distanceMax = "all";   // Moins de N km (D220)
-let triSp = "ordre";       // ordre de traitement | proches (D220) : l'affichage seulement
+let triSp = "ordre";       // ordre de traitement | proches (D220) | trajet (D263) : l'affichage seulement
+let trajetMax = "all";     // Moins de N min en transports (D263)
+let garderSansDuree = true;
 let reglageDistance = null;
 const aujourdhui = () => new Date().toLocaleDateString("sv-SE");   // AAAA-MM-JJ, jour local
 
@@ -373,9 +376,11 @@ function esc(s) {
 
 /* Distance (D220) : filtre « Moins de N km » et tri « Plus proches » des
    prochaines entreprises ; l'ordre de la recherche d'emails et de l'envoi ne change pas */
-const pres = e => distanceMax === "all" || (e.distance && e.distance.km <= Number(distanceMax));
-const trierSp = liste => triSp !== "proches" ? liste : [...liste].sort((a, b) =>
-  (a.distance == null) - (b.distance == null) || (a.distance?.km ?? 0) - (b.distance?.km ?? 0));
+const pres = e => (distanceMax === "all" || (e.distance && e.distance.km <= Number(distanceMax)))
+  && dansLeTemps(e, trajetMax, garderSansDuree);         // sans durée connue : visible par défaut (D263)
+const trierSp = liste => triSp === "proches" ? [...liste].sort((a, b) =>
+  (a.distance == null) - (b.distance == null) || (a.distance?.km ?? 0) - (b.distance?.km ?? 0))
+  : triSp === "trajet" ? [...liste].sort(parTrajet) : liste;
 
 async function chargerReglageDistance() {
   if (reglageDistance) return;
@@ -384,11 +389,15 @@ async function chargerReglageDistance() {
   const menu = document.querySelector("[data-sp-distance]");
   const triMenu = document.querySelector("[data-sp-tri]");
   if (menu) menu.disabled = !aDesPoints;
-  if (triMenu) triMenu.disabled = !aDesPoints;
   if (menu && aDesPoints && reglageDistance.rayon_km) {
     menu.value = String(reglageDistance.rayon_km);
     distanceMax = menu.value;
   }
+  // Trajet (D263) : seulement avec une adresse de domicile
+  const domicile = Boolean((reglageDistance.points || {}).domicile);
+  document.querySelectorAll("[data-trajet-sp]").forEach(el => { el.disabled = !domicile; });
+  triMenu?.querySelector('option[value="proches"]')?.toggleAttribute("disabled", !aDesPoints);
+  triMenu?.querySelector('option[value="trajet"]')?.toggleAttribute("disabled", !domicile);
 }
 
 export const Spontanees = {
@@ -403,6 +412,11 @@ export const Spontanees = {
       document.querySelector("[data-sp-source]")?.addEventListener("change", e => { source = e.target.value; rendreTable(); });
       document.querySelector("[data-sp-distance]")?.addEventListener("change", e => { distanceMax = e.target.value; rendreTable(); });
       document.querySelector("[data-sp-tri]")?.addEventListener("change", e => { triSp = e.target.value; rendreTable(); });
+      document.querySelector("[data-sp-trajet]")?.addEventListener("change", e => { trajetMax = e.target.value; rendreTable(); });
+      document.querySelector("[data-sp-sans-duree]")?.addEventListener("change", e => {
+        garderSansDuree = e.target.checked;
+        rendreTable();
+      });
       this._brancheEssai = true;
     }
     rendreCampagne();
