@@ -93,10 +93,23 @@
           <option value="30">Moins de 30 km</option>
           <option value="50">Moins de 50 km</option>
         </select></label>
+      <!-- Temps de trajet en transports depuis le domicile (D263) -->
+      <label class="filtre filtre--ligne"><span>Trajet</span>
+        <select class="filtre-menu" data-sp-trajet data-trajet-sp title="Indique ton adresse dans Mon profil pour filtrer par temps de trajet">
+          <option value="all">Tous trajets</option>
+          <option value="20">Moins de 20 min</option>
+          <option value="30">Moins de 30 min</option>
+          <option value="45">Moins de 45 min</option>
+          <option value="60">Moins de 1 h</option>
+          <option value="90">Moins de 1 h 30</option>
+        </select></label>
+      <label class="filtre filtre--ligne filtre--case"><input type="checkbox" checked data-sp-sans-duree data-trajet-sp>
+        <span>Garder celles sans durée connue</span></label>
       <label class="filtre filtre--ligne"><span>Trier</span>
         <select class="filtre-menu" data-sp-tri>
           <option value="ordre">Ordre de traitement</option>
           <option value="proches">Plus proches</option>
+          <option value="trajet">Trajet le plus court</option>
         </select></label>
     </div>
     <!-- Onglet « Adresses à valider » (D216) -->

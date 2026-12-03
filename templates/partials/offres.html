@@ -64,10 +64,23 @@
               <option value="30">Moins de 30 km</option>
               <option value="50">Moins de 50 km</option>
             </select></label>
+          <!-- Temps de trajet en transports depuis le domicile (D263) -->
+          <label class="filtre"><span>Trajet</span>
+            <select class="filtre-menu" data-foffre="trajet" data-trajet-offres>
+              <option value="all">Tous trajets</option>
+              <option value="20">Moins de 20 min</option>
+              <option value="30">Moins de 30 min</option>
+              <option value="45">Moins de 45 min</option>
+              <option value="60">Moins de 1 h</option>
+              <option value="90">Moins de 1 h 30</option>
+            </select></label>
+          <label class="filtre filtre--case"><input type="checkbox" checked data-foffre-sans-duree data-trajet-offres>
+            <span>Garder celles sans durée connue</span></label>
           <label class="filtre"><span>Trier</span>
             <select class="filtre-menu" data-tri-offres>
               <option value="note">Les mieux notées</option>
               <option value="proches">Plus proches</option>
+              <option value="trajet">Trajet le plus court</option>
             </select></label>
           <p class="filtre__aide" data-distance-aide hidden>Pour trier et filtrer par distance, indique ton adresse ou celle de ton école dans Mon profil, Ce que tu cherches.</p>
           <!-- Onglet Écartées : par toi (« Pas pour moi ») ou par le Chasseur, avec sa raison -->

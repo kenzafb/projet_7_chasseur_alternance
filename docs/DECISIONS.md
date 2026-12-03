@@ -1690,3 +1690,9 @@ Une certification choisie dans la liste suggérée remplissait le champ sans tou
 - **Exclusions du job** complétées : taxis, autocars, fret routier (49.32Z, 49.39A/B/C, 49.41A/B/C), surtout des postes de chauffeur ; transports urbains (49.31Z) gardés.
 - **Mesure** (lecture seule, copie de la base, profil job réel, limite 100, 17 s) : 100 entreprises de La Bonne Boîte, 27/24/24/25 pour 75, 92, 93, 94, 53 codes postaux ; 400 reçues, 104 écartées, 5 fermées ; Sirene non interrogé (limite atteinte). Tailles surtout de 250 salariés et plus (79), 10 à 249 : 21. Secteurs : nettoyage (81) 33, services administratifs (82) 11, action sociale (88) 7, santé (86) 6, enseignement (85) 6. Aucune copropriété, administration ni informatique.
 - Tests : `tests/test_la_bonne_boite.py`.
+### D263. Filtre et tri par temps de trajet
+- **Offres et Spontanées** : filtre « Trajet » (Tous trajets, moins de 20, 30, 45 min, 1 h, 1 h 30) et tri « Trajet le plus court », à côté de la distance (D220). Durée en transports depuis le domicile (D256), lue dans le cache, jamais calculée par l'affichage.
+- **Sans durée connue** (pas encore calculée, ou pas de trajet en transports) : visible par défaut, case « Garder celles sans durée connue » cochée ; à la fin du tri, dans l'ordre d'avant (offres : la note départage).
+- Sans adresse de domicile dans le profil : filtre, case et tri par trajet désactivés.
+- **Aucune note automatique** : l'affichage seulement ; ni la note, ni l'ordre de la recherche d'emails et de l'envoi ne changent.
+- Logique commune `static/js/trajet.js` ; tests exécutés par Node (`tests/test_filtre_trajet.py`).

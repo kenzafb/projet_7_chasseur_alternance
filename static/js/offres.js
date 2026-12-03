@@ -5,6 +5,7 @@
    liste puis le détail en plein écran.
    ============================================================================ */
 import { api, esc, lienSur, majCompteur } from "./api.js";
+import { dansLeTemps, parTrajet } from "./trajet.js";
 
 // ANALYSE_IA=false (attribut posé par le serveur) : ni notation ni lettre automatique
 const IA_ACTIVE = document.documentElement.dataset.analyseIa !== "non";
@@ -26,7 +27,8 @@ let erreurChargement = "";       // échec du chargement : affiché à la place 
 let onglet = "avoir";            // avoir | garde | ecarte
 let choisie = null;              // id de l'offre ouverte dans le volet
 let messageVolet = "";           // confirmation affichée dans le volet (J'ai postulé...)
-let filtres = { source: "all", zone: "all", marque: "all", score: "all", ecartees: "all", distance: "all" };
+let filtres = { source: "all", zone: "all", marque: "all", score: "all", ecartees: "all", distance: "all",
+                trajet: "all", sansDuree: true };   // Moins de N min, offres sans durée gardées (D263)
 let tri = "note";                // note | proches (D220)
 let reglageDistance = null;      // {rayon_km, points} du profil, chargé une fois
 let ouvrirLettre = () => {};
@@ -90,6 +92,8 @@ function passeFiltres(o) {
   }
   // Moins de N km (D220) : une offre sans lieu connu n'y entre pas
   if (filtres.distance !== "all" && !(o.distance && o.distance.km <= Number(filtres.distance))) return false;
+  // Moins de N min en transports (D263) : une offre sans durée connue reste visible par défaut
+  if (!dansLeTemps(o, filtres.trajet, filtres.sansDuree)) return false;
   if (onglet === "ecarte" && filtres.ecartees !== "all") {
     const raison = o.raison_archivage || "manuel";
     if (filtres.ecartees === "toi") return raison === "manuel";
@@ -105,7 +109,9 @@ const parNote = (a, b) => (a.verdict === NON_ANALYSEE) - (b.verdict === NON_ANAL
 /* « Plus proches » (D220) : distance croissante, offres sans lieu connu à la fin */
 const parDistance = (a, b) => (a.distance == null) - (b.distance == null)
   || (a.distance?.km ?? 0) - (b.distance?.km ?? 0) || parNote(a, b);
-const trier = (a, b) => (tri === "proches" ? parDistance : parNote)(a, b);
+/* « Trajet le plus court » (D263) : durée croissante, offres sans durée à la fin */
+const parDuree = (a, b) => parTrajet(a, b) || parNote(a, b);
+const trier = (a, b) => (tri === "proches" ? parDistance : tri === "trajet" ? parDuree : parNote)(a, b);
 
 const MESSAGES_VIDES = {
   avoir: "Tu as tout trié. Cherche de nouvelles offres quand tu veux.",
@@ -360,6 +366,10 @@ async function chargerReglageDistance() {
     menu.value = String(reglageDistance.rayon_km);
     filtres.distance = menu.value;
   }
+  // Trajet (D263) : seulement avec une adresse de domicile
+  const domicile = Boolean((reglageDistance.points || {}).domicile);
+  document.querySelectorAll("[data-trajet-offres]").forEach(el => { el.disabled = !domicile; });
+  if (triMenu) triMenu.querySelector('option[value="trajet"]').disabled = !domicile;
 }
 
 export const Offres = {
@@ -408,6 +418,10 @@ export const Offres = {
       rendre();
     }));
     document.querySelector("[data-tri-offres]")?.addEventListener("change", e => { tri = e.target.value; rendre(); });
+    document.querySelector("[data-foffre-sans-duree]")?.addEventListener("change", e => {
+      filtres.sansDuree = e.target.checked;
+      rendre();
+    });
     document.querySelector("[data-volet-contenu]").addEventListener("click", e => {
       const bouton = e.target.closest("[data-act]");
       const o = cache.find(x => x.id === choisie);
