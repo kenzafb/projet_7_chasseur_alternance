@@ -1,9 +1,10 @@
 [Unit]
-Description=Chasseur : campagne automatique, du lundi au vendredi
+Description=Chasseur : campagne automatique de nuit, du lundi au vendredi
 
 [Timer]
 # Heure réglable : systemctl --user edit chasseur-campagne.timer (docs/CAMPAGNE.md)
-OnCalendar=Mon..Fri *-*-* 07:00:00
+# Campagne de nuit (D258) : recherche jusqu'à CAMPAGNE_HEURE_FIN_RECHERCHE (07:30)
+OnCalendar=Mon..Fri *-*-* 01:00:00
 AccuracySec=1min
 # PC éteint à l'heure dite : lancée à l'ouverture suivante
 Persistent=true

@@ -92,6 +92,11 @@ def en_ligne() -> bool:
     return not essayer()
 
 
+def duree_lisible(secondes: float) -> str:
+    """« 45 s », « 12 min », « 1 h 06 »."""
+    return _duree(secondes)
+
+
 def _duree(secondes: float) -> str:
     if secondes < 90:
         return f"{round(secondes)} s"
@@ -112,6 +117,7 @@ class Reseau:
         self.essai_s, self.heure_butoir, self.au_retour = essai_s, heure_butoir, au_retour
         self.butoir: datetime | None = None
         self.coupures = 0                   # coupures vues (revenues ou non)
+        self.secondes_coupees = 0.0         # durée des coupures revenues (D258 : hors du délai de recherche)
         self.perdu_depuis: datetime | None = None   # abandon : début de la coupure
         self.fin_attente: datetime | None = None    # abandon : fin de l'attente
         self.en_attente: datetime | None = None     # début de la coupure attendue en ce moment (suivi)
@@ -187,6 +193,7 @@ class Reseau:
             self.horloge.dormir(min(self.essai_s, attente_max - ecoule))
             if self.en_ligne():
                 revenue = self.horloge.maintenant()
+                self.secondes_coupees += max(0.0, (revenue - debut).total_seconds())
                 self.log(f"🌐 Connexion revenue à {revenue:%H:%M} après {_duree((revenue - debut).total_seconds())} : "
                          f"reprise ({ou}).")
                 if self.au_retour:

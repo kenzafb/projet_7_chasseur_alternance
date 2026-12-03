@@ -45,15 +45,17 @@ class FauxTelegram:
         self.horloge, self.reponse = horloge, reponse or (lambda t: [])
         self.messages, self.boutons, self.accuses, self.retires, self.confirmes = [], {}, [], [], 0
         self.modifies = []               # (message_id, texte, heure) : avancement (D226)
+        self.envois = []                 # (texte, silencieux, heure) (D258)
         self.commandes = []              # commandes à rendre à la prochaine lecture (D226)
         self._commandes_lues = []
         self.panne = False
         self.coupe = lambda: False       # connexion coupée (D218)
 
-    def envoyer(self, texte, boutons=None):
+    def envoyer(self, texte, boutons=None, silencieux=False):
         if self.panne or self.coupe():
             raise telegram.ErreurTelegram("Telegram injoignable")
         self.messages.append(texte)
+        self.envois.append((texte, silencieux, self.horloge.t))     # D258 : sonnerie ou non, et quand
         for titre, donnee in boutons or []:
             self.boutons.setdefault(titre, []).append(donnee)
         return len(self.messages)
@@ -990,7 +992,7 @@ def test_script(monde, monkeypatch, capsys):
 def test_unites_et_regle_polkit():
     deploy = config.BASE_DIR / "deploy"
     minuteur = (deploy / "systemd" / "chasseur-campagne.timer").read_text(encoding="utf-8")
-    for ligne in ("OnCalendar=Mon..Fri *-*-* 07:00:00", "Persistent=true", "WakeSystem=true"):
+    for ligne in ("OnCalendar=Mon..Fri *-*-* 01:00:00", "Persistent=true", "WakeSystem=true"):
         assert ligne in minuteur
     service = (deploy / "systemd" / "chasseur-campagne.service").read_text(encoding="utf-8")
     assert "scripts/campagne.py --utilisateur 1 --modes stage,job --cible 30" in service
