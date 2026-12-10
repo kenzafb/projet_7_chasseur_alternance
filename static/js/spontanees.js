@@ -1,8 +1,10 @@
 /* ============================================================================
    spontanees.js — Entreprises à contacter (D148) : trois étapes (trouver,
-   chercher les emails, envoyer), entreprises rangées par moyen de contact
+   chercher les emails, envoyer), entreprises rangées par moyen de contact.
+   « Lancer une recherche » (la campagne, sans envoi) et envoi de la
+   sélection cochée dans « Prêtes » (D266)
    ============================================================================ */
-import { api, limite, confirmerLancement, majCompteur, lienSur } from "./api.js";
+import { MODE, api, limite, confirmerLancement, majCompteur, lienSur } from "./api.js";
 import { dansLeTemps, parTrajet } from "./trajet.js";
 
 let stats = null;
@@ -15,6 +17,7 @@ let triSp = "ordre";       // ordre de traitement | proches (D220) | trajet (D26
 let trajetMax = "all";     // Moins de N min en transports (D263)
 let garderSansDuree = true;
 let reglageDistance = null;
+const selection = new Set();   // entreprises cochées dans « Prêtes » (ids), ce qui part avec « Envoyer la sélection »
 const aujourdhui = () => new Date().toLocaleDateString("sv-SE");   // AAAA-MM-JJ, jour local
 
 /* Contacts de l'entreprise dans les autres modes : simple étiquette,
@@ -82,6 +85,9 @@ const ETAPES_SUIVI = { envoye: "envoyée", a_relancer: "à relancer", relancee: 
   reponse: "réponse reçue", acceptee: "acceptée", refus: "refusée", bounce: "adresse invalide" };
 let contactees = [];   // candidatures spontanées envoyées (suivi)
 
+const caseChoix = (id, nom) => `<input type="checkbox" class="ent__case" data-choisir="${id}"${selection.has(id) ? " checked" : ""}
+  aria-label="Envoyer à ${esc(nom || "cette entreprise")}">`;
+
 function ligne(e) {
   const onglet = ongletDe(e);
   const detail = onglet === "pretes"
@@ -96,7 +102,7 @@ function ligne(e) {
     ? `<a class="ent__lien" href="${esc(lienSur(e.formulaire))}" target="_blank" rel="noopener">Ouvrir le formulaire de contact<span class="visuellement-cache"> (nouvel onglet)</span></a>` : "";
   const recherche = `${e.nom || ""} ${e.ville || ""} ${e.email || ""}`.toLowerCase();
   return `<li class="ent" data-search-text="${esc(recherche)}">
-      <span class="ent__initiale" aria-hidden="true">${esc((e.nom || "?").trim()[0] || "?")}</span>
+      ${onglet === "pretes" ? caseChoix(e.id, e.nom) : `<span class="ent__initiale" aria-hidden="true">${esc((e.nom || "?").trim()[0] || "?")}</span>`}
       <div class="ent__corps">
         <p class="ent__nom">${esc(e.nom || "Entreprise sans nom")}${e.nom_etablissement ? ` <span class="ent__etablissement">· ${esc(e.nom_etablissement)}</span>` : ""}${etiquettesAutresModes(e)}</p>
         <p class="ent__detail ent__origines">${etiquettesOrigine(e)}</p>
@@ -137,13 +143,51 @@ function choixDestinataire(e) {
 /* Revenue « adresse invalide » : le prochain envoi vise le secours (D228, D229) */
 function ligneARenvoyer(r) {
   return `<li class="ent" data-search-text="${esc(`${r.nom || ""} ${r.adresse || ""}`.toLowerCase())}">
-      <span class="ent__initiale" aria-hidden="true">${esc((r.nom || "?").trim()[0] || "?")}</span>
+      ${caseChoix(r.id, r.nom)}
       <div class="ent__corps">
         <p class="ent__nom">${esc(r.nom || "Entreprise")} <span class="chip chip--gris">à renvoyer</span></p>
         <p class="ent__detail">Envoi à : ${esc(r.adresse)} <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(r.raison)}</span></p>
         <p class="ent__detail">Invalide : ${avecRaisons(r.invalides, r.raisons_invalides)}</p>
       </div>
     </li>`;
+}
+
+/* Prête, mais pas parmi les prochaines détaillées (au-delà des 30 premières) : l'essentiel */
+function lignePrete(p) {
+  return `<li class="ent" data-search-text="${esc(`${p.nom || ""} ${p.ville || ""} ${p.adresses.join(" ")}`.toLowerCase())}">
+      ${caseChoix(p.id, p.nom)}
+      <div class="ent__corps">
+        <p class="ent__nom">${esc(p.nom || "Entreprise")}</p>
+        <p class="ent__detail">Envoi à : ${p.adresses.map(esc).join(", ")}${p.raison ? ` <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(p.raison)}</span>` : ""}${p.ville ? ` · ${esc(p.ville)}` : ""}</p>
+      </div>
+    </li>`;
+}
+
+/* « Prêtes » : toutes celles que l'envoi viserait (stats.pretes, dans son ordre),
+   détaillées quand elles sont parmi les prochaines */
+function lignesPretes() {
+  const detail = new Map((stats.prochaines || []).map(e => [e.id, e]));
+  const renvois = new Map((stats.a_renvoyer || []).filter(r => r.adresse).map(r => [r.id, r]));
+  return (stats.pretes || []).flatMap(p => {
+    if (renvois.has(p.id)) return [ligneARenvoyer(renvois.get(p.id))];
+    const e = detail.get(p.id);
+    if (e) return deLOrigine(e) && pres(e) ? [{ e, html: null }] : [];
+    return [lignePrete(p)];
+  });
+}
+
+function rendreSelection() {
+  const pretes = new Set((stats?.pretes || []).map(p => p.id));
+  [...selection].forEach(id => { if (!pretes.has(id)) selection.delete(id); });   // envoyées ou plus prêtes
+  const barre = document.querySelector("[data-selection]");
+  if (barre) barre.hidden = filtre !== "pretes" || !pretes.size;
+  const n = document.querySelector("[data-selection-nombre]");
+  if (n) n.textContent = `${fmt(selection.size)} cochée${selection.size > 1 ? "s" : ""} sur ${fmt(pretes.size)}`;
+  const bouton = document.querySelector('[data-sp-bouton="envoyer"]');
+  if (bouton && !stats?.en_cours) {
+    bouton.disabled = !selection.size;
+    bouton.textContent = selection.size ? `Envoyer la sélection (${selection.size})` : "Envoyer la sélection";
+  }
 }
 
 function ligneContactee(c) {
@@ -167,8 +211,7 @@ function rendreTable() {
   const prochaines = stats.prochaines || [];
   const compte = { pretes: 0, lba: 0, carrieres: 0, aucun: 0 };
   prochaines.forEach(e => { compte[ongletDe(e)]++; });
-  const aRenvoyer = (stats.a_renvoyer || []).filter(r => r.adresse);
-  compte.pretes += aRenvoyer.length;
+  compte.pretes = (stats.pretes || []).length;
   compte.faites = contactees.length;
   compte.a_valider = enAttente().length;   // toutes, pas seulement les prochaines
   for (const [k, n] of Object.entries(compte)) {
@@ -185,9 +228,10 @@ function rendreTable() {
   if (origine) origine.hidden = filtre === "a_valider";   // toutes origines : aucune adresse oubliée
   const items = filtre === "a_valider" ? lignesAValider()
     : filtre === "faites" ? contactees.filter(deLOrigine).map(ligneContactee)
-    : [...(filtre === "pretes" ? aRenvoyer.map(ligneARenvoyer) : []),
-       ...trierSp(prochaines.filter(e => ongletDe(e) === filtre && deLOrigine(e) && pres(e))).map(ligne)];
+    : filtre === "pretes" ? lignesPretes().map(x => typeof x === "string" ? x : ligne(x.e))
+    : trierSp(prochaines.filter(e => ongletDe(e) === filtre && deLOrigine(e) && pres(e))).map(ligne);
   el.innerHTML = items.length ? items.join("") : '<li class="ent-liste__vide">Rien ici pour l\'instant.</li>';
+  rendreSelection();
 }
 
 /* Ligne d'état de chaque étape, d'après les chiffres du mode */
@@ -203,8 +247,6 @@ function rendreKpis() {
     stats.a_scraper ? `. ${n(stats.a_scraper, "entreprise", "entreprises")} à chercher.` : "."}`);
   set("envoyer", stats.a_envoyer ? `${n(stats.a_envoyer, "entreprise prête", "entreprises prêtes")} à recevoir ta candidature.`
     : "Aucune entreprise prête pour l'instant.");
-  const btnEnvoyer = document.querySelector('[data-sp-bouton="envoyer"]');
-  if (btnEnvoyer && !stats.en_cours) btnEnvoyer.disabled = !stats.a_envoyer;
   const btnTrouver = document.querySelector('[data-sp-bouton="fetch"]');
   if (btnTrouver) btnTrouver.textContent = stats.raw ? "En trouver d'autres" : "Trouver des entreprises";
   const raw = document.querySelector('[data-sp="raw"]');
@@ -353,20 +395,66 @@ function rendreParSource(ps) {
       <td>${fmt(l.envoyes)}</td><td>${fmt(l.reponses)}</td><td>${fmt(l.entretiens)}</td></tr>`).join("");
 }
 
-/* Dernière campagne automatique (D213) */
+/* « Lancer une recherche » (D266) : avancement, puis état simple de la dernière */
 const ETATS_CAMPAGNE = { en_cours: "en cours", terminee: "terminée", arretee: "arrêtée", erreur: "en erreur", interrompue: "interrompue" };
+let _suiviCampagne = null;
+let _campagneVue = false;    // vue en cours : la liste est rechargée à sa fin
 async function rendreCampagne() {
-  const bloc = document.querySelector("[data-campagne]");
+  const bloc = document.querySelector("[data-campagne-bloc]");
   if (!bloc) return;
-  let c = null;
-  try { c = await api.spCampagne(); } catch (_) { /* bloc masqué */ }
-  bloc.hidden = !c;
-  if (!c) return;
-  bloc.querySelector("[data-campagne-titre]").textContent = `${c.debut}, ${ETATS_CAMPAGNE[c.etat] || c.etat}`;
-  bloc.querySelector("[data-campagne-bilan]").innerHTML = Object.entries(c.bilan).map(([mode, b]) =>
-    `<li>${esc(mode)} : ${fmt(b.examinees)} examinées, ${fmt(b.emails_trouves)} emails trouvés, ${fmt(b.envoyes)} envoyés${
-      b.essai ? " (mode essai)" : ""}${b.erreur || b.validation || b.raison ? ` (${esc(b.erreur || b.validation || b.raison)})` : ""}</li>`).join("");
-  bloc.querySelector("[data-campagne-journal]").textContent = c.journal;
+  clearTimeout(_suiviCampagne);
+  let c;
+  try { c = await api.spCampagne(); } catch (_) { return; }
+  bloc.querySelector("[data-campagne-lancer]").disabled = c.en_cours;
+  bloc.querySelector("[data-campagne-arreter]").hidden = !c.en_cours;
+  const avancement = bloc.querySelector("[data-campagne-avancement]");
+  avancement.hidden = !c.en_cours || !c.texte;
+  avancement.textContent = c.texte || "";
+  const d = c.derniere;
+  const derniere = bloc.querySelector("[data-campagne-derniere]");
+  derniere.hidden = c.en_cours || !d;
+  derniere.textContent = !d ? "" : `Dernière recherche : ${d.debut}${d.fin ? ` → ${d.fin}` : ""}, ${ETATS_CAMPAGNE[d.etat] || d.etat}.`
+    + (c.erreur ? ` ${c.erreur}` : "");
+  bloc.querySelector("[data-campagne-resultat]").innerHTML = c.en_cours || !d ? ""
+    : d.resultat.map(l => `<li>${esc(l)}</li>`).join("");
+  if (c.en_cours) {
+    _campagneVue = true;
+    _suiviCampagne = setTimeout(rendreCampagne, 3000);
+  } else if (_campagneVue) {
+    _campagneVue = false;
+    Spontanees.charger();          // « Prêtes » à jour
+  }
+}
+
+async function lancerCampagne() {
+  const modes = [...document.querySelectorAll("[data-campagne-mode]:checked")].map(c => c.value);
+  const cible = parseInt(document.querySelector("[data-campagne-cible]")?.value, 10) || 30;
+  if (!modes.length) { alert("Coche au moins un mode."); return; }
+  try { await api.spCampagneLancer(modes, cible); } catch (err) { alert(err.message); return; }
+  rendreCampagne();
+}
+
+async function arreterCampagne() {
+  try { await api.spCampagneArreter(); } catch (err) { alert(err.message); }
+  rendreCampagne();
+}
+
+/* « Envoyer la sélection » : seulement les entreprises cochées, à l'adresse montrée */
+async function envoyerSelection() {
+  const ids = [...selection];
+  if (!ids.length) { alert("Coche d'abord les entreprises à qui envoyer, dans « Prêtes à envoyer »."); return; }
+  const essai = compte?.mode_test ? " Mode essai : les mails arriveront dans ta propre boîte." : "";
+  if (!confirm(`Envoyer ta candidature (${MODE}) à ${ids.length} entreprise${ids.length > 1 ? "s" : ""} ?${essai}`)) return;
+  const r = await api.spEnvoyer(ids);
+  const el = document.querySelector("[data-confirmation]");
+  if (el) {
+    el.classList.remove("is-erreur");
+    el.textContent = `Envoi lancé : ${r.selection ?? ids.length} entreprise(s) cochée(s)`
+      + (r.limite < (r.selection ?? ids.length) ? `, ${r.limite} au plus pour ce lancement` : "")
+      + (r.mode_test ? ". Mode essai : tout part vers ton adresse d'expédition" : "") + ".";
+    el.hidden = false;
+  }
+  selection.clear();
 }
 
 function fmt(n) { return (n ?? 0).toLocaleString("fr-FR"); }
@@ -420,6 +508,29 @@ export const Spontanees = {
       this._brancheEssai = true;
     }
     rendreCampagne();
+    if (!this._brancheSelection) {
+      const liste = document.querySelector('[data-list="spontanees"]');
+      liste?.addEventListener("change", e => {
+        const c = e.target.closest("[data-choisir]");
+        if (!c) return;
+        const id = parseInt(c.dataset.choisir, 10);
+        if (c.checked) selection.add(id); else selection.delete(id);
+        rendreSelection();
+      });
+      const cocher = oui => {
+        liste?.querySelectorAll("[data-choisir]").forEach(c => {
+          c.checked = oui;
+          const id = parseInt(c.dataset.choisir, 10);
+          if (oui) selection.add(id); else selection.delete(id);
+        });
+        rendreSelection();
+      };
+      document.querySelector("[data-tout-cocher]")?.addEventListener("click", () => cocher(true));
+      document.querySelector("[data-tout-decocher]")?.addEventListener("click", () => cocher(false));
+      document.querySelector("[data-campagne-lancer]")?.addEventListener("click", lancerCampagne);
+      document.querySelector("[data-campagne-arreter]")?.addEventListener("click", arreterCampagne);
+      this._brancheSelection = true;
+    }
     if (!this._brancheValider) {
       document.querySelector('[data-list="spontanees"]')?.addEventListener("click", async e => {
         const bouton = e.target.closest("[data-adresse-action]");
@@ -474,9 +585,13 @@ export const Spontanees = {
 
   async action(nom) {
     try {
-      const cle = { fetch: "entreprises", scraper: "scrapees", envoyer: "mails", revalider: "revalidations" }[nom];
-      const lancer = { fetch: api.spFetch, scraper: api.spScraper, envoyer: api.spEnvoyer,
-                       revalider: api.spRevalider }[nom];
+      if (nom === "envoyer") {
+        await envoyerSelection();
+        this.charger();
+        return;
+      }
+      const cle = { fetch: "entreprises", scraper: "scrapees", revalider: "revalidations" }[nom];
+      const lancer = { fetch: api.spFetch, scraper: api.spScraper, revalider: api.spRevalider }[nom];
       if (lancer) {
         const demandee = limite(cle);
         confirmerLancement(cle, demandee, await lancer(demandee));

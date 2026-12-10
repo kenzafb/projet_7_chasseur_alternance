@@ -10,6 +10,26 @@
   <!-- Ce que « Trouver des entreprises » ne cherchera pas (aucun domaine, secteur ni « tous les secteurs ») -->
   <p class="bandeau-attention" data-sp-avertissement hidden></p>
 
+  <!-- Lancer une recherche (D266) : la campagne, en arrière-plan, sans envoi ; elle remplit « Prêtes » -->
+  <section class="recherche-auto" data-campagne-bloc aria-labelledby="recherche-auto-titre">
+    <h2 class="etape__titre" id="recherche-auto-titre">Lancer une recherche</h2>
+    <p class="etape__aide">Trouve des entreprises et leurs emails jusqu'à la cible, mode par mode, en arrière-plan : tu peux fermer la page. Rien n'est envoyé : elles arrivent dans « Prêtes à envoyer », où tu coches celles qui partent.</p>
+    <div class="recherche-auto__reglages">
+      <fieldset class="recherche-auto__modes"><legend>Modes</legend>
+        {% for cle, nom in (("alternance", "Alternance"), ("job", "Job"), ("stage", "Stage")) %}
+        <label class="filtre filtre--ligne filtre--case"><input type="checkbox" data-campagne-mode value="{{ cle }}"{% if mode == cle %} checked{% endif %}> <span>{{ nom }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <label class="filtre filtre--ligne"><span>Entreprises prêtes par mode</span>
+        <input class="field__input recherche-auto__cible" type="number" min="1" max="100" value="30" data-campagne-cible></label>
+      <button type="button" class="btn btn--primary" data-campagne-lancer>Lancer la recherche</button>
+      <button type="button" class="btn btn--ghost" data-campagne-arreter hidden>Arrêter</button>
+    </div>
+    <pre class="campagne__journal" data-campagne-avancement hidden tabindex="0" aria-label="Avancement de la recherche" aria-live="polite"></pre>
+    <p class="carte-verif__aide" data-campagne-derniere hidden></p>
+    <ul class="campagne__bilan" data-campagne-resultat></ul>
+  </section>
+
   <!-- Trois étapes : trouver, chercher les emails, envoyer -->
   <ol class="etapes" data-pipe>
     <li class="etape" data-step="fetch">
@@ -50,14 +70,14 @@
       <p class="etape__num">Étape 3 <span class="etape__badge" data-step-badge>En cours…</span></p>
       <h2 class="etape__titre">Envoyer ta candidature</h2>
       <p class="etape__etat" data-sp-etat="envoyer">—</p>
-      <p class="etape__aide">Depuis ton compte d'envoi (Paramètres), avec ta lettre et tes pièces jointes.</p>
+      <p class="etape__aide">Coche les entreprises dans « Prêtes à envoyer ». Le mail part depuis ton compte d'envoi (Paramètres), avec ta lettre et tes pièces jointes.</p>
       <p class="etape__msg" data-step-msg aria-live="polite"></p>
       <div class="pipe__progress" data-step-progress>
         <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>
         <span class="pipe__progress-pct" data-step-progress-pct></span>
       </div>
       <div class="etape__actions">
-        <button type="button" class="btn btn--primary" data-action="envoyer" data-sp-bouton="envoyer">Envoyer</button>
+        <button type="button" class="btn btn--primary" data-action="envoyer" data-sp-bouton="envoyer">Envoyer la sélection</button>
         <button type="button" class="btn btn--ghost pipe__stop" data-stop>Arrêter</button>
       </div>
     </li>
@@ -112,6 +132,12 @@
           <option value="trajet">Trajet le plus court</option>
         </select></label>
     </div>
+    <!-- Onglet « Prêtes » : sélection de ce qui part (D266) -->
+    <div class="selection" data-selection hidden>
+      <button type="button" class="btn btn--sm" data-tout-cocher>Tout cocher</button>
+      <button type="button" class="btn btn--sm btn--ghost" data-tout-decocher>Tout décocher</button>
+      <span class="selection__nombre" data-selection-nombre role="status"></span>
+    </div>
     <!-- Onglet « Adresses à valider » (D216) -->
     <div class="carte-verif" data-a-valider hidden>
       <p class="carte-verif__aide">Adresse nominative ou de messagerie grand public que ni les règles ni l'IA n'ont pu valider, ou site reconnu à son titre seul (homonyme, maison mère : ouvre le site pour vérifier, l'IA n'y touche pas). Les adresses déjà validées de l'entreprise partent normalement.</p>
@@ -144,10 +170,4 @@
     <p class="carte-verif__aide">Une entreprise trouvée par les deux sources compte dans chacune. Réponses : réponse, entretien, acceptée ou refusée.</p>
   </details>
 
-  <!-- Dernière campagne automatique (D213) : bilan et journal -->
-  <details class="ent-chiffres" data-campagne hidden>
-    <summary>Dernière campagne automatique · <span data-campagne-titre></span></summary>
-    <ul class="campagne__bilan" data-campagne-bilan></ul>
-    <pre class="campagne__journal" data-campagne-journal tabindex="0" aria-label="Journal de la campagne"></pre>
-  </details>
 </section>

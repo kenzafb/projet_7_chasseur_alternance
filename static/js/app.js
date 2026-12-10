@@ -8,7 +8,6 @@ import { Accueil }       from "./accueil.js";
 import { Lettre }        from "./lettre.js";
 import { Offres }        from "./offres.js";
 import { Candidatures }  from "./candidatures.js";
-import { Reponses }      from "./reponses.js";
 import { Spontanees }    from "./spontanees.js";
 import { Profil }        from "./profil.js";
 import { Parametres }    from "./parametres.js";
@@ -26,11 +25,9 @@ const TOPBAR = {
     confirmerLancement("offres", demandee, await api.recherche(demandee));
   } },
   candidatures: { title: "Candidatures",
-                  phrase: "Où en est chaque candidature envoyée. Clique sur le bouton d'une carte pour la faire avancer.",
+                  phrase: "Où en est chaque candidature envoyée, les réponses reçues et ce qui attend ton action. "
+                    + "Rien ne part sans ton clic.",
                   action: null },   // rechargée à chaque ouverture de la page
-  reponses:     { title: "Réponses",
-                  phrase: "Les réponses reçues à tes candidatures, triées. Rien ne part sans toi : copie le brouillon ou modifie-le.",
-                  action: null },
   spontanees:   { title: "Entreprises à contacter",
                   phrase: "Des entreprises de ton domaine qui ne publient pas forcément d'offre. "
                     + "Le Chasseur les trouve, cherche leur email et leur envoie ta candidature.",
@@ -42,13 +39,14 @@ const TOPBAR = {
 };
 
 let pageCourante = "accueil";
-const PAGES_VALIDES = ["accueil", "offres", "candidatures", "reponses", "spontanees", "profil", "parametres", "lettre"];
+const PAGES_VALIDES = ["accueil", "offres", "candidatures", "spontanees", "profil", "parametres", "lettre"];
 
-/* Page désignée par l'ancre de l'URL ; « spontanees-suivi » : ancienne page
-   fondue dans le suivi unique (D107) ; inconnue : Accueil (D144) */
+/* Page désignée par l'ancre de l'URL ; « spontanees-suivi » (D107) et
+   « reponses » (D266) : anciennes pages fondues dans le suivi ; inconnue : Accueil (D144) */
 function pageDeLAncre() {
   const ancre = location.hash.replace("#", "");
-  const page = ancre === "spontanees-suivi" ? "candidatures" : ancre;
+  // « reponses » : ancien onglet fondu dans le suivi (D266)
+  const page = ["spontanees-suivi", "reponses"].includes(ancre) ? "candidatures" : ancre;
   // Ma lettre sans offre ouverte (page rechargée) : retour aux offres
   if (page === "lettre" && !Lettre.id()) return "offres";
   return PAGES_VALIDES.includes(page) ? page : "accueil";
@@ -80,7 +78,6 @@ function aller(page, { focus = false } = {}) {
 
   if (page === "profil" && !Profil._charge) Profil.charger();
   if (page === "candidatures") Candidatures.charger();
-  if (page === "reponses") Reponses.charger();
   if (page === "parametres") Parametres.charger();
   if (page === "accueil") Accueil.charger();
   // L'Accueil a sa propre tête (salutation) : pas de titre de page en plus

@@ -11,7 +11,7 @@ import pytest
 from database.candidatures_db import ajouter_candidature, compter_en_attente, lire_candidature, lire_en_attente
 from offres.analyse_differee import analyser_en_attente, duree_lisible
 from offres.analyse import marquer_non_analysee
-from tests.conftest import erreur_http
+from tests.conftest import logs_texte, erreur_http
 from tests.test_envoyeur import attendre
 from tests.test_ia import INTROUVABLE, echouer, recherche, sans_attente, texte_envoye  # noqa: F401  (fixtures)
 from routes import commun
@@ -81,7 +81,7 @@ def test_analyse_par_la_route(alice, ia):
     assert (c["score"], c["domaine"], c["points_forts"], c["resume_analyse"]) == (8, "Développement", ["a"], "ok")
     assert etat["message"].startswith("Terminée : 2 offres analysées")
     assert (etat["faites"], etat["total"], etat["pourcentage"]) == (2, 2, 100)
-    assert "[1/2] « Poste C » : 8/10, bon" in client.get("/api/logs").text
+    assert "[1/2] « Poste C » : 8/10, bon" in logs_texte(client)
 
 
 def test_limite_bornee_par_le_nombre_en_attente(alice, ia):
@@ -90,7 +90,7 @@ def test_limite_bornee_par_le_nombre_en_attente(alice, ia):
     ia.reponse = analyse()
     reponse, _ = lancer(client, uid, max_analyses=10**6)
     assert reponse["max_analyses"] == 1
-    assert "ramené à 1" in client.get("/api/logs").text
+    assert "ramené à 1" in logs_texte(client)
 
 
 def test_refus_avant_lancement(alice, ia):
@@ -158,7 +158,7 @@ def test_reponse_invalide_offre_sautee_puis_reprise(alice, ia):
     assert lire_candidature(uid, "B")["verdict"] == "non_analysee" and lire_candidature(uid, "B")["score"] is None
     assert lire_candidature(uid, "A")["score"] == 6
     assert len(ia.appels) == 3                        # B demandée deux fois, A une fois
-    assert "1 sautées" in etat["message"] and "« Poste B » sautée" in client.get("/api/logs").text
+    assert "1 sautées" in etat["message"] and "« Poste B » sautée" in logs_texte(client)
     ia.panne = None
     lancer(client, uid)
     assert lire_candidature(uid, "B")["score"] == 6
@@ -177,7 +177,7 @@ def test_erreur_bloquante_arrete_tout(alice, ia, panne, message):
     assert etat["message"].startswith("Erreur : ") and message in etat["message"]
     assert len(ia.demarrages) == 1 and ia.appels == []                                 # arrêt immédiat
     assert compter_en_attente(uid, "alternance") == 2             # rien d'écrit
-    assert "Analyse arrêtée" in client.get("/api/logs").text
+    assert "Analyse arrêtée" in logs_texte(client)
 
 
 def test_demarrage_echoue_analyse_non_lancee(alice, ia):
@@ -263,7 +263,7 @@ def test_analyse_automatique_apres_la_recherche(recherche, ia):
     attendre(lambda: compter_en_attente(recherche.user_id, "alternance") == 0
              and not commun.pipelines.etat("analyse", recherche.user_id)["en_cours"])
     assert len(ia.appels) == 3
-    assert "(automatique après la recherche)" in recherche.client.get("/api/logs").text
+    assert "(automatique après la recherche)" in logs_texte(recherche.client)
 
 
 def test_pas_d_analyse_automatique_sans_l_option(recherche, ia):
@@ -305,7 +305,7 @@ def test_toute_la_file(alice, ia):
     ia.reponse = analyse()
     reponse, etat = lancer(client, uid, toute_la_file=True)
     assert reponse["max_analyses"] == 5 and compter_en_attente(uid, "alternance") == 0
-    assert "(toute la file : 5 offres, environ 8 min)" in client.get("/api/logs").text
+    assert "(toute la file : 5 offres, environ 8 min)" in logs_texte(client)
 
 
 def test_mots_cles_avant_l_ia(alice, ia):

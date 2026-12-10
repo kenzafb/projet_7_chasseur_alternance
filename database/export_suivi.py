@@ -78,7 +78,7 @@ def _actions(reponses, relance, statut) -> str:
         if demande_action(r):
             quoi += [x for x in categorie_et_actions(r)[1] if x not in quoi]
     if relance is not None and relance.etat == "proposee":
-        quoi.append("relance proposée, à valider dans l'onglet Réponses")
+        quoi.append("relance proposée, à valider dans Candidatures (« À traiter »)")
     elif statut == "a_relancer" and relance is None:
         quoi.append("à relancer")
     return " ; ".join(quoi)

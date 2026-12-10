@@ -16,7 +16,7 @@ from database.entreprises_db import (
 )
 from offres.analyse import reserve_public_specifique
 from shared import config, validation_emails
-from tests.conftest import compte_verifie
+from tests.conftest import logs_texte, compte_verifie
 from tests.test_envoyeur import attendre, entreprises
 from tests.test_ia import INTROUVABLE, echouer, erreur_http
 
@@ -122,7 +122,7 @@ def test_relance_ia_valide_ou_ecarte_sans_relire_le_site(alice, ia, pipelines_ne
     assert e1["emails_trouves"] == ["camille1@ent1.fr"] and e1["emails_non_valides"] is False
     assert e2["emails_trouves"] == [] and e2["emails_non_valides"] is False   # écartée par l'IA
     assert "ent1.fr" in ia.textes(0) and "camille1@ent1.fr" in ia.textes(0)   # domaine du site vérifié
-    assert "Validation IA terminée : 2/2" in client.get("/api/logs").text
+    assert "Validation IA terminée : 2/2" in logs_texte(client)
 
 
 def test_relance_regles_d_abord(alice, ia, pipelines_neufs):
@@ -150,7 +150,7 @@ def test_relance_sans_site_verifie_tout_ecarte(alice, ia, pipelines_neufs):
     _revalider(client, user_id, pipelines_neufs)
     assert ia.appels == []
     assert [e["emails_trouves"] for e in lire_entreprises(user_id)] == [["rh0@ent0.fr"], [], []]
-    assert "site de l'entreprise non vérifié" in client.get("/api/logs").text
+    assert "site de l'entreprise non vérifié" in logs_texte(client)
 def test_relance_ia_en_echec_passager_reste_a_valider(alice, ia, pipelines_neufs):
     client, user_id, _ = alice
     nominatives(user_id)
@@ -167,7 +167,7 @@ def test_relance_ia_bloquante_un_message_et_arret(alice, ia, pipelines_neufs):
     echouer(ia, erreur_http(404, INTROUVABLE))
     _revalider(client, user_id, pipelines_neufs)
     assert len(ia.demarrages) == 1 and ia.appels == []   # arrêté au test de démarrage
-    assert client.get("/api/logs").text.count("IA indisponible") == 1
+    assert logs_texte(client).count("IA indisponible") == 1
     assert len(client.get("/api/spontanees/a_valider").json()) == 2
 
 
@@ -190,7 +190,7 @@ def test_relance_bornee_et_refusee_sans_attente(alice, utilisateur, monkeypatch,
     monkeypatch.setattr(se, "revalider", lambda user_id, **kw: recues.append(kw["max_n"]))
     r = _revalider(client, user_id, pipelines_neufs, max_revalidations=50)
     assert r.json()["max_revalidations"] == 2 and recues == [2]
-    assert "(demandé : 50, ramené à 2)" in client.get("/api/logs").text
+    assert "(demandé : 50, ramené à 2)" in logs_texte(client)
     client_b, _ = utilisateur("b@test.fr")
     r = client_b.post("/api/spontanees/revalider", json={})
     assert r.status_code == 400 and "Aucun email en attente" in r.json()["erreur"]

@@ -16,7 +16,7 @@ from database.dedup_db import lire_offres_vues
 from database.entreprises_db import ajouter_entreprises, lire_entreprises
 from database.profil_db import sauvegarder_profil
 from shared import config
-from tests.conftest import compte_verifie
+from tests.conftest import logs_texte, compte_verifie
 from tests.test_envoyeur import attendre, entreprises
 import routes.offres as routes_offres
 
@@ -87,7 +87,7 @@ def test_recherche_limite_france_travail_et_lba_ensemble(utilisateur, sources, i
     assert ia.appels == []                                    # la recherche n'attend jamais l'IA
     refs = {c["id"] for c in lire_candidatures(user_id)}
     assert len(refs) == 5 and sorted(r for r in refs if r.startswith("LBA")) == ["LBA0", "LBA1"]
-    assert "limite" in client.get("/api/logs").text.lower()
+    assert "limite" in logs_texte(client).lower()
 
 
 def test_offres_au_dela_de_la_limite_reproposees(utilisateur, sources, ia, pipelines_neufs):
@@ -106,14 +106,14 @@ def test_recherche_lba_ignoree_quand_france_travail_epuise_la_limite(utilisateur
     sources.update(ft=6, lba=4)
     _rechercher(client, user_id, pipelines_neufs, max_offres=6)
     assert len(lire_candidatures(user_id)) == 6
-    assert "LBA ignorée" in client.get("/api/logs").text
+    assert "LBA ignorée" in logs_texte(client)
 
 
 def test_recherche_defaut_et_plafond_serveur(utilisateur, sources, pipelines_neufs, monkeypatch):
     client, user_id = utilisateur("a@test.fr", prenom="Alice")
     assert _rechercher(client, user_id, pipelines_neufs)["max_offres"] == 30
     assert _rechercher(client, user_id, pipelines_neufs, max_offres=10**6)["max_offres"] == 500
-    assert "ramené à 500" in client.get("/api/logs").text
+    assert "ramené à 500" in logs_texte(client)
     assert client.post("/api/recherche", json={"max_offres": 5, "autre": 1}).status_code == 422
     assert client.post("/api/recherche", json={"max_analyses": 5}).status_code == 422   # ancien champ
 
@@ -245,7 +245,7 @@ def test_valeur_ramenee_journalisee(utilisateur, monkeypatch, pipelines_neufs):
     r = client.post("/api/spontanees/scraper", json={"max_scrapees": 999})
     assert r.json()["max_scrapees"] == 200
     attendre(lambda: not pipelines_neufs.etat("spontanees", user_id)["en_cours"])
-    assert "(demandé : 999, ramené à 200)" in client.get("/api/logs").text
+    assert "(demandé : 999, ramené à 200)" in logs_texte(client)
 
 
 def test_valeur_dans_les_bornes_sans_precision(utilisateur, monkeypatch, pipelines_neufs):
@@ -254,7 +254,7 @@ def test_valeur_dans_les_bornes_sans_precision(utilisateur, monkeypatch, pipelin
     monkeypatch.setattr(scraper_emails, "main", lambda **kw: None)
     client.post("/api/spontanees/scraper", json={"max_scrapees": 7})
     attendre(lambda: not pipelines_neufs.etat("spontanees", user_id)["en_cours"])
-    logs = client.get("/api/logs").text
+    logs = logs_texte(client)
     assert "au plus 7 entreprises" in logs and "ramené" not in logs
 
 
@@ -284,7 +284,7 @@ def test_scraper_borne_par_les_entreprises_a_traiter(utilisateur, monkeypatch, p
     r = client.post("/api/spontanees/scraper", json={"max_scrapees": 10})
     assert r.json()["max_scrapees"] == 3 and recues == [3]
     attendre(lambda: not pipelines_neufs.etat("spontanees", user_id)["en_cours"])
-    assert "(demandé : 10, ramené à 3)" in client.get("/api/logs").text
+    assert "(demandé : 10, ramené à 3)" in logs_texte(client)
 
 
 def test_scraper_refuse_sans_entreprise_a_traiter(utilisateur, pipelines_neufs):
@@ -316,7 +316,7 @@ def test_envoi_borne_par_les_entreprises_a_contacter(utilisateur, smtp_simule, m
     r = client.post("/api/spontanees/envoyer", json={"limite": 30})
     assert r.json()["limite"] == 2 and recues == [2]
     attendre(lambda: not pipelines_neufs.etat("spontanees", user_id)["en_cours"])
-    assert "(demandé : 30, ramené à 2)" in client.get("/api/logs").text
+    assert "(demandé : 30, ramené à 2)" in logs_texte(client)
 
 
 def test_envoi_refuse_quand_rien_a_envoyer(utilisateur, smtp_simule, pipelines_neufs):

@@ -55,26 +55,33 @@ def notifier(user_id: int, telegram, journal=print) -> int:
 
 
 def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique=None, avec_ia: bool = True,
-                         depuis_jours: int | None = None, maintenant=None) -> dict:
+                         depuis_jours: int | None = None, maintenant=None, etape=None) -> dict:
     """Relevé, écriture, relances proposées, Telegram. Retourne
     {"decisions", "bilan", "sauvegarde", "relances", "alertes"}. Lève
-    ErreurImap ou ErreurUtilisateur (boîte injoignable, compte absent)."""
+    ErreurImap ou ErreurUtilisateur (boîte injoignable, compte absent).
+    etape(texte) : appelé au début de chaque étape (avancement affiché, D266)."""
+    etape = etape or (lambda _texte: None)
     from boite import relances
     from boite.releve import relever
     from database import boite_db
+    etape("Lecture de la boîte (rien n'y est modifié)")
     resultat = relever(user_id, fabrique=fabrique, depuis_jours=depuis_jours, avec_ia=avec_ia, journal=journal,
                        maintenant=maintenant)
     decisions = resultat["decisions"]
     sortie = {"decisions": decisions, "bilan": None, "sauvegarde": None, "relances": [],
               "alertes": resultat["alertes"], "rangement": None}
     if decisions:
+        etape(f"Sauvegarde de la base, puis écriture de {len(decisions)} mail(s) rattaché(s)")
         sortie["sauvegarde"] = sauvegarder_base()
         sortie["bilan"] = boite_db.appliquer(user_id, decisions)
+    etape("Relances proposées (brouillons, rien n'est envoyé)")
     sortie["relances"] = relances.proposer(user_id, maintenant=maintenant, avec_ia=avec_ia, journal=journal)
     if telegram is not None:
         notifier(user_id, telegram, journal)
     try:                                   # rangement Gmail (D250) : jamais bloquant
         from boite.libelles import ranger_au_fil_de_l_eau
+        if config.libelles_gmail_actifs():
+            etape("Libellés Gmail")
         sortie["rangement"] = ranger_au_fil_de_l_eau(user_id, fabrique=fabrique, journal=journal)
     except Exception as e:
         sortie["alertes"].append(f"Rangement Gmail non fait ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")

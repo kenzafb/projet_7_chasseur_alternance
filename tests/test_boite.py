@@ -117,7 +117,7 @@ def boite(utilisateur, smtp_simule, ia):
     sauvegarder_profil(uid, {"prenom": "Alice", "nom": "Martin", "competences": ["Python"]}, mode="stage")
     compte_verifie(smtp_simule, uid, MOI)
     serveur = FauxServeurImap(MOI, f"mdp-de-{MOI}")
-    serveur.client = client   # client connecté de l'utilisateur (onglet Réponses)
+    serveur.client = client   # client connecté de l'utilisateur (suivi des candidatures)
     return uid, serveur, IA(ia)
 
 

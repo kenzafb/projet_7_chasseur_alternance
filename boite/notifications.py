@@ -27,7 +27,7 @@ def _court(texte: str, n: int = 200) -> str:
 def immediates(decisions: list[dict]) -> list[str]:
     """Un message par réponse positive rattachée à une seule candidature."""
     return [f"🎉 Réponse positive ou entretien : {d.get('nom') or '?'} ({MODES.get(d['mode'], d['mode'])})\n"
-            f"« {_court(d['justification'])} »\nBrouillon de réponse dans l'onglet Réponses."
+            f"« {_court(d['justification'])} »\nBrouillon de réponse dans Candidatures, « À traiter »."
             for d in decisions if d.get("mode") and d.get("etat") != "a_trier"
             and (d.get("categorie") == "positive" or d.get("statut_apres") == "entretien")]
 
@@ -144,7 +144,7 @@ def notifier_releve(user_id: int, telegram, journal=print) -> int:
             lignes.append(f"• {noms.get(x.entreprise_id) or '?'} ({x.mode}) : sans réponse{quand} → relance proposée")
         n = len(lignes)
         texte = (f"📬 Boîte : {n} nouveauté{'s' if n > 1 else ''} demande{'nt' if n > 1 else ''} ton action\n"
-                 + "\n".join(lignes) + "\nTout est dans l'onglet Réponses ; rien ne part sans ton clic.")
+                 + "\n".join(lignes) + "\nTout est dans Candidatures, « À traiter » ; rien ne part sans ton clic.")
         try:
             telegram.envoyer(texte)
         except ErreurTelegram as e:

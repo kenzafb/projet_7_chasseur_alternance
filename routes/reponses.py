@@ -1,7 +1,7 @@
 """
 routes/reponses.py
 ==================
-Onglet Réponses (D229) : réponses rattachées aux candidatures spontanées,
+Réponses (D229), affichées dans le suivi des candidatures (D266) : réponses rattachées aux candidatures spontanées,
 filtres par catégorie et par mode, brouillon modifiable, annulation d'un
 changement, rattachement à la main d'une réponse à trier, dépôt du
 brouillon dans Gmail (coupé par défaut).
@@ -155,3 +155,22 @@ def api_statistiques(user: User = Depends(utilisateur_requis), _mode: str = Depe
     except ValueError:
         return JSONResponse({"erreur": "Date invalide (AAAA-MM-JJ)"}, status_code=400)
     return statistiques(user.id, debut, fin)
+
+
+# ─── « Actualiser la boîte » (D266) : relevé complet en arrière-plan ─────────
+@router.post("/api/boite/actualiser")
+def api_boite_actualiser(user: User = Depends(utilisateur_requis)):
+    """Relevé, tri, écriture, relances proposées, libellés : pour CET
+    utilisateur, dans un fil. 400 si une campagne, un relevé ou un envoi tourne."""
+    from boite.actualisation import lancer
+    from routes import commun
+    lancer(user.id, commun.pipelines)
+    return {"status": "démarré"}
+
+
+@router.get("/api/boite/etat")
+def api_boite_etat(user: User = Depends(utilisateur_requis)):
+    """Avancement du relevé de l'utilisateur, puis son résumé."""
+    from routes import commun
+    from shared.pipelines import BOITE
+    return commun.pipelines.etat(BOITE, user.id)

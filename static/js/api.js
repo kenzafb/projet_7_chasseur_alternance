@@ -156,7 +156,6 @@ export const api = {
   apercuLettre:      (id, paragraphe, lettre) => post("/api/lettre/apercu", lettre === null ? { id, paragraphe } : { id, paragraphe, lettre }),
   majStatut:         (id, s)   => post("/api/maj_statut", { id, statut: s }),
   offreVue:          (id)      => post("/api/offre/vue", { id }),
-  archiver:          (id)      => post("/api/archiver", { id }),
   postuler:          (id, corps) => post("/api/offre/postuler", { id, ...corps }),
   desarchiver:       (id)      => post("/api/offre/archivage", { id, desarchiver: true }),
   changerRaison:     (id, r)   => post("/api/offre/archivage", { id, raison: r }),
@@ -216,12 +215,16 @@ export const api = {
   relanceBrouillon: (id, texte) => post("/api/relances/brouillon", { id, texte }),
   relanceEnvoyer:   (id, texte) => post("/api/relances/envoyer", { id, texte }),
   relanceIgnorer:   (id)        => post("/api/relances/ignorer", { id }),
+  boiteActualiser:  ()          => post("/api/boite/actualiser"),
+  boiteEtat:        ()          => get("/api/boite/etat"),
   statistiques:     (depuis, jusqua) => get(`/api/statistiques?depuis=${encodeURIComponent(depuis || "")}&jusqua=${encodeURIComponent(jusqua || "")}`),
   spStats:    ()       => get("/api/spontanees/stats"),
   spFetch:    (max)    => post("/api/spontanees/fetch", { max_entreprises: max }),
   spScraper:  (max)    => post("/api/spontanees/scraper", { max_scrapees: max }),
-  spEnvoyer:  (limite, test = false) => post("/api/spontanees/envoyer", { limite, test }),
+  spEnvoyer:  (ids)    => post("/api/spontanees/envoyer", { ids }),
   spCampagne: ()       => get("/api/spontanees/campagne"),
+  spCampagneLancer:  (modes, cible) => post("/api/spontanees/campagne/lancer", { modes, cible }),
+  spCampagneArreter: ()             => post("/api/spontanees/campagne/arreter"),
   spStop:     ()       => post("/api/spontanees/stop"),
   spAValider:  ()      => get("/api/spontanees/a_valider"),
   spValider:   (id)    => post("/api/spontanees/valider", { id }),
@@ -229,7 +232,4 @@ export const api = {
   spRejeterAdresse: (id, adresse) => post("/api/spontanees/rejeter_adresse", { id, adresse }),
   spDestinataire: (id, adresse) => post("/api/spontanees/destinataire", { id, adresse }),
   spRevalider: (max)   => post("/api/spontanees/revalider", { max_revalidations: max }),
-
-  // Logs
-  logs: () => get("/api/logs"),
 };

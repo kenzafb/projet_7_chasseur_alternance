@@ -1,10 +1,10 @@
 /* ============================================================================
-   reponses.js — page Réponses (D229)
-   Réponses reçues aux candidatures spontanées, rattachées par le relevé de la
-   boîte : catégorie et phrase qui la justifie, brouillon modifiable et
-   copiable, annulation d'un changement, choix de la candidature d'une
-   réponse à trier. Actions à faire tirées des réponses (D236), relances
-   proposées (D238), statistiques (D239). Rien ne part sans un clic.
+   suivi_reponses.js — réponses, relances, statistiques et boîte, dans le
+   suivi des candidatures (D266, ancien onglet Réponses D229)
+   Bloc « À traiter » : réponses à trier, actions à faire (D236), brouillons
+   de réponse, relances proposées (D238). Sur chaque carte : la réponse
+   reçue. Statistiques repliées (D239). « Actualiser la boîte » : relevé en
+   arrière-plan, avancement, résumé. Rien ne part sans un clic.
    ============================================================================ */
 import { api, esc } from "./api.js";
 
@@ -17,28 +17,34 @@ const RAISONS = { inexistante: "adresse inexistante", domaine_introuvable: "doma
   autre: "autre raison", inconnue: "raison inconnue" };
 const STATUTS = { envoye: "Envoyée", a_relancer: "À relancer", relancee: "Relancée", a_repondre: "À répondre",
   entretien: "Entretien", refus: "Refusée", bounce: "Adresse invalide", reponse: "Réponse", acceptee: "Acceptée" };
-
 const ACTIONS = { lien: "Site carrières", site: "Site carrières cité sans lien", adresse: "Adresse de recrutement donnée" };
 const STATS = [["scrapees", "Scrapées"], ["avec_email", "Avec email"], ["contactees", "Contactées"], ["bounces", "Bounces"],
   ["automatiques", "Rép. auto"], ["humaines", "Rép. humaines"], ["redirections", "Redirections"], ["refus", "Refus"],
   ["entretiens", "Entretiens"]];
 
-let _data = [];
-let _relances = [];
 let _gmail = false;
-let _branche = false;
+let _relances = [];
 const chip = ([texte, couleur]) => `<span class="chip chip--${couleur}">${esc(texte)}</span>`;
 
 function message(texte) {
-  const p = document.querySelector("[data-rep-message]");
+  const p = document.querySelector("[data-cand-message]");
   if (p) p.textContent = texte;
 }
 
-function carte(r) {
-  const tags = [r.type === "humaine" ? (CATEGORIES[r.categorie] ? chip(CATEGORIES[r.categorie]) : "") : chip(TYPES[r.type]),
-    ETATS[r.etat] ? chip(ETATS[r.etat]) : "", r.mode ? chip([r.mode, "gris"]) : ""].join(" ");
-  const qui = r.entreprise ? `${esc(r.entreprise)}` : "Candidature à choisir";
-  const lien = r.mode ? `<a href="/${encodeURIComponent(r.mode)}#candidatures">voir la candidature</a>` : "";
+/* Étiquette d'une réponse : catégorie (humaine), ou type (bounce, automatique) */
+export const etiquette = r => r.type === "humaine" ? (CATEGORIES[r.categorie] ? chip(CATEGORIES[r.categorie]) : "")
+  : TYPES[r.type] ? chip(TYPES[r.type]) : "";
+
+/* Une réponse correspond-elle au filtre « Réponse » du suivi ? */
+export const deLaCategorie = (r, categorie) => r.type === "humaine" ? r.categorie === categorie : r.type === categorie;
+
+/* Ce qui attend une action : à trier, action pas faite, brouillon de réponse pas encore répondu */
+const aTraiter = r => r.etat === "a_trier" || (r.actions || []).some(a => !a.faite)
+  || (Boolean(r.brouillon) && r.etat !== "repondue");
+
+export function carteReponse(r, { avecQui = true } = {}) {
+  const tags = [etiquette(r), ETATS[r.etat] ? chip(ETATS[r.etat]) : "", r.mode ? chip([r.mode, "gris"]) : ""].join(" ");
+  const qui = avecQui ? `<p class="rep-carte__quoi">${r.entreprise ? esc(r.entreprise) : "Candidature à choisir"}</p>` : "";
   const statut = r.statut_apres
     ? `<p>Statut : ${esc(STATUTS[r.statut_avant] || r.statut_avant)} → <strong>${esc(STATUTS[r.statut_apres] || r.statut_apres)}</strong></p>` : "";
   const bounce = r.type === "bounce"
@@ -65,41 +71,43 @@ function carte(r) {
        </div>` : ""}` : "";
   return `<li class="rep-carte" data-id="${r.id}">
     <p class="rep-carte__tete">${tags} <span>${esc(r.recu_le)}</span></p>
-    <p class="rep-carte__quoi">${qui} ${lien}</p>
-    ${r.objet ? `<p>Objet : ${esc(r.objet)}</p>` : ""}
+    ${qui}${r.objet ? `<p>Objet : ${esc(r.objet)}</p>` : ""}
     ${phrase}${bounce}${statut}${actions}${aTrier}${brouillon}
     ${r.annulable ? `<div class="rep-carte__actions"><button type="button" class="btn btn--sm" data-annuler-rep="${r.id}">Annuler ce changement</button></div>` : ""}
   </li>`;
 }
 
 function carteRelance(r) {
-  const proposee = r.etat === "proposee";
-  const etat = proposee ? "" : chip([r.etat === "envoyee" ? `Envoyée le ${r.envoyee_le}` : "Écartée", r.etat === "envoyee" ? "vert" : "gris"]);
   return `<li class="rep-carte" data-relance="${r.id}">
-    <p class="rep-carte__tete">${chip([r.mode, "gris"])} ${etat} <span>candidature du ${esc(r.envoye_le)}</span></p>
+    <p class="rep-carte__tete">${chip([r.mode, "gris"])} <span>candidature du ${esc(r.envoye_le)}</span></p>
     <p class="rep-carte__quoi">${esc(r.entreprise)} → ${esc(r.destinataire)}</p>
     <p>Objet : ${esc(r.objet)}</p>
     ${r.brouillon_note ? `<p class="rep-carte__note">${esc(r.brouillon_note)}</p>` : ""}
-    ${proposee ? `<label>Relance (relis-la : elle ne part que sur ton clic)
+    <label>Relance (relis-la : elle ne part que sur ton clic)
       <textarea class="rep-carte__brouillon" data-relance-texte="${r.id}">${esc(r.brouillon)}</textarea></label>
-      <div class="rep-carte__actions">
-        <button type="button" class="btn btn--sm btn--primary" data-relance-envoyer="${r.id}">Envoyer la relance</button>
-        <button type="button" class="btn btn--sm" data-relance-enregistrer="${r.id}">Enregistrer</button>
-        <button type="button" class="btn btn--sm" data-relance-copier="${r.id}">Copier</button>
-        <button type="button" class="btn btn--sm" data-relance-ignorer="${r.id}">Ne pas relancer</button>
-      </div>` : ""}
+    <div class="rep-carte__actions">
+      <button type="button" class="btn btn--sm btn--primary" data-relance-envoyer="${r.id}">Envoyer la relance</button>
+      <button type="button" class="btn btn--sm" data-relance-enregistrer="${r.id}">Enregistrer</button>
+      <button type="button" class="btn btn--sm" data-relance-copier="${r.id}">Copier</button>
+      <button type="button" class="btn btn--sm" data-relance-ignorer="${r.id}">Ne pas relancer</button>
+    </div>
   </li>`;
 }
 
-function rendreRelances(jours) {
-  const bloc = document.querySelector("[data-rep-relances-bloc]");
-  const liste = document.querySelector('[data-list="relances"]');
-  if (!bloc || !liste) return;
-  bloc.hidden = !_relances.length;
-  const aide = document.querySelector("[data-rep-relances-aide]");
-  if (aide) aide.textContent = `Candidatures spontanées sans réponse humaine depuis ${jours} jours ouvrés. `
+function rendreATraiter(reponses, relances, jours) {
+  const bloc = document.querySelector("[data-a-traiter]");
+  if (!bloc) return;
+  const items = reponses.filter(aTraiter);
+  _relances = relances.filter(r => r.etat === "proposee");
+  bloc.hidden = !items.length && !_relances.length;
+  bloc.querySelector("[data-a-traiter-nombre]").textContent = String(items.length + _relances.length);
+  bloc.querySelector('[data-list="a-traiter"]').innerHTML = items.map(r => carteReponse(r)).join("");
+  bloc.querySelector("[data-relances-titre]").hidden = !_relances.length;
+  const aide = bloc.querySelector("[data-rep-relances-aide]");
+  aide.hidden = !_relances.length;
+  aide.textContent = `Candidatures spontanées sans réponse humaine depuis ${jours} jours ouvrés. `
     + "Une seule relance par entreprise ; aucune après un refus, une redirection ou un bounce.";
-  liste.innerHTML = _relances.map(carteRelance).join("");
+  bloc.querySelector('[data-list="relances"]').innerHTML = _relances.map(carteRelance).join("");
 }
 
 function rendreStats(r) {
@@ -114,96 +122,132 @@ function rendreStats(r) {
     <tbody>${modes.map(([m, s]) => ligne(m, s)).join("")}${ligne("Total", r.total)}</tbody></table>`;
 }
 
-function rendre() {
-  const liste = document.querySelector('[data-list="reponses"]');
-  if (!liste) return;
-  liste.innerHTML = _data.length ? _data.map(carte).join("")
-    : '<li class="vide">Aucune réponse rattachée pour l\'instant.</li>';
+async function statistiques() {
+  const depuis = document.querySelector("[data-stats-depuis]")?.value || "";
+  const jusqua = document.querySelector("[data-stats-jusqua]")?.value || "";
+  try { rendreStats(await api.statistiques(depuis, jusqua)); } catch (err) { message(err.message); }
 }
 
-export const Reponses = {
+/* Textarea de la carte du bouton (une réponse peut être dans « À traiter » et sur sa carte) */
+const zoneDe = (b, attribut) => b.closest(".rep-carte")?.querySelector(`[${attribut}]`);
+
+let _branche = false;
+export const ReponsesSuivi = {
+  /* Réponses (ce mode, ou tous) et relances ; « À traiter » rendu. Retourne les réponses. */
   async charger() {
-    this.brancher();
-    const categorie = document.querySelector("[data-rep-categorie]")?.value || "";
-    const tous = document.querySelector("[data-rep-modes]")?.value === "tous";
-    try {
-      const [r, rel] = await Promise.all([api.reponses(categorie, tous), api.relances(tous)]);
-      _data = r.reponses;
-      _gmail = r.brouillons_gmail;
-      _relances = rel.relances;
-      rendreRelances(rel.jours);
-    } catch (err) { message(err.message); return; }
-    rendre();
-    if (document.querySelector("[data-rep-stats-bloc]")?.open) this.statistiques();
+    const tous = Boolean(document.querySelector("[data-a-traiter-tous]")?.checked);
+    const [r, rel] = await Promise.all([api.reponses("", tous), api.relances(tous)]);
+    _gmail = r.brouillons_gmail;
+    rendreATraiter(r.reponses, rel.relances, rel.jours);
+    if (document.querySelector("[data-rep-stats-bloc]")?.open) statistiques();
+    return r.reponses;
   },
 
-  async statistiques() {
-    const depuis = document.querySelector("[data-stats-depuis]")?.value || "";
-    const jusqua = document.querySelector("[data-stats-jusqua]")?.value || "";
-    try { rendreStats(await api.statistiques(depuis, jusqua)); } catch (err) { message(err.message); }
-  },
-
-  brancher() {
+  /* Clics et cases de la page (À traiter et cartes) ; recharger() après un changement */
+  brancher(recharger) {
     if (_branche) return;
-    const page = document.querySelector('[data-page-content="reponses"]');
+    const page = document.querySelector('[data-page-content="candidatures"]');
     if (!page) return;
     page.addEventListener("change", async e => {
-      if (e.target.matches("[data-rep-categorie], [data-rep-modes]")) this.charger();
-      if (e.target.matches("[data-stats-depuis], [data-stats-jusqua]")) this.statistiques();
+      if (e.target.matches("[data-a-traiter-tous]")) recharger();
+      if (e.target.matches("[data-stats-depuis], [data-stats-jusqua]")) statistiques();
       if (e.target.matches("[data-action-rep]")) {
         try {
           await api.reponseAction(Number(e.target.dataset.actionRep), Number(e.target.dataset.index), e.target.checked);
-          e.target.closest("li")?.querySelector("span")?.classList.toggle("faite", e.target.checked);
+          recharger();
         } catch (err) { message(err.message); e.target.checked = !e.target.checked; }
       }
     });
-    page.querySelector("[data-rep-stats-bloc]")?.addEventListener("toggle", e => { if (e.target.open) this.statistiques(); });
+    page.querySelector("[data-rep-stats-bloc]")?.addEventListener("toggle", e => { if (e.target.open) statistiques(); });
     page.addEventListener("click", async e => {
       const b = e.target.closest("button");
       if (!b) return;
       try {
         if (b.dataset.copier) {
-          const zone = page.querySelector(`[data-brouillon="${b.dataset.copier}"]`);
-          await navigator.clipboard.writeText(zone.value);
+          await navigator.clipboard.writeText(zoneDe(b, "data-brouillon").value);
           message("Brouillon copié.");
         } else if (b.dataset.enregistrer) {
-          const zone = page.querySelector(`[data-brouillon="${b.dataset.enregistrer}"]`);
-          await api.reponseBrouillon(Number(b.dataset.enregistrer), zone.value);
+          await api.reponseBrouillon(Number(b.dataset.enregistrer), zoneDe(b, "data-brouillon").value);
           message("Brouillon enregistré.");
         } else if (b.dataset.gmail) {
           const r = await api.reponseGmail(Number(b.dataset.gmail));
           message(`Brouillon déposé dans ${r.dossier}. Il n'est pas envoyé.`);
         } else if (b.dataset.annulerRep) {
-          const r = await api.reponseAnnuler(Number(b.dataset.annulerRep));
-          message(r.message);
-          await this.charger();
+          message((await api.reponseAnnuler(Number(b.dataset.annulerRep))).message);
+          recharger();
         } else if (b.dataset.relanceEnvoyer) {
           const id = b.dataset.relanceEnvoyer;
           const r = _relances.find(x => String(x.id) === id);
-          const zone = page.querySelector(`[data-relance-texte="${id}"]`);
           if (!confirm(`Envoyer maintenant cette relance à ${r?.destinataire || "l'entreprise"} ?`)) return;
           b.disabled = true;
-          try { message((await api.relanceEnvoyer(Number(id), zone.value)).message); } finally { b.disabled = false; }
-          await this.charger();
+          try { message((await api.relanceEnvoyer(Number(id), zoneDe(b, "data-relance-texte").value)).message); }
+          finally { b.disabled = false; }
+          recharger();
         } else if (b.dataset.relanceEnregistrer) {
-          const zone = page.querySelector(`[data-relance-texte="${b.dataset.relanceEnregistrer}"]`);
-          await api.relanceBrouillon(Number(b.dataset.relanceEnregistrer), zone.value);
+          await api.relanceBrouillon(Number(b.dataset.relanceEnregistrer), zoneDe(b, "data-relance-texte").value);
           message("Relance enregistrée (pas envoyée).");
         } else if (b.dataset.relanceCopier) {
-          const zone = page.querySelector(`[data-relance-texte="${b.dataset.relanceCopier}"]`);
-          await navigator.clipboard.writeText(zone.value);
+          await navigator.clipboard.writeText(zoneDe(b, "data-relance-texte").value);
           message("Relance copiée.");
         } else if (b.dataset.relanceIgnorer) {
           await api.relanceIgnorer(Number(b.dataset.relanceIgnorer));
           message("Pas de relance pour cette entreprise.");
-          await this.charger();
+          recharger();
         } else if (b.dataset.rattacher) {
           await api.reponseRattacher(Number(b.dataset.rattacher), Number(b.dataset.eid), b.dataset.cmode);
-          message("Réponse rattachée. Change son statut dans Candidatures si besoin.");
-          await this.charger();
+          message("Réponse rattachée. Change son statut dans le tableau si besoin.");
+          recharger();
         }
       } catch (err) { message(err.message); }
     });
+    Boite.brancher(recharger);
     _branche = true;
+  },
+};
+
+/* « Actualiser la boîte » (D266) : relevé en arrière-plan, avancement, résumé */
+const Boite = {
+  _minuteur: null,
+
+  rendre(etat) {
+    const zone = document.querySelector("[data-boite-etat]");
+    const bouton = document.querySelector("[data-boite-actualiser]");
+    if (!zone || !bouton) return;
+    bouton.disabled = etat.en_cours;
+    bouton.textContent = etat.en_cours ? "Relevé en cours…" : "Actualiser la boîte";
+    if (etat.en_cours) {
+      zone.innerHTML = `<p class="boite__etape"><span class="boite__roue" aria-hidden="true"></span>${esc(etat.etape || "Relevé en cours")}</p>`
+        + (etat.message ? `<p class="cand-barre__aide">${esc(etat.message)}</p>` : "");
+    } else if (etat.erreur) {
+      zone.innerHTML = `<p class="bandeau-attention">Relevé du ${esc(etat.fini_le || "")} : ${esc(etat.erreur)}</p>`;
+    } else if (etat.resume) {
+      zone.innerHTML = `<p><strong>Dernier relevé, le ${esc(etat.fini_le || "")}</strong></p>
+        <ul class="boite__resume">${etat.resume.map(l => `<li>${esc(l)}</li>`).join("")}</ul>`;
+    } else {
+      zone.innerHTML = "";
+    }
+  },
+
+  async suivre(recharger) {
+    clearTimeout(this._minuteur);
+    let etat;
+    try { etat = await api.boiteEtat(); } catch (_) { return; }
+    this.rendre(etat);
+    if (etat.en_cours) {
+      this._vuEnCours = true;
+      this._minuteur = setTimeout(() => this.suivre(recharger), 1500);
+    } else if (this._vuEnCours) {      // relevé fini : le tableau et « À traiter » sont à jour
+      this._vuEnCours = false;
+      recharger();
+    }
+  },
+
+  brancher(recharger) {
+    document.querySelector("[data-boite-actualiser]")?.addEventListener("click", async () => {
+      try { await api.boiteActualiser(); } catch (err) { message(err.message); return; }
+      this._vuEnCours = true;
+      this.suivre(recharger);
+    });
+    this.suivre(recharger);    // un relevé lancé avant (autre onglet) : son avancement, ou le dernier résumé
   },
 };
