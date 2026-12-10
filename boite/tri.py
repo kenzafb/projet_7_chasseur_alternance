@@ -7,8 +7,13 @@ un bounce ou une réponse automatique (le code suffit) ; seule exception, une
 candidature faite ailleurs proposée (D269, boite/externes.py), triée pour
 pré-remplir son statut.
 
-Tri : catégorie (positive, refus, demande_infos, redirection, autre) et
-phrase du mail qui la justifie. La phrase doit se trouver dans le mail
+Tri : catégorie (positive, refus, demande_infos, redirection, accuse,
+autre) et phrase du mail qui la justifie. Accusé de réception (D270) :
+règle d'abord (regle_accuse : une phrase d'accusé de la candidature, et
+rien qui décide, demande, propose ou vienne d'un service client), puis
+l'IA, qui a aussi la catégorie ; un « accuse » de l'IA contredit par le
+mail (mêmes marques) est refait sans cette catégorie. Ni brouillon ni
+action à faire, statut inchangé (« Envoyée »). La phrase doit se trouver dans le mail
 (espaces, casse, accents, apostrophes, guillemets et entités HTML mis à
 part), ou au moins 80 % de ses mots s'y suivre d'un seul tenant ;
 sinon, comme pour une catégorie hors liste ou une IA en panne : « à trier
@@ -40,6 +45,7 @@ CATEGORIES_AVEC_BROUILLON = ("positive", "demande_infos", "redirection")
 CATEGORIES_NON_DESTINEE = ("autre", "redirection")
 CATEGORIES_CONFIRMANT = ("positive", "refus", "demande_infos", "redirection")
 LIBELLES = {"positive": "positive ou entretien", "refus": "refus", "demande_infos": "demande d'informations",
+            "accuse": "accusé de réception",
             "redirection": "redirection", "autre": "autre"}
 LONGUEUR_PHRASE_MIN = 8
 
@@ -88,7 +94,51 @@ def phrase_presente(phrase: str, texte: str) -> bool:
     return bool(mots) and plus_longue_suite(mots, _mots(texte)) >= SEUIL_MOTS_SUIVIS * len(mots)
 
 
-def messages_tri(texte: str) -> list[dict]:
+# ─── Accusé de réception par règle (D270), avant l'IA ─────────────────────────
+# Sur le texte normalisé (_norm : sans accents, minuscules, apostrophes droites).
+# Une phrase d'accusé qui parle de la candidature (jamais « votre demande » ou
+# « votre message » seuls : réponses de service client)
+_ACCUSE = re.compile(
+    r"(nous avons (bien )?recu (votre|ta) (candidature|cv|dossier de candidature)|"
+    r"(votre|ta) (candidature|dossier de candidature) (a bien ete|a ete|est bien|est) (bien )?"
+    r"(recue?|enregistree?|transmise?|prise? en compte|parvenue?)|"
+    r"(votre|ta) candidature nous est bien parvenue|nous accusons (bonne )?reception de (votre|ta) (candidature|cv)|"
+    r"accuse de reception de (votre|ta) candidature|"
+    r"(examine|examinons|etudie|etudions|analyse|analysons) (actuellement |attentivement |avec attention )?"
+    r"(votre|ta) (candidature|dossier|profil)|"
+    r"nous ne manquerons pas de (vous contacter|revenir vers vous|vous recontacter)|"
+    r"(vous|te) contacter(a|ons)? (prochainement|rapidement)|"
+    r"thank you for (applying|your application)|we (have )?received your application|"
+    r"(we will|we'll|our team will) (review|be reviewing) your application|is (currently )?(under|being) review)")
+# Ce qui décide, demande, propose, ou vient d'un service client : plus un simple accusé
+_PAS_ACCUSE = re.compile(
+    r"(regret|malheureusement|suite favorable|pas (ete |etre )?retenue?|ne (pouvons|pourrons) (pas )?(donner|y donner|repondre)|"
+    r"pas en mesure|d'autres (candidats|profils)|neanmoins|toutefois|cependant|aucun poste|pas de poste|au complet|"
+    r"ne recrutons pas|pas de recrutement|ne disposons pas|pas d'opportunite|pas de besoin|"
+    r"(garder|conserver|conserverons|gardons) (votre|ta) (candidature|cv)|vivier|cvtheque|"
+    r"(bonne|excellente|tres bonne) continuation|"
+    r"entretien|rendez-vous|disponibilites|echange telephonique|appel telephonique|convenir d'un|rencontrer|"
+    r"pouvez-vous|pourriez-vous|merci de (nous )?(faire parvenir|envoyer|transmettre|completer|confirmer|renvoyer)|"
+    r"n'hesitez pas a (me|nous) (le )?confirmer|etes-vous|etes vous|"
+    r"conversation|discussion|ticket|cher client|service client|support|rouvrir|cloture|"
+    r"unfortunately|not (been )?selected|not to move forward|interview|availability|could you|please (send|provide))")
+_PHRASES = re.compile(r"(?<=[.!?])\s+|\n{2,}")
+
+
+def regle_accuse(texte: str) -> str:
+    """Phrase d'accusé de réception du mail (telle qu'écrite), si le mail
+    n'est qu'un accusé ; "" sinon."""
+    if not texte or _PAS_ACCUSE.search(_norm(texte)):
+        return ""
+    # Lignes d'un même paragraphe recollées : une phrase entière, pas un morceau de ligne
+    for phrase in _PHRASES.split(re.sub(r"(?<!\n)\n(?!\n)", " ", texte)):
+        phrase = " ".join(phrase.split())
+        if len(phrase) >= LONGUEUR_PHRASE_MIN and _ACCUSE.search(_norm(phrase)):
+            return phrase[:300]
+    return ""
+
+
+def messages_tri(texte: str, avec_accuse: bool = True) -> list[dict]:
     consigne = (
         "Voici la réponse d'une entreprise à une candidature spontanée envoyée par mail.\n\n"
         f"=== RÉPONSE REÇUE ===\n{texte}\n=== FIN ===\n\n"
@@ -97,7 +147,11 @@ def messages_tri(texte: str) -> list[dict]:
         "- refus : pas de poste, candidature non retenue, pas de suite ;\n"
         "- demande_infos : on demande un document, une précision, des disponibilités, sans proposer d'entretien ;\n"
         "- redirection : on renvoie vers un site, un formulaire, une autre adresse ou une autre personne ;\n"
-        "- autre : rien de cela.\n"
+        + ("- accuse : simple accusé de réception de la candidature : elle est reçue ou en cours d'examen, sans "
+           "décision, sans demande et sans proposition d'entretien. Un mail qui dit qu'il n'y a pas de poste, pas "
+           "d'opportunité ou qu'on garde le CV est un refus ; un message de service client (ticket, conversation "
+           "fermée) est autre ;\n" if avec_accuse else "")
+        + "- autre : rien de cela.\n"
         "Recopie MOT POUR MOT la phrase de la réponse qui justifie ton choix (sans rien changer).\n\n"
         'Réponds uniquement avec cet objet JSON : {"categorie": "<catégorie>", "phrase": "<phrase recopiée>"}')
     return [{"role": "system", "content": "Tu tries des mails en français. Tu réponds uniquement par un objet "
@@ -109,8 +163,13 @@ def trier(texte: str) -> dict:
     """{"categorie", "justification", "a_trier": raison ou ""}."""
     if not (texte or "").strip():
         return {"categorie": "", "justification": "", "a_trier": "mail sans texte lisible"}
+    if phrase := regle_accuse(texte):          # règle d'abord (D270)
+        return {"categorie": "accuse", "justification": phrase, "a_trier": ""}
     try:
         r = appeler_structure(messages_tri(texte), TriReponse, usage="reponses", temperature=0)
+        if r.categorie == "accuse" and _PAS_ACCUSE.search(_norm(texte)):
+            # « Accusé » contredit par le mail (refus poli, service client...) : tri sans cette catégorie (D270)
+            r = appeler_structure(messages_tri(texte, avec_accuse=False), TriReponse, usage="reponses", temperature=0)
     except ErreurIA as e:
         return {"categorie": "", "justification": "", "a_trier": f"IA indisponible ou réponse invalide ({type(e).__name__})"}
     if not phrase_presente(r.phrase, texte):

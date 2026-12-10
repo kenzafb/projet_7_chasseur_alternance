@@ -132,7 +132,7 @@ def modele_avis_emails(douteuses: list[str], trouvees: list[str]) -> type[_Repon
     return AvisEmails
 
 
-CATEGORIES_REPONSE = ("positive", "refus", "demande_infos", "redirection", "autre")
+CATEGORIES_REPONSE = ("positive", "refus", "demande_infos", "redirection", "accuse", "autre")   # accuse : D270
 
 
 class TriReponse(_Reponse):
@@ -140,7 +140,7 @@ class TriReponse(_Reponse):
     du mail qui la justifie, recopiée ; vérifiée en Python (présente telle
     quelle dans le mail, sinon « à trier à la main »)."""
     categorie: Literal[CATEGORIES_REPONSE] = Field(
-        description="positive, refus, demande_infos, redirection ou autre")
+        description="positive, refus, demande_infos, redirection, accuse ou autre")
     phrase: str = Field(description="Phrase du mail, recopiée mot pour mot, qui justifie la catégorie")
 
 

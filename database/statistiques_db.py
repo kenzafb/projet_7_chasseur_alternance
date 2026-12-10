@@ -88,7 +88,7 @@ def statistiques(user_id: int, debut: date | None = None, fin: date | None = Non
                 continue
             if type_ == "bounce":
                 vues["bounces"].add(cle)
-            elif type_ == "automatique":
+            elif type_ == "automatique" or categorie == "accuse":   # accusé de réception (D270) : pas une réponse
                 vues["automatiques"].add(cle)
             elif type_ == "humaine":
                 vues["humaines"].add(cle)

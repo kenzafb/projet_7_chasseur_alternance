@@ -15,7 +15,7 @@ Mesure du tri de la boîte (D229) sur la vraie boîte, en lecture seule.
            --dossier ~/mesure_boite
 
 2. Justesse : une fois la colonne annotation remplie (positive, refus,
-   demande_infos, redirection, autre, automatique, bounce, ou « hors » pour
+   demande_infos, redirection, accuse, autre, automatique, bounce, ou « hors » pour
    un mail rattaché à tort) :
 
        venv/bin/python scripts/mesurer_boite.py justesse ~/mesure_boite/mesure.csv

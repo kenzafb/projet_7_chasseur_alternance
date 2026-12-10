@@ -202,6 +202,8 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
                 d.update(etat="a_trier", raison_a_trier=t["a_trier"])
         else:
             d.update(etat="a_trier", raison_a_trier="tri par l'IA non demandé")
+        if d["categorie"] == "accuse":
+            d["actions"] = []      # accusé de réception (D270) : ni action à faire, ni brouillon, statut inchangé
         if avec_ia and d["categorie"] in tri.CATEGORIES_NON_DESTINEE and d["etat"] != "a_trier" and c:
             nd = tri.adresse_non_destinee(d["texte"])
             if nd["non_destinee"]:

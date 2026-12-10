@@ -9,7 +9,7 @@
 import { api, esc } from "./api.js";
 
 const CATEGORIES = { positive: ["Positive ou entretien", "vert"], refus: ["Refus", "rouge"],
-  demande_infos: ["Demande d'informations", "ambre"], redirection: ["Redirection", "ambre"], autre: ["Autre", "gris"] };
+  demande_infos: ["Demande d'informations", "ambre"], redirection: ["Redirection", "ambre"], accuse: ["Accusé de réception", "gris"], autre: ["Autre", "gris"] };
 const TYPES = { bounce: ["Adresse en échec", "rouge"], automatique: ["Réponse automatique", "gris"] };
 const ETATS = { a_trier: ["À trier à la main", "ambre"], repondue: ["Déjà répondu", "vert"] };
 const RAISONS = { inexistante: "adresse inexistante", domaine_introuvable: "domaine introuvable",
