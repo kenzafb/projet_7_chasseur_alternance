@@ -83,15 +83,16 @@ def test_regle_avant_l_ia_puis_ia_avec_la_categorie(ia):
         if "TEST DE DÉMARRAGE" in corps["messages"][-1]["content"]:
             return None
         appels.append(corps)
-        return reponse_chat(json.dumps({"categorie": "accuse", "phrase": "Votre dossier suit son cours."}))
+        return reponse_chat(json.dumps({"categorie": "accuse", "phrase": "Votre dossier de candidature suit son cours."}))
     ia.panne = repondre
     assert tri.trier(OHANA)["categorie"] == "accuse" and appels == []          # règle : pas d'IA
-    r = tri.trier("Bonjour, votre dossier suit son cours. Bonne journée.")
+    r = tri.trier("Bonjour, votre dossier de candidature suit son cours. Bonne journée.")
     assert (r["categorie"], r["a_trier"], len(appels)) == ("accuse", "", 1)    # l'IA a la catégorie
     assert "- accuse : simple accusé de réception" in appels[0]["messages"][-1]["content"]
 
 
-@pytest.mark.parametrize("texte,categorie", [(ENIOKA, "refus"), (OKEIRO, "refus"), (SUPPORT, "autre")])
+@pytest.mark.parametrize("texte,categorie", [(ENIOKA, "refus"), (OKEIRO, "refus"), (SUPPORT, "autre"),
+                                             (CORUM, "autre")])   # Corum : ne parle d'aucune candidature
 def test_accuse_de_l_ia_contredit_par_le_mail_retrie_sans_la_categorie(ia, texte, categorie):
     consignes = []
 
@@ -106,6 +107,20 @@ def test_accuse_de_l_ia_contredit_par_le_mail_retrie_sans_la_categorie(ia, texte
     r = tri.trier(texte)
     assert (r["categorie"], r["a_trier"]) == (categorie, "")
     assert len(consignes) == 2 and "- accuse" in consignes[0] and "- accuse" not in consignes[1]
+
+
+def test_accuse_de_l_ia_garde_s_il_parle_de_candidature(ia):
+    consignes = []
+
+    def repondre(corps):
+        contenu = corps["messages"][-1]["content"]
+        if "TEST DE DÉMARRAGE" in contenu:
+            return None
+        consignes.append(contenu)
+        return reponse_chat(json.dumps({"categorie": "accuse", "phrase": "Votre dossier de candidature suit son cours"}))
+    ia.panne = repondre
+    r = tri.trier("Bonjour, votre dossier de candidature suit son cours. Bonne journée.")
+    assert (r["categorie"], len(consignes)) == ("accuse", 1)
 
 
 def test_releve_accuse_sans_brouillon_ni_action_ni_statut(boite):   # noqa: F811
