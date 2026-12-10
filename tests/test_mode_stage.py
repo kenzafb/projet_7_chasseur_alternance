@@ -17,7 +17,7 @@ from database.schema import config_alembic
 from shared import balises_mail, modes
 from shared.erreurs import ErreurUtilisateur
 from shared.stage import date_en_lettres, duree_semaines
-from tests.conftest import compte_verifie
+from tests.conftest import logs_texte, compte_verifie
 from tests.faux_sirene import FausseSirene, etablissement, siret_sirene
 import routes.offres as routes_offres
 
@@ -314,7 +314,7 @@ def test_recherche_par_la_route_en_stage(stagiaire, monkeypatch, pipelines_neufs
         time.sleep(0.01)
     c, = lire_candidatures(uid, mode="stage")
     assert (c["titre"], c["statut"], c["verdict"]) == ("Stage - Assistant RH", "nouveau", "non_analysee")
-    assert "LBA ignorée" in client.get("/api/logs").text
+    assert "LBA ignorée" in logs_texte(client)
     assert lire_candidatures(uid, mode="alternance") == []
 
 

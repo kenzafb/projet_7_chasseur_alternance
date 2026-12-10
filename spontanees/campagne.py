@@ -9,7 +9,9 @@ scripts/campagne.py. Pour chaque mode, dans l'ordre :
      d'entreprises, panne de la recherche web) ;
   2. validation : CAMPAGNE_VALIDATION=telegram, la liste part sur Telegram et
      rien n'est envoyé sans « Envoyer » avant l'heure limite ; auto, l'envoi
-     suit la préparation ;
+     suit la préparation ; interface (lancée depuis Spontanées, D266), rien
+     n'est envoyé : la liste reste dans « Prêtes », validée par les cases et
+     « Envoyer la sélection » ;
   3. envoi : spontanees.envoi.main, le même que l'interface, restreint à la
      liste (entreprises ET adresses) montrée.
 
@@ -98,7 +100,7 @@ AIDE = ("Commandes du Chasseur, pendant une campagne :\n/etat : où en est la ca
         "examinées, emails prêts, temps, entreprise en cours)\n/aide : ce message\n"
         "Hors campagne, personne ne répond : le bot ne tourne que pendant elle.")
 JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-VALIDATIONS = ("telegram", "auto")
+VALIDATIONS = ("telegram", "auto", "interface")
 FINS = ("demander", "eteindre", "veille", "rien")
 LIBELLES_FIN = {extinction.ETEINDRE: "Extinction", extinction.VEILLE: "Mise en veille"}
 
@@ -786,8 +788,9 @@ class Campagne:
                     self._ecoute.start()
             self.notifier(f"▶️ Campagne commencée : {', '.join(self.modes)}, {self.reglages.cible} entreprises par mode"
                           + (f", recherche jusqu'à {self.reglages.heure_fin_recherche}" if self.fin_recherche else "")
-                          + (f". Réponse attendue avant {self.reglages.heure_limite}."
-                             if self.reglages.validation == "telegram" else ". Envoi automatique."))
+                          + {"telegram": f". Réponse attendue avant {self.reglages.heure_limite}.",
+                             "auto": ". Envoi automatique.",
+                             "interface": ". Rien n'est envoyé : la liste reste dans « Prêtes »."}[self.reglages.validation])
             self._signaler_passe(interrompues)
             self._relever_boite()
             self._offres()
@@ -1050,6 +1053,14 @@ class Campagne:
             campagnes_db.enregistrer_bilan(self._id, self.bilan)
 
     def _un_mode(self, mode: str):
+        if self.reglages.validation == "interface":      # D266 : préparation seule, aucun compte d'envoi exigé
+            self._commencer_suivi(mode)
+            self._preparer(mode)
+            fin = "campagne arrêtée" if self.arret else "liste dans « Prêtes », à valider dans l'interface"
+            if not self.arret:
+                self._noter(mode, validation="à valider dans l'interface")
+            self._finir_suivi(mode, fin)
+            return
         try:
             compte = envoi.verifier_avant_envoi(self.user_id, mode)
         except (ErreurUtilisateur, ChiffrementIndisponible) as e:

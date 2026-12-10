@@ -159,7 +159,7 @@ Faire ces vérifications dans la fenêtre privée de B, les deux sessions ouvert
 
 1. **Données** : pages Offres, Candidatures et Spontanées de B : aucune offre, entreprise ou candidature de A ; compteurs de la barre latérale à 0 (ou aux seules valeurs de B).
 2. **PDF de A** : ouvrir http://localhost:5002/api/lettre_pdf/<id noté à l'étape 6>. Attendu : `{"erreur":"PDF introuvable"}` (code 404). Dans la fenêtre de A, la même adresse télécharge le PDF.
-3. **Logs** : ouvrir http://localhost:5002/api/logs. Attendu : aucune ligne des pipelines de A (liste vide si B n'a rien lancé).
+3. **Boîte et recherche** : ouvrir http://localhost:5002/api/boite/etat et http://localhost:5002/api/spontanees/campagne?mode=stage. Attendu : rien de A (pas de résumé de relevé, `derniere` à `null` si B n'a rien lancé) ; « Arrêter » la recherche depuis B n'arrête pas celle de A.
 4. **Compte d'envoi** : Spontanées, « Envoyer » avec 1. Attendu : message « Aucun compte d'envoi configuré... » ; le terminal ne montre aucune connexion SMTP ; aucun mail ne part du compte de A.
 5. **Pipelines simultanés** : dans A, relancer « Scraper » avec 5. Pendant qu'il tourne :
    - B ne voit pas le bandeau d'exécution ; sur la page Spontanées de B, aucune carte n'est « en cours » ;

@@ -10,7 +10,7 @@ from database import compte_envoi_db
 from database.dedup_db import lire_emails_contactes
 from database.entreprises_db import ajouter_entreprises, lire_entreprises, sauvegarder_enrichissement
 from shared import config
-from tests.conftest import compte_verifie
+from tests.conftest import logs_texte, compte_verifie
 
 
 def attendre(condition, delai=5.0):
@@ -215,7 +215,7 @@ def test_erreur_d_authentification_via_la_route(a_et_b, smtp_simule, pipelines_n
     attendre(lambda: not pipelines_neufs.etat("spontanees", id_a)["en_cours"])
     etat = client_a.get("/api/statut_pipelines").json()["spontanees"]
     assert etat["message"].startswith("Erreur envoi : Authentification refusée")
-    logs = client_a.get("/api/logs").text
+    logs = logs_texte(client_a)
     assert "Vérifie le compte d'envoi" in logs and mdp not in logs
     assert len(smtp_simule.connexions) == 1
     # Le compte n'est plus vérifié : lancement suivant refusé

@@ -51,6 +51,15 @@ class ValiderAdresse(BaseModel):
 class Envoyer(BaseModel):
     limite: int | None = None
     test: bool = False
+    # Sélection cochée dans « Prêtes » (D266) : seules ces entreprises, à
+    # l'adresse montrée ; None : les prochaines, dans l'ordre (comme avant)
+    ids: list[int] | None = Field(None, max_length=500)
+
+
+class LancerRecherche(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    modes: list[str] = Field(min_length=1, max_length=3)
+    cible: int = Field(30, ge=1, le=100)
 
 
 # ─── Spontanées — Stats ───────────────────────────────────────────────────────
@@ -106,9 +115,11 @@ def api_spontanees_stats(request: Request, user: User = Depends(utilisateur_requ
     stats = calculer_stats(user.id, mode)
     # Maximums utiles des lancements (le serveur les applique aussi)
     from database.entreprises_db import compter_a_scraper
-    from spontanees.envoi import compter_a_envoyer
+    from spontanees.envoi import pretes
     stats["a_scraper"] = compter_a_scraper(user.id, mode)
-    stats["a_envoyer"] = compter_a_envoyer(user.id, mode)
+    # « Prêtes » (D266) : toutes celles que l'envoi viserait, dans son ordre, à cocher
+    stats["pretes"] = pretes(user.id, mode)
+    stats["a_envoyer"] = len(stats["pretes"])
     _adresses_invalides(stats, user.id, mode)
     from database.entreprises_db import compter_a_valider
     stats["a_valider"] = compter_a_valider(user.id, mode)
@@ -224,11 +235,44 @@ def api_spontanees_scraper(request: Request, body: Scraper | None = None,
         f"▶ Scraper emails démarré (au plus {maximum} entreprises){note}", travail,
         "Scraping terminé !", "✅ Scraping terminé", "scraper", mode=mode), max_scrapees=maximum)
 
+# ─── « Lancer une recherche » : la campagne, depuis l'interface (D266) ───────
+def _resultat(bilan: dict) -> list[str]:
+    """Une ligne par mode : ce que la recherche a donné."""
+    lignes = []
+    for mode, b in (bilan or {}).items():
+        texte = (f"{mode} : {b.get('examinees', 0)} entreprises examinées, {b.get('emails_trouves', 0)} emails trouvés, "
+                 f"{b.get('pretes', 0)} prêtes")
+        if "envoyes" in b:
+            texte += f", {b['envoyes']} envoyés"
+        if precision := b.get("erreur") or b.get("raison"):
+            texte += f" ({precision})"
+        lignes.append(texte)
+    return lignes
+
+
 @router.get("/api/spontanees/campagne")
 def api_spontanees_campagne(user: User = Depends(utilisateur_requis)):
-    """Dernière campagne automatique de l'utilisateur (D213), ou null."""
+    """État de la recherche lancée ici (avancement) et dernière recherche de
+    l'utilisateur : date, état, résultat par mode (D266)."""
     from database.campagnes_db import derniere
-    return derniere(user.id)
+    from spontanees import campagne_interface
+    d = derniere(user.id)
+    return {**campagne_interface.etat(user.id),
+            "derniere": None if d is None else {"debut": d["debut"], "fin": d["fin"], "etat": d["etat"],
+                                                "resultat": _resultat(d["bilan"])}}
+
+
+@router.post("/api/spontanees/campagne/lancer")
+def api_spontanees_campagne_lancer(body: LancerRecherche, user: User = Depends(utilisateur_requis)):
+    """Recherche des modes choisis jusqu'à la cible, en arrière-plan ; rien n'est envoyé."""
+    from spontanees import campagne_interface
+    return {"status": "démarré", **campagne_interface.lancer(user.id, body.modes, body.cible)}
+
+
+@router.post("/api/spontanees/campagne/arreter")
+def api_spontanees_campagne_arreter(user: User = Depends(utilisateur_requis)):
+    from spontanees import campagne_interface
+    return {"ok": True, "en_cours": campagne_interface.arreter(user.id)}
 
 
 # ─── Emails non validés par l'IA : jamais envoyés tels quels (D15) ────────────
@@ -309,12 +353,22 @@ def api_spontanees_envoyer(body: Envoyer, request: Request, user: User = Depends
     # Refus clair AVANT tout lancement : pas de clé (503), pas de compte ou
     # compte jamais vérifié (400), plafond du jour déjà atteint (400), rien à envoyer (400)
     # (balise inconnue, ou vide dans le profil : dates du stage... : 400 aussi)
-    from spontanees.envoi import compter_a_envoyer, verifier_avant_envoi
+    from spontanees.envoi import compter_a_envoyer, pretes, verifier_avant_envoi
     compte = verifier_avant_envoi(user_id, mode)
-    disponibles = compter_a_envoyer(user_id, mode)
+    autorises = None
+    if body.ids is not None:
+        # Sélection (D266) : l'adresse montrée dans « Prêtes », celle que l'envoi viserait ; rien d'autre ne part
+        choisies = set(body.ids)
+        autorises = {e["id"]: e["adresses"] for e in pretes(user_id, mode) if e["id"] in choisies}
+        if not autorises:
+            raise ErreurUtilisateur("Rien à envoyer : aucune entreprise cochée n'est encore prête dans ce mode.")
+        disponibles = len(autorises)
+    else:
+        disponibles = compter_a_envoyer(user_id, mode)
     if not disponibles:
         raise ErreurUtilisateur("Rien à envoyer : aucune entreprise avec un email non contacté dans ce mode.")
-    limite, note = limite_appliquee("mails", body.limite, disponibles, user_id=user.id, mode=mode)
+    limite, note = limite_appliquee("mails", disponibles if autorises else body.limite, disponibles,
+                                    user_id=user.id, mode=mode)
     # Mode test : option du compte d'envoi, ou demandé pour ce lancement
     test = bool(body.test or compte["mode_test"])
     if test:
@@ -327,9 +381,10 @@ def api_spontanees_envoyer(body: Envoyer, request: Request, user: User = Depends
     def travail(arret, log, on_progress):
         from spontanees.envoi import main as env_main
         env_main(limite=limite, test=test, stop_event=arret, log_fn=log,
-                 user_id=user_id, on_progress=on_progress, mode=mode)
+                 user_id=user_id, on_progress=on_progress, mode=mode, autorises=autorises)
 
     reponse = _lancer_spontanees(user_id, "envoyer", message, debut, travail,
                                  "Envoi de test terminé !" if test else "Envoi terminé !",
                                  "✅ Envoi terminé", "envoi", mode_test=test, mode=mode)
-    return _aveclimite_appliquee(reponse, limite=limite, mode_test=test)
+    return _aveclimite_appliquee(reponse, limite=limite, mode_test=test,
+                                 **({"selection": len(autorises)} if autorises else {}))

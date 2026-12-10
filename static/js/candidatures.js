@@ -4,10 +4,12 @@
    l'étape suivante et « Revenir à l'étape d'avant » ; Acceptée ou Refusée
    dans la dernière colonne. Aucun glisser-déposer : de vrais boutons.
    Offres postulées et candidatures spontanées envoyées, lues par une seule
-   route (/api/suivi) dans leurs tables d'origine.
+   route (/api/suivi) dans leurs tables d'origine. Réponses reçues sur la
+   carte, filtre « Réponse », « À traiter » et boîte : suivi_reponses.js (D266).
    ============================================================================ */
 import { MODE, api, esc, lienSur, majCompteur } from "./api.js";
 import { etiquettesAutresModes } from "./spontanees.js";
+import { ReponsesSuivi, carteReponse, deLaCategorie, etiquette } from "./suivi_reponses.js";
 
 const COLONNES = [
   { cle: "envoyee",   titre: "Envoyée",   statuts: ["envoye", "a_relancer"],
@@ -31,6 +33,8 @@ const TYPES = { offre: "Offre", spontanee: "Entreprise" };
 
 let _data = [];
 let _type = "all";
+let _categorie = "";   // filtre « Réponse » : catégorie, type (bounce, automatique) ou sans_reponse
+let _reponses = [];    // réponses rattachées (les plus récentes d'abord)
 let _ouvrir = null;    // fn(id) pour ouvrir la lettre d'une offre
 let _focus = null;     // carte à refocaliser après un changement d'étape
 
@@ -40,6 +44,14 @@ const dateCourte = d => {
   return a && m && j ? `${j} ${MOIS[m - 1]}` : "";
 };
 const cleCarte = c => `${c.type}:${c.id}`;
+// Réponses d'une candidature spontanée du mode (les offres n'en ont pas)
+const reponsesDe = c => c.type === "spontanee"
+  ? _reponses.filter(r => r.mode === MODE && String(r.entreprise_id) === String(c.id)) : [];
+const garderCarte = c => {
+  if (!_categorie) return true;
+  const reps = reponsesDe(c);
+  return _categorie === "sans_reponse" ? !reps.length : reps.some(r => deLaCategorie(r, _categorie));
+};
 
 function carte(c) {
   const suivant = SUIVANT[c.statut];
@@ -50,6 +62,7 @@ function carte(c) {
   const options = LIBELLES.filter(([v]) => c.type === "spontanee" || v !== "bounce")
     .map(([v, l]) => `<option value="${v}"${v === c.statut ? " selected" : ""}>${libelle(v, l)}</option>`).join("");
   const lien = lienSur(c.lien);
+  const reps = reponsesDe(c);
   return `<li class="carte-cand" data-type="${esc(c.type)}" data-id="${esc(c.id)}" data-cle="${esc(cleCarte(c))}">
     <p class="carte-cand__tags">
       <span class="chip chip--gris">${TYPES[c.type]}</span>
@@ -57,6 +70,7 @@ function carte(c) {
       ${issue ? `<span class="chip chip--${issue[1] === "bien" ? "vert" : "rouge"}">${issue[0]}</span>` : ""}
       ${c.historique ? '<span class="chip chip--gris" title="Contactée avant la refonte (import de l\'historique)">historique</span>' : ""}
       ${c.type === "spontanee" ? etiquettesAutresModes(c) : ""}
+      ${reps.length ? etiquette(reps[0]) : ""}
     </p>
     <h3 class="carte-cand__poste">${esc(c.poste || "Candidature")}</h3>
     <p class="carte-cand__qui">${esc(c.entreprise || "Entreprise inconnue")}${quand ? ` · envoyée le ${quand}` : ""}</p>
@@ -79,6 +93,8 @@ function carte(c) {
           ${c.type === "offre" ? `<button type="button" class="lien-bouton" data-voir="${esc(c.id)}">${c.lettre ? "Voir ma lettre" : "Préparer ma lettre"}</button>
           <button type="button" class="lien-bouton" data-annuler="${esc(c.id)}">Je n'ai pas postulé (remettre dans Offres)</button>` : ""}
         </p>
+        ${reps.length ? `<p class="carte-cand__contact">${reps.length > 1 ? `${reps.length} réponses reçues` : "Réponse reçue"} :</p>
+          <ul class="rep-liste">${reps.map(r => carteReponse(r, { avecQui: false })).join("")}</ul>` : ""}
       </div>
     </details>
   </li>`;
@@ -87,7 +103,7 @@ function carte(c) {
 function rendre() {
   const el = document.querySelector('[data-list="candidatures"]');
   if (!el) return;
-  const liste = _data.filter(c => _type === "all" || c.type === _type);
+  const liste = _data.filter(c => (_type === "all" || c.type === _type) && garderCarte(c));
   el.innerHTML = COLONNES.map(col => {
     const cartes = liste.filter(c => col.statuts.includes(c.statut));
     return `<section class="colonne" aria-labelledby="col-${col.cle}">
@@ -112,6 +128,8 @@ export const Candidatures = {
 
   async charger() {
     try { _data = await api.suivi(); } catch (_) { return; }
+    ReponsesSuivi.brancher(() => this.charger());
+    try { _reponses = await ReponsesSuivi.charger(); } catch (err) { _reponses = []; annoncer(err.message); }
     rendre();
     // Compteur du menu : ce qui attend, les candidatures à relancer
     const aRelancer = _data.filter(x => x.statut === "a_relancer").length;
@@ -161,6 +179,7 @@ export const Candidatures = {
       if (id && _ouvrir) _ouvrir(id);
     });
     document.querySelector("[data-suivi-type]")?.addEventListener("change", e => { _type = e.target.value; rendre(); });
+    document.querySelector("[data-suivi-categorie]")?.addEventListener("change", e => { _categorie = e.target.value; rendre(); });
     this._branche = true;
   },
 

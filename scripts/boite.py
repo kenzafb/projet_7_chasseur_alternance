@@ -148,7 +148,7 @@ def main(argv=None, fabrique=None) -> int:
                   + ".")
         else:
             print("Rien de nouveau à enregistrer.")
-        print(f"{len(resultat['relances'])} relance(s) proposée(s) (rien n'est envoyé : à valider dans l'onglet Réponses).")
+        print(f"{len(resultat['relances'])} relance(s) proposée(s) (rien n'est envoyé : à valider dans Candidatures, « À traiter »).")
         return 0
     finally:
         for v in verrous:

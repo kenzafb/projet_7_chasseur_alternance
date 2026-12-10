@@ -732,3 +732,23 @@
 /* Case à cocher dans une barre de filtres (D263 : « Garder celles sans durée connue ») */
 .filtre--case { flex-direction: row; align-items: center; gap: 6px; min-height: 38px; align-self: flex-end; }
 .filtre--case input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent, currentColor); }
+
+/* ─── Lancer une recherche, sélection dans « Prêtes » (D266) ─────────────── */
+.recherche-auto { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; padding: 20px;
+  background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-carte); }
+.recherche-auto__reglages { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.recherche-auto__modes { display: flex; flex-wrap: wrap; gap: 12px; border: 0; padding: 0; margin: 0; }
+.recherche-auto__modes legend { float: left; margin-right: 8px; font-weight: 600; }
+.recherche-auto__cible { width: 6em; }
+.selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.selection__nombre { font-size: 14px; color: var(--texte-2); }
+.ent__case { flex: none; width: 22px; height: 22px; margin: 9px; accent-color: currentColor; }
+
+/* ─── Boîte de réception dans le suivi (D266) ──────────────────────────── */
+.boite__tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.boite__etape { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.boite__roue { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+  animation: boite-tour 0.9s linear infinite; }
+@keyframes boite-tour { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .boite__roue { animation: none; } }
+.boite__resume { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }

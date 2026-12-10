@@ -2,6 +2,7 @@
 de chaque type à la fois par utilisateur, logs bornés. Les vrais pipelines
 (France Travail, LBA, scraper) sont remplacés par des faux qui attendent."""
 
+import json
 import threading
 import time
 
@@ -9,7 +10,7 @@ import pytest
 
 import spontanees.recherche_emails
 from shared.pipelines import Pipelines, RECHERCHE
-from tests.conftest import en_parallele
+from tests.conftest import logs_texte, en_parallele
 from routes import commun
 import routes.offres as routes_offres
 
@@ -85,8 +86,8 @@ def test_deux_recherches_en_parallele_isolees(a_et_b, faux_travaux):
     # Chacun voit son état et ses logs, pas ceux de l'autre
     assert client_a.get("/api/statut_pipelines").json()["recherche"]["en_cours"] is True
     assert client_b.get("/api/statut_pipelines").json()["recherche"]["en_cours"] is True
-    logs_a = [l["msg"] for l in client_a.get("/api/logs").json()]
-    logs_b = [l["msg"] for l in client_b.get("/api/logs").json()]
+    logs_a = [l["msg"] for l in json.loads(logs_texte(client_a))]
+    logs_b = [l["msg"] for l in json.loads(logs_texte(client_b))]
     assert f"recherche de {id_a}" in logs_a and f"recherche de {id_b}" not in logs_a
     assert f"recherche de {id_b}" in logs_b and f"recherche de {id_a}" not in logs_b
 
@@ -123,7 +124,7 @@ def test_a_ne_peut_pas_arreter_b(a_et_b, faux_travaux):
     assert id_b not in arretes
     assert client_b.get("/api/spontanees/stats").json()["en_cours"] is True
     assert client_a.get("/api/spontanees/stats").json()["en_cours"] is False
-    logs_b = [l["msg"] for l in client_b.get("/api/logs").json()]
+    logs_b = [l["msg"] for l in json.loads(logs_texte(client_b))]
     assert not any("Arrêt demandé" in m for m in logs_b)
     assert not any(str(id_a) in m for m in logs_b if "scraper de" in m)
 

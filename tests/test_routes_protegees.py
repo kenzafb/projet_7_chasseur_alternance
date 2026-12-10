@@ -46,7 +46,7 @@ def test_inventaire_complet():
     """Garde-fou : la liste couvre bien l'app (dont les 4 routes autrefois ouvertes)."""
     chemins = {c for _, c in ROUTES_PRIVEES}
     assert len(ROUTES_PRIVEES) >= 30
-    for ancienne_ouverte in ("/api/logs", "/api/statut_pipelines", "/api/spontanees/stop"):
+    for ancienne_ouverte in ("/api/statut_pipelines", "/api/spontanees/stop"):
         assert ancienne_ouverte in chemins
     assert {"/", "/alternance", "/job", "/stage", "/docs", "/openapi.json"} <= chemins
 
@@ -104,8 +104,11 @@ def test_inventaire_des_routes_du_mode():
     # Routes sans mode : compte, état des pipelines, logs, référentiels
     sans = {re.sub(r"\{[^}]+\}", "1", r.path) for r in ROUTES_APP
             if isinstance(r, APIRoute) and r.path.startswith("/api/")} - chemins
-    assert sans == {"/api/logs", "/api/statut_pipelines",
-                    "/api/spontanees/stop", "/api/spontanees/campagne", "/api/spontanees/valider", "/api/analyse/stop",
+    assert sans == {"/api/statut_pipelines",
+                    "/api/spontanees/stop", "/api/spontanees/campagne",
+                    "/api/spontanees/campagne/lancer", "/api/spontanees/campagne/arreter",   # modes dans le corps (D266)
+                    "/api/boite/actualiser", "/api/boite/etat",                              # tous modes (D266)
+                    "/api/spontanees/valider", "/api/analyse/stop",
                     "/api/spontanees/valider_adresse", "/api/spontanees/rejeter_adresse",
                     "/api/spontanees/destinataire",
                     "/api/domaines", "/api/criteres_options",

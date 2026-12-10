@@ -7,7 +7,7 @@ import pytest
 import spontanees.envoi as envoyeur
 from database.dedup_db import ajouter_emails_contactes, lire_emails_contactes
 from database.entreprises_db import ajouter_entreprises, lire_entreprises, sauvegarder_enrichissement
-from tests.conftest import compte_verifie
+from tests.conftest import logs_texte, compte_verifie
 from tests.test_envoyeur import attendre, entreprises
 
 
@@ -171,7 +171,7 @@ def test_mode_test_par_la_route_affiche_et_journalise(alice, smtp_simule, pipeli
     etat = client.get("/api/statut_pipelines").json()["spontanees"]
     assert etat["mode_test"] is True and etat["message"] == "Envoi de test terminé !"
     assert client.get("/api/spontanees/stats").json()["mode_test"] is True
-    logs = client.get("/api/logs").text
+    logs = logs_texte(client)
     assert "MODE TEST" in logs and "alice@gmail.com" in logs
     assert smtp_simule.messages[0][2] == ["alice@gmail.com"]
     assert lire_entreprises(user_id)[0]["mail_envoye"] is False
@@ -184,7 +184,7 @@ def test_envoi_reel_par_la_route_sans_mode_test(alice, smtp_simule, pipelines_ne
     assert r.json()["mode_test"] is False
     attendre(lambda: not pipelines_neufs.etat("spontanees", user_id)["en_cours"])
     assert pipelines_neufs.etat("spontanees", user_id)["mode_test"] is False
-    assert "MODE TEST" not in client.get("/api/logs").text
+    assert "MODE TEST" not in logs_texte(client)
     assert smtp_simule.messages[0][2] == ["rh0@ent0.fr"]
 
 

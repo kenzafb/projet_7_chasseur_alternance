@@ -565,8 +565,9 @@ def test_journal_et_bilan_retrouves_dans_l_interface(monde, utilisateur):
     assert c["etat"] == "terminee" and c["fin"] and c["bilan"]["stage"]["envoyes"] == 3
     assert "Campagne commencée" in c["journal"] and "rh@ent0.fr" in c["journal"]
     autre, _ = utilisateur("b@test.fr", prenom="Bob")
-    assert autre.get("/api/spontanees/campagne").json() is None            # jamais celle d'un autre
-    assert 'data-campagne hidden' in autre.get("/stage").text
+    assert autre.get("/api/spontanees/campagne").json() == {"en_cours": False, "texte": "", "erreur": None,
+                                                            "derniere": None}   # jamais celle d'un autre
+    assert 'data-campagne-derniere hidden' in autre.get("/stage").text
 
 
 def test_campagne_tuee_marquee_interrompue(monde):

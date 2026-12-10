@@ -78,10 +78,6 @@ class Recherche(BaseModel):
     max_offres: int | None = None
 
 
-@router.get("/api/logs")
-def api_logs(user: User = Depends(utilisateur_requis)):
-    return commun.pipelines.logs(user.id)
-
 @router.get("/api/candidatures")
 def api_candidatures(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
     """Offres du mode, chacune avec sa distance au plus proche des points de
@@ -249,12 +245,6 @@ def api_offre_vue(body: OffreId, user: User = Depends(utilisateur_requis), mode:
     """L'offre a été ouverte dans le volet (D145) : elle n'est plus « nouvelle »."""
     if not modifier_candidature(user.id, body.id, {"vue": True}, mode=mode):
         return JSONResponse({"erreur": "Offre introuvable"}, status_code=404)
-    return {"ok": True}
-
-@router.post("/api/archiver")
-def api_archiver(body: OffreId, request: Request, user: User = Depends(utilisateur_requis),
-                 mode: str = Depends(mode_requis)):
-    modifier_candidature(user.id, body.id, {"statut": "archive"}, mode=mode)
     return {"ok": True}
 
 @router.post("/api/offre/archivage")

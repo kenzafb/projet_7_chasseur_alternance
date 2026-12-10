@@ -1,4 +1,4 @@
-<!-- ════════════ PAGE CANDIDATURES : tableau de suivi en colonnes (D107, D146) ════════════ -->
+<!-- ════════════ PAGE CANDIDATURES : suivi en colonnes (D107, D146), réponses et boîte (D266) ════════════ -->
 <section class="page" data-page-content="candidatures">
   <div class="cand-barre">
     <label class="filtre filtre--ligne"><span>Afficher</span>
@@ -6,6 +6,19 @@
         <option value="all">Offres et entreprises</option>
         <option value="offre">Offres seulement</option>
         <option value="spontanee">Entreprises seulement</option>
+      </select></label>
+    <!-- Réponse reçue (D229), rattachée par le relevé de la boîte -->
+    <label class="filtre filtre--ligne"><span>Réponse</span>
+      <select class="filtre-menu" data-suivi-categorie>
+        <option value="">Toutes</option>
+        <option value="positive">Positive ou entretien</option>
+        <option value="demande_infos">Demande d'informations</option>
+        <option value="redirection">Redirection</option>
+        <option value="refus">Refus</option>
+        <option value="autre">Autre</option>
+        <option value="automatique">Réponse automatique</option>
+        <option value="bounce">Adresse en échec</option>
+        <option value="sans_reponse">Sans réponse</option>
       </select></label>
     <p class="cand-barre__aide">Sans réponse 7 jours après l'envoi, une candidature passe <strong>à relancer</strong>.</p>
     <!-- Export du suivi (D253) : candidatures et réponses, CSV ou XLSX -->
@@ -15,8 +28,39 @@
       <a class="btn btn--sm" data-export="xlsx" href="#" download>Exporter en XLSX</a>
     </div>
   </div>
+
+  <!-- Actualiser la boîte (D266) : relevé, tri, libellés, relances proposées, en arrière-plan -->
+  <section class="rep-bloc boite" aria-labelledby="boite-titre">
+    <div class="boite__tete">
+      <h2 class="rep-bloc__titre" id="boite-titre">Boîte de réception</h2>
+      <button type="button" class="btn btn--sm btn--primary" data-boite-actualiser>Actualiser la boîte</button>
+    </div>
+    <p class="cand-barre__aide">Lit les réponses à tes candidatures, met à jour leur statut et propose les relances. La boîte n'est pas modifiée, sauf les libellés Gmail s'ils sont activés. Rien n'est envoyé.</p>
+    <div class="boite__etat" data-boite-etat role="status" aria-live="polite"></div>
+  </section>
+
   <p class="cand-message" data-cand-message role="status"></p>
+
+  <!-- À traiter : réponses à trier, actions à faire, brouillons de réponse, relances proposées -->
+  <details class="rep-bloc" data-a-traiter hidden>
+    <summary class="rep-bloc__titre">À traiter <span class="colonne__nombre" data-a-traiter-nombre>0</span></summary>
+    <label class="filtre filtre--ligne"><input type="checkbox" data-a-traiter-tous> <span>Tous les modes</span></label>
+    <ul class="rep-liste" data-list="a-traiter"></ul>
+    <h3 class="rep-bloc__titre" data-relances-titre hidden>Relances proposées</h3>
+    <p class="cand-barre__aide" data-rep-relances-aide hidden></p>
+    <ul class="rep-liste" data-list="relances"></ul>
+  </details>
+
   <div class="tableau" data-list="candidatures">
     <!-- colonnes injectées par candidatures.js -->
   </div>
+
+  <details class="rep-bloc" data-rep-stats-bloc>
+    <summary>Statistiques</summary>
+    <div class="cand-barre">
+      <label class="filtre filtre--ligne"><span>Du</span><input type="date" data-stats-depuis></label>
+      <label class="filtre filtre--ligne"><span>Au</span><input type="date" data-stats-jusqua></label>
+    </div>
+    <div data-rep-stats><!-- tableau injecté par suivi_reponses.js --></div>
+  </details>
 </section>

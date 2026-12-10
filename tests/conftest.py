@@ -528,3 +528,19 @@ def inscrire(email, **profil):
 def utilisateur(code_invitation):
     """Fabrique d'utilisateurs connectés : utilisateur("a@test.fr") -> (client, id)."""
     return inscrire
+
+
+def logs_texte(client) -> str:
+    """Journal en mémoire de l'utilisateur connecté sur ce client (l'ancienne
+    route /api/logs, retirée : aucun écran ne l'affichait)."""
+    import json
+    from database.connexion import SessionLocal
+    from database.models import User
+    from routes import commun
+    email = client.get("/api/compte").json()["email"]
+    db = SessionLocal()
+    try:
+        uid = db.query(User).filter_by(email=email).one().id
+    finally:
+        db.close()
+    return json.dumps(commun.pipelines.logs(uid), ensure_ascii=False)

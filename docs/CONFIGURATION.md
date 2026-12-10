@@ -7,6 +7,7 @@ Toutes les variables se règlent dans le fichier `.env`, copié depuis `.env.exa
 | Variable | Rôle | Défaut |
 |---|---|---|
 | `SECRET_KEY` | Clé de signature des cookies de session, 32 caractères au moins. Obligatoire : sans elle, l'application refuse de démarrer. Générer : `venv/bin/python -c "import secrets; print(secrets.token_urlsafe(48))"` | aucun |
+| `CHASSEUR_DEV` | `true` : mode développement, la documentation de l'API (`/docs`, `/openapi.json`) est servie aux utilisateurs connectés ; sinon ces adresses répondent 404 (D266). | `false` |
 | `COOKIE_SECURE` | `true` pour n'envoyer le cookie de session qu'en HTTPS (production), `false` en local. | `false` |
 | `CODE_INVITATION` | Code à saisir pour créer un compte sur `/register`. Vide : inscriptions fermées. | vide |
 | `FUSEAU_AFFICHAGE` | Fuseau d'affichage des dates (elles sont stockées en UTC). | `Europe/Paris` |

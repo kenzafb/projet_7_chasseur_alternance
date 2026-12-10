@@ -26,6 +26,7 @@ from shared.verrous import Verrou, nom_pipeline
 RECHERCHE = "recherche"
 ANALYSE = "analyse"
 SPONTANEES = "spontanees"
+BOITE = "boite"         # « Actualiser la boîte » (D266) ; verrou « boite_<id> », celui du relevé horaire
 # Pipelines qu'on peut arrêter en cours de route (événement d'arrêt)
 ARRETABLES = (ANALYSE, SPONTANEES)
 
@@ -40,6 +41,9 @@ ETATS_INITIAUX = {
     # mode_test : envoi en cours vers l'utilisateur lui-même (affiché par le front)
     SPONTANEES: {"en_cours": False, "etape": None, "message": "Prêt", "pourcentage": 0,
                  "mode_test": False, "mode": None},
+    # resume : lignes du bilan du dernier relevé ; erreur : pourquoi il n'a pas abouti
+    BOITE:      {"en_cours": False, "etape": None, "message": "Prêt", "resume": None, "erreur": None,
+                 "fini_le": None},
 }
 
 

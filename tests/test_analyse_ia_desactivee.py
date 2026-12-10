@@ -13,6 +13,7 @@ from shared.ia import IADesactivee, appeler_ia
 from tests.test_ia import _brut_ft, _lba, recherche, sans_attente  # noqa: F401  (fixtures)
 from tests.test_scraper_sans_ia import _lancer, sites, user_id  # noqa: F401  (fixtures)
 from routes import commun
+from tests.conftest import logs_texte
 
 
 @pytest.fixture
@@ -161,7 +162,7 @@ def test_limite_de_la_recherche_avec_ou_sans_ia(recherche, monkeypatch, coupee):
     r = recherche.client.post("/api/recherche", json={"max_offres": 10**6})
     assert r.json()["max_offres"] == 500
     attendre(lambda: not commun.pipelines.etat("recherche", recherche.user_id)["en_cours"])
-    assert "ramené à 500" in recherche.client.get("/api/logs").text
+    assert "ramené à 500" in logs_texte(recherche.client)
 
 
 def test_interface_plafond_de_la_recherche(ia_coupee, utilisateur):
@@ -188,4 +189,4 @@ def test_analyse_automatique_pas_lancee_sans_ia(ia_coupee, recherche, ia):
     recherche.client.post("/api/profil", json={"prenom": "Alice", "analyse_auto": True})
     recherche.lancer()
     assert ia.appels == [] and len(lire_candidatures(recherche.user_id)) == 3
-    assert "Analyse automatique non lancée" in recherche.client.get("/api/logs").text
+    assert "Analyse automatique non lancée" in logs_texte(recherche.client)
