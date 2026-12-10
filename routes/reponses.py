@@ -19,7 +19,7 @@ from shared.modes import MODES
 
 router = routeur_prive()
 
-CATEGORIES = ("positive", "refus", "demande_infos", "redirection", "autre", "a_trier", "bounce", "automatique",
+CATEGORIES = ("positive", "refus", "demande_infos", "redirection", "accuse", "autre", "a_trier", "bounce", "automatique",
               "actions")
 
 

@@ -94,7 +94,7 @@ def proposition(msg, identifiant: str, origine: str) -> dict:
 
 
 # ─── Statut proposé d'après le tri du relevé (D231) ──────────────────────────
-STATUT_PAR_CATEGORIE = {"refus": "refus", "positive": "entretien"}
+STATUT_PAR_CATEGORIE = {"refus": "refus", "positive": "entretien"}   # accuse (D270) et le reste : « Envoyée »
 
 
 def trier(texte: str, avec_ia: bool) -> dict:

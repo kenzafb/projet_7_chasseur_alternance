@@ -29,10 +29,10 @@ from boite.imap import (BOITE_DE_RECEPTION, RACINE_LIBELLES, Ecriture, ErreurIma
                         libelle_du_chasseur, utf7_imap)
 
 MODES = {"stage": "Stage", "job": "Job", "alternance": "Alternance"}
-A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES, REPONDUE, AUTRE = (
+A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES, REPONDUE, AUTRE, ACCUSE = (
     "À répondre", "Action à faire", "Positif", "Refus", "Bounce", "Automatique", "À trier", "Envoyés",
-    "Répondue", "Autre")
-CATEGORIES = (A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES, REPONDUE, AUTRE)
+    "Répondue", "Autre", "Accusé de réception")
+CATEGORIES = (A_REPONDRE, ACTION, POSITIF, REFUS, BOUNCE, AUTOMATIQUE, A_TRIER, ENVOYES, REPONDUE, AUTRE, ACCUSE)
 
 
 def _rien(*_a, **_k):
@@ -43,7 +43,7 @@ def _rien(*_a, **_k):
 def categorie_reponse(r) -> str:
     """Catégorie Gmail d'une réponse enregistrée (ligne de reponses), dans
     l'ordre : bounce ; à trier (seulement une décision à prendre : mode
-    inconnu, catégorie incertaine) ; positif ; refus (gardés même après ma
+    inconnu, catégorie incertaine) ; accusé de réception ; positif ; refus (gardés même après ma
     réponse) ; répondue (j'ai déjà répondu, sans action restante) ; action à
     faire (actions restantes, redirection) ; à répondre ; automatique ; autre
     (réponse humaine sans action). Le libellé attendu est recalculé à chaque relevé : si cette
@@ -53,6 +53,8 @@ def categorie_reponse(r) -> str:
         return BOUNCE
     if r.etat == "a_trier" or not r.mode:
         return A_TRIER
+    if r.type == "humaine" and r.categorie == "accuse":
+        return ACCUSE              # accusé de réception (D270) : jamais Positif, ni action, ni réponse à faire
     if r.type == "humaine" and (r.categorie == "positive" or r.statut_apres == "entretien"):
         return POSITIF
     if r.type == "humaine" and r.categorie == "refus":

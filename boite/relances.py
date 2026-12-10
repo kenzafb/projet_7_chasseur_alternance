@@ -43,7 +43,7 @@ def bloquee_par_reponse(db, user_id: int, entreprise_id: int) -> str:
     for r in db.query(ReponseMail).filter_by(user_id=user_id, entreprise_id=entreprise_id):
         if r.type == "bounce":
             return "adresse revenue en échec (bounce)"
-        if r.type == "humaine":
+        if r.type == "humaine" and r.categorie != "accuse":     # un accusé (D270) n'est pas une réponse
             return {"refus": "refus reçu", "redirection": "redirection reçue"}.get(r.categorie, "réponse humaine reçue")
     return ""
 

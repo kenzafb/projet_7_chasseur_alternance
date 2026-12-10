@@ -423,7 +423,7 @@ class ReponseMail(Base):
     expediteur    = Column(String(255), nullable=False, default="", server_default="")
     objet         = Column(String(300), nullable=False, default="", server_default="")
     type          = Column(String(20), nullable=False)    # bounce | automatique | humaine
-    # positive | refus | demande_infos | redirection | autre ; vide : pas trié par l'IA
+    # positive | refus | demande_infos | redirection | accuse (D270) | autre ; vide : pas trié par l'IA
     categorie     = Column(String(20), nullable=False, default="", server_default="")
     justification = Column(Text, nullable=False, default="", server_default="")   # phrase du mail
     texte         = Column(Text, nullable=False, default="", server_default="")
