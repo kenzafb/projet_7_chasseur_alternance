@@ -8,7 +8,9 @@ heures) et le début de chaque campagne.
   1. relevé en lecture seule (boite.releve) ;
   2. s'il y a du nouveau : sauvegarde de la base, puis écriture en une
      transaction (boite_db.appliquer) ;
-  3. relances proposées (D238), jamais envoyées ;
+  3. relances proposées (D238), jamais envoyées ; si BOITE_BROUILLONS_GMAIL
+     est activé, brouillons de réponse déposés dans Gmail, dans le fil du
+     mail reçu, un seul par mail, jamais envoyés (D267, boite/brouillons.py) ;
   4. Telegram : UN message groupé pour ce qui demande mon action (D242,
      boite/notifications.notifier_releve). Jamais le texte d'un mail ;
   5. si BOITE_LIBELLES_GMAIL est activé : rangement Gmail des mails
@@ -69,13 +71,20 @@ def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique
                        maintenant=maintenant)
     decisions = resultat["decisions"]
     sortie = {"decisions": decisions, "bilan": None, "sauvegarde": None, "relances": [],
-              "alertes": resultat["alertes"], "rangement": None}
+              "alertes": resultat["alertes"], "rangement": None, "brouillons": None}
     if decisions:
         etape(f"Sauvegarde de la base, puis écriture de {len(decisions)} mail(s) rattaché(s)")
         sortie["sauvegarde"] = sauvegarder_base()
         sortie["bilan"] = boite_db.appliquer(user_id, decisions)
     etape("Relances proposées (brouillons, rien n'est envoyé)")
     sortie["relances"] = relances.proposer(user_id, maintenant=maintenant, avec_ia=avec_ia, journal=journal)
+    if config.brouillons_gmail_actifs():   # brouillons de réponse dans Gmail (D267) : jamais bloquant
+        etape("Brouillons de réponse dans Gmail (jamais envoyés)")
+        try:
+            from boite.brouillons import deposer_en_attente
+            sortie["brouillons"] = deposer_en_attente(user_id, fabrique=fabrique, journal=journal)
+        except Exception as e:
+            sortie["alertes"].append(f"Brouillons Gmail non déposés ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")
     if telegram is not None:
         notifier(user_id, telegram, journal)
     try:                                   # rangement Gmail (D250) : jamais bloquant

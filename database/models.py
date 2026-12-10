@@ -432,6 +432,8 @@ class ReponseMail(Base):
     actions       = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
     # Vue par la notification groupée du relevé (D242) : jamais deux fois ; vide : pas encore
     notifiee_le   = Column(DateTime(timezone=True), nullable=True)
+    # Brouillon de réponse déposé dans Gmail (D267) : jamais deux fois ; vide : pas encore
+    brouillon_gmail_le = Column(DateTime(timezone=True), nullable=True)
 
     user = _relation_vers_user("reponses")
 

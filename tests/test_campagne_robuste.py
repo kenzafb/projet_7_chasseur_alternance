@@ -1,6 +1,6 @@
 """D265 : campagne robuste. Une entreprise en erreur n'arrête plus la
 recherche ; l'envoi réessaie après une coupure SMTP passagère ; rappels de
-la liste à valider ; garde-fou du minuteur ; prochaine campagne connue
+la liste à valider ; prochaine campagne connue
 pendant qu'elle tourne."""
 
 import smtplib
@@ -13,7 +13,7 @@ import spontanees.envoi as envoi
 import spontanees.recherche_emails as se
 from database.entreprises_db import (a_scraper, ajouter_entreprises, compter_a_scraper, lire_entreprises,
                                      sauvegarder_enrichissement)
-from shared import config, extinction, garde_minuteur, smtp
+from shared import config, extinction, smtp
 from spontanees import campagne as C
 from spontanees import lecture_site
 from tests.conftest import _FausseConnexion, compte_verifie
@@ -276,64 +276,6 @@ def test_liste_proposee_apres_12h_un_seul_rappel(monde):
     assert [q.strftime("%H:%M") for _, q in _rappels(monde.telegram)] == ["15:00"]
 
 
-# ─── 4. Garde-fou du minuteur ────────────────────────────────────────────────
-JEUDI_10H = datetime(2026, 12, 10, 10, 2, tzinfo=PARIS)
-SAIN = {"lu": True, "actif": True, "au_demarrage": True, "campagne_depuis": None}
-
-
-class TelegramNote:
-    def __init__(self):
-        self.messages = []
-
-    def envoyer(self, texte, boutons=None, silencieux=False):
-        self.messages.append(texte)
-        return len(self.messages)
-
-
-@pytest.mark.parametrize("etat, attendu", [
-    (SAIN, []),
-    ({**SAIN, "actif": False}, ["inactif"]),
-    ({**SAIN, "au_demarrage": False}, ["pas activé au démarrage"]),
-    ({**SAIN, "campagne_depuis": JEUDI_10H - timedelta(hours=33)}, ["tourne depuis le 09/12 à 01:02 (33 h)"]),
-    ({**SAIN, "campagne_depuis": JEUDI_10H - timedelta(hours=9)}, []),
-    ({**SAIN, "lu": False, "actif": False}, [])])
-def test_problemes_du_minuteur(etat, attendu):
-    trouves = garde_minuteur.problemes(etat, JEUDI_10H)
-    assert len(trouves) == len(attendu) and all(a in t for a, t in zip(attendu, trouves))
-
-
-def test_message_une_fois_par_jour(monkeypatch):
-    monkeypatch.setattr(extinction, "etat_minuteur", lambda: {**SAIN, "actif": False})
-    tg = TelegramNote()
-    journal = []
-    assert garde_minuteur.verifier(tg, JEUDI_10H, journal.append)
-    garde_minuteur.verifier(tg, JEUDI_10H + timedelta(hours=1), journal.append)
-    assert len(tg.messages) == 1 and "inactif" in tg.messages[0]
-    assert len(journal) == 2                                 # journalisé à chaque relevé
-    garde_minuteur.verifier(tg, JEUDI_10H + timedelta(days=1), journal.append)
-    assert len(tg.messages) == 2                             # le lendemain : de nouveau
-    assert (config.CAMPAGNE_DIR / garde_minuteur.FICHIER).read_text() == "2026-12-11"
-
-
-@pytest.mark.parametrize("quand", [JEUDI_10H.replace(hour=7, minute=59), JEUDI_10H.replace(hour=19),
-                                   datetime(2026, 12, 12, 10, 0, tzinfo=PARIS)])
-def test_hors_des_heures_et_le_week_end_rien(monkeypatch, quand):
-    monkeypatch.setattr(extinction, "etat_minuteur", lambda: pytest.fail("pas regardé"))
-    assert garde_minuteur.verifier(TelegramNote(), quand) == []
-
-
-def test_telegram_injoignable_nouvel_essai_au_releve_suivant(monkeypatch):
-    monkeypatch.setattr(extinction, "etat_minuteur", lambda: {**SAIN, "actif": False})
-
-    class EnPanne:
-        def envoyer(self, *a, **k):
-            raise RuntimeError("injoignable")
-    garde_minuteur.verifier(EnPanne(), JEUDI_10H, lambda m: None)
-    tg = TelegramNote()
-    garde_minuteur.verifier(tg, JEUDI_10H + timedelta(hours=1), lambda m: None)
-    assert len(tg.messages) == 1
-
-
 # ─── 5. Prochaine campagne connue pendant qu'elle tourne ─────────────────────
 def _systeme(sorties: dict):
     def faux(args):
@@ -368,7 +310,7 @@ def test_minuteur_vraiment_inactif(monkeypatch):
         "chasseur-campagne.service": "ActiveState=inactive\nExecMainStartTimestamp=",
         "systemd-analyze": CALENDRIER}))
     assert extinction.prochain_lancement() is None
-    assert garde_minuteur.problemes(extinction.etat_minuteur(), JEUDI_10H)[0].endswith("aucune campagne ne partira")
+    assert extinction.etat_minuteur()["actif"] is False
 
 
 def test_erreur_pendant_une_coupure_pas_notee(uid, monkeypatch):

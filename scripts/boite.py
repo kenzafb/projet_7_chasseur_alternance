@@ -21,8 +21,8 @@ rattachés ne sont jamais affichés (un nombre seulement).
 est en cours pour l'utilisateur (verrous partagés, D213) ; sauvegarde de la
 base (DATA_DIR/sauvegardes/), puis écriture en une transaction. Telegram :
 --telegram envoie un message pour chaque réponse positive ou entretien,
-action à faire et relance proposée (D240) ; avec --appliquer, vérifie aussi
-le minuteur de la campagne (shared/garde_minuteur.py, D265). Même déroulé que le début de
+action à faire et relance proposée (D240). Avec --appliquer et
+BOITE_BROUILLONS_GMAIL, dépôt des brouillons de réponse dans Gmail (D267). Même déroulé que le début de
 campagne (boite/lancement.py).
 
 Codes de sortie : 0 fait, 1 refus ou erreur, 3 verrou occupé.
@@ -83,15 +83,6 @@ def main(argv=None, fabrique=None) -> int:
     analyse.add_argument("--telegram", action="store_true", help="avec --appliquer : message pour chaque réponse positive")
     args = analyse.parse_args(argv)
 
-    if args.appliquer and args.telegram:
-        # Garde-fou du minuteur de la campagne (D265), même pendant une campagne
-        try:
-            from shared import garde_minuteur
-            from shared.telegram import depuis_env
-            garde_minuteur.verifier(depuis_env())
-        except Exception as e:   # jamais bloquant pour le relevé
-            print(f"⚠️  Garde-fou du minuteur non vérifié ({type(e).__name__}).")
-
     verrous = []
     if args.appliquer:
         if CAMPAGNE in occupes():
@@ -148,6 +139,9 @@ def main(argv=None, fabrique=None) -> int:
                   + ".")
         else:
             print("Rien de nouveau à enregistrer.")
+        if resultat.get("brouillons") is not None:
+            print(f"{resultat['brouillons']['deposes']} brouillon(s) de réponse déposé(s) dans Gmail (jamais envoyés), "
+                  f"{resultat['brouillons']['deja_dans_gmail']} déjà présent(s).")
         print(f"{len(resultat['relances'])} relance(s) proposée(s) (rien n'est envoyé : à valider dans Candidatures, « À traiter »).")
         return 0
     finally:

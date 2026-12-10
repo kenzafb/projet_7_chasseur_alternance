@@ -29,6 +29,8 @@ def resume(r: dict) -> list[str]:
         lignes.append("Prêtes à renvoyer au secours : " + ", ".join(b["a_renvoyer"]))
     if b.get("sans_contact"):
         lignes.append("Sans autre adresse : " + ", ".join(b["sans_contact"]))
+    if (d := r.get("brouillons")) is not None:
+        lignes.append(f"Gmail : {d['deposes']} brouillon(s) de réponse déposé(s), à relire et envoyer toi-même")
     if (g := r.get("rangement")) is not None:
         lignes.append(f"Gmail : {g.get('ranges', 0)} mail(s) rangé(s) sous un libellé, {g.get('archives', 0)} archivé(s)")
     lignes += [f"⚠️ {a}" for a in r["alertes"]]
