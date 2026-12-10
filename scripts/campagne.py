@@ -2,12 +2,14 @@
 scripts/campagne.py
 ===================
 Campagne automatique d'entreprises à contacter (D213, docs/CAMPAGNE.md) :
-recherche d'emails, liste à valider sur Telegram, envoi, mode par mode.
-Peut tourner pendant que l'application est ouverte.
+recherche d'emails, puis liste laissée dans « Prêtes » (validation
+interface, défaut) ou envoi (auto), mode par mode. Peut tourner pendant
+que l'application est ouverte. Pas de lancement automatique (D268) : le
+planificateur du conteneur pourra l'appeler, désactivé par défaut.
 
     venv/bin/python scripts/campagne.py --utilisateur 1 --modes stage,job --cible 30
 
-Réglages : CAMPAGNE_* et TELEGRAM_* du .env. Ctrl+C ou SIGTERM : arrêt
+Réglages : CAMPAGNE_* du .env. Ctrl+C ou SIGTERM : arrêt
 propre, ce qui est fait est déjà en base.
 
 Codes de sortie : 0 fait, 1 refus (réglage, utilisateur), 3 une campagne
@@ -25,12 +27,11 @@ from database.connexion import SessionLocal
 from database.models import User
 from shared.erreurs import ErreurUtilisateur
 from shared.modes import verifier_mode
-from shared.telegram import ErreurTelegram, depuis_env
 from spontanees.campagne import Campagne, CampagneEnCours, reglages_env
 
 
 def preparer(args) -> Campagne:
-    """Campagne prête à lancer ; ErreurUtilisateur ou ErreurTelegram sinon."""
+    """Campagne prête à lancer ; ErreurUtilisateur sinon."""
     modes = list(dict.fromkeys(m.strip() for m in args.modes.split(",") if m.strip()))
     if not modes:
         raise ErreurUtilisateur("Aucun mode : --modes stage,job")
@@ -43,13 +44,7 @@ def preparer(args) -> Campagne:
             raise ErreurUtilisateur(f"Utilisateur {args.utilisateur} inconnu.")
     finally:
         db.close()
-    telegram = depuis_env()
-    if telegram is None and reglages.validation == "telegram":
-        raise ErreurUtilisateur("CAMPAGNE_VALIDATION=telegram demande TELEGRAM_BOT_TOKEN et TELEGRAM_CHAT_ID "
-                                "(docs/CAMPAGNE.md).")
-    if telegram is None and reglages.fin in ("eteindre", "veille"):
-        raise ErreurUtilisateur(f"CAMPAGNE_FIN={reglages.fin} demande Telegram : sans lui, impossible d'annuler.")
-    return Campagne(args.utilisateur, modes, reglages, telegram, ecoute=True)
+    return Campagne(args.utilisateur, modes, reglages)
 
 
 def main(argv=None) -> int:
@@ -60,7 +55,7 @@ def main(argv=None) -> int:
     args = analyse.parse_args(argv)
     try:
         campagne = preparer(args)
-    except (ErreurUtilisateur, ErreurTelegram) as e:
+    except ErreurUtilisateur as e:
         print(f"❌ {e}", file=sys.stderr)
         return 1
 

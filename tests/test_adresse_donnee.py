@@ -1,8 +1,8 @@
 """Adresse de recrutement donnée par l'entreprise dans une réponse (D247) :
 proposée UNE fois à la campagne suivante, mention « adresse donnée par
-l'entreprise » dans la liste Telegram à valider, mail en réponse au fil de la
-candidature (In-Reply-To) avec une phrase d'introduction ; jamais après un
-refus. Faux SMTP, faux Telegram, fausse horloge, base de test."""
+l'entreprise » dans « Prêtes », mail en réponse au fil de la candidature
+(In-Reply-To) avec une phrase d'introduction ; jamais après un refus. Faux
+SMTP, fausse horloge, base de test."""
 
 from email.utils import make_msgid
 
@@ -13,7 +13,7 @@ from database import boite_db
 from database.connexion import SessionLocal
 from database.models import EntrepriseMode, Envoi, EtatAdresse, ReponseMail
 from tests.test_boite import IL_Y_A_10J, entreprise
-from tests.test_campagne import FausseHorloge, lancer, monde, une_fois  # noqa: F401
+from tests.test_campagne import FausseHorloge, lancer, monde  # noqa: F401
 
 DONNEE = "recrutement@mc2i.fr"
 
@@ -57,8 +57,7 @@ def test_campagne_propose_puis_envoie_au_fil_une_seule_fois(monde):
     reponse(monde.uid, eid)
     assert [(p["nom"], p["adresses"], p["raison"]) for p in envoi.pretes(monde.uid, "stage")] == [
         ("Mc2i", [DONNEE], "adresse donnée par l'entreprise")]
-    b = lancer(monde, une_fois("Envoyer"))
-    assert monde.telegram.a_dit(f"Mc2i : {DONNEE} (adresse donnée par l'entreprise)")
+    b = lancer(monde, validation="auto")
     assert b["stage"]["envoyes"] == 1
     ((_, _, vers, message),) = monde.smtp.messages
     assert vers == [DONNEE]
@@ -71,7 +70,7 @@ def test_campagne_propose_puis_envoie_au_fil_une_seule_fois(monde):
     with SessionLocal() as db:   # noté comme un envoi : une réponse s'y rattachera
         assert db.query(Envoi).filter_by(user_id=monde.uid, entreprise_id=eid, origine="adresse_donnee").count() == 1
     assert envoi.pretes(monde.uid, "stage") == []                                    # plus jamais proposée
-    assert lancer(monde, une_fois("Envoyer"))["stage"].get("envoyes", 0) == 0 and len(monde.smtp.messages) == 1
+    assert lancer(monde, validation="auto")["stage"].get("envoyes", 0) == 0 and len(monde.smtp.messages) == 1
 
 
 def test_refus_apres_coup_ou_adresse_deja_contactee_rien_ne_part(monde):
@@ -128,7 +127,7 @@ def test_cocher_fait_retire_la_proposition_decocher_la_remet(monde):
     rid = _id_reponse(monde.uid, eid)
     assert boite_db.marquer_action(monde.uid, rid, 0, True)
     assert mode_de(monde.uid, eid).adresse_donnee is None and envoi.pretes(monde.uid, "stage") == []
-    assert lancer(monde, une_fois("Envoyer"))["stage"].get("envoyes", 0) == 0 and monde.smtp.messages == []
+    assert lancer(monde, validation="auto")["stage"].get("envoyes", 0) == 0 and monde.smtp.messages == []
     assert boite_db.marquer_action(monde.uid, rid, 0, False)                # décochée : reproposée
     assert [p["raison"] for p in envoi.pretes(monde.uid, "stage")] == ["adresse donnée par l'entreprise"]
 
@@ -136,7 +135,7 @@ def test_cocher_fait_retire_la_proposition_decocher_la_remet(monde):
 def test_cocher_fait_apres_l_envoi_ne_change_rien(monde):
     eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
     reponse(monde.uid, eid)
-    lancer(monde, une_fois("Envoyer"))
+    lancer(monde, validation="auto")
     assert boite_db.marquer_action(monde.uid, _id_reponse(monde.uid, eid), 0, True)
     m = mode_de(monde.uid, eid)
     assert m.adresse_donnee == DONNEE and m.adresse_donnee_envoyee_le is not None   # trace de l'envoi gardée

@@ -11,7 +11,7 @@ ExecStart=%h/Bureau/workspace/chasseur/venv/bin/python scripts/campagne.py --uti
 # 3 : une campagne tourne déjà, ce n'est pas un échec
 SuccessExitStatus=3
 # Au réveil, le réseau met un moment à revenir
-ExecStartPre=/bin/sh -c 'for i in $(seq 30); do getent hosts api.telegram.org >/dev/null && exit 0; sleep 4; done; exit 0'
+ExecStartPre=/bin/sh -c 'for i in $(seq 30); do getent hosts www.wikidata.org >/dev/null && exit 0; sleep 4; done; exit 0'
 TimeoutStartSec=infinity
 TimeoutStopSec=120
 MemoryMax=2G

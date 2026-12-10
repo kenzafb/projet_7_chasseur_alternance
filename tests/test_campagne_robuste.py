@@ -1,11 +1,8 @@
 """D265 : campagne robuste. Une entreprise en erreur n'arrête plus la
-recherche ; l'envoi réessaie après une coupure SMTP passagère ; rappels de
-la liste à valider ; prochaine campagne connue
-pendant qu'elle tourne."""
+recherche ; l'envoi réessaie après une coupure SMTP passagère."""
 
 import smtplib
-import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 
@@ -13,11 +10,11 @@ import spontanees.envoi as envoi
 import spontanees.recherche_emails as se
 from database.entreprises_db import (a_scraper, ajouter_entreprises, compter_a_scraper, lire_entreprises,
                                      sauvegarder_enrichissement)
-from shared import config, extinction, smtp
+from shared import smtp
 from spontanees import campagne as C
 from spontanees import lecture_site
 from tests.conftest import _FausseConnexion, compte_verifie
-from tests.test_campagne import PARIS, FausseHorloge, entreprises, lancer, monde, une_fois  # noqa: F401
+from tests.test_campagne import PARIS, FausseHorloge, entreprises, lancer, monde  # noqa: F401
 
 MODE = "stage"
 
@@ -207,19 +204,17 @@ def test_coupure_pendant_la_remise_jamais_renvoye(envoyeur, monkeypatch):
 def test_campagne_reessaie_avec_un_delai_croissant(monde, monkeypatch):
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
     _connexion_coupee(monkeypatch, 3)
-    lancer(monde, une_fois("Envoyer"))
+    lancer(monde, validation="auto")
     assert len(monde.smtp.messages) == 3
-    assert monde.telegram.a_dit("🔁 stage : envoi en pause") and monde.telegram.a_dit("✅ stage : 3 emails envoyés")
-    pauses = [t for t in monde.telegram.messages if t.startswith("🔁")]
-    assert len(pauses) == 1 and "(essai 2)" in pauses[0]     # un message Telegram, les suivants au journal
+    assert monde.a_dit("🔁 stage : envoi en pause") and monde.a_dit("(essai 2)") and monde.a_dit("✅ stage : 3 emails envoyés")
 
 
 def test_campagne_arret_a_l_heure_limite_les_mails_restent_prets(monde, monkeypatch):
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
     _connexion_coupee(monkeypatch, 10_000)
-    lancer(monde, une_fois("Envoyer"), heure_limite="11:00")
+    lancer(monde, validation="auto", heure_limite="11:00")
     assert monde.smtp.messages == []
-    assert monde.telegram.a_dit("restent prêts pour la campagne suivante")
+    assert monde.a_dit("restent prêts pour la campagne suivante")
     assert monde.campagne.horloge.maintenant() < datetime(2026, 11, 26, 11, 30, tzinfo=PARIS)
     assert len(envoi.pretes(monde.uid, MODE)) == 3
 
@@ -229,7 +224,7 @@ def test_delais_de_reprise_croissants_jusqu_a_l_heure_limite():
     horloge = FausseHorloge(heure=14)
     faux_reseau = types.SimpleNamespace(perdu_depuis=None, secondes_coupees=0, attendre=lambda ou: True,
                                         en_ligne=lambda: True)
-    c = C.Campagne(1, [MODE], C.Reglages().verifier(), None, horloge, reseau=faux_reseau)
+    c = C.Campagne(1, [MODE], C.Reglages().verifier(), horloge, reseau=faux_reseau)
     c.limite = horloge.t.replace(hour=16)
     reprise = c._reprise_smtp(MODE, dans_fil=True)
     err = smtp.ErreurSmtp(smtp.SERVEUR, "coupé.", passagere=True, etape="connexion")
@@ -242,75 +237,6 @@ def test_delais_de_reprise_croissants_jusqu_a_l_heure_limite():
         attentes.append(int((horloge.t - avant).total_seconds()))
     assert attentes == [60, 120, 240, 480, 900, 900, 900, 900, 900, 900]   # 14:00 → 15:52, la suivante passerait 16:00
     assert horloge.t < c.limite
-
-
-# ─── 3. Rappels de la liste à valider ────────────────────────────────────────
-def _rappels(t):
-    return [(texte, quand) for texte, _, quand in t.envois if texte.startswith("⏰ Rappel")]
-
-
-def test_rappels_a_12h_et_15h_sans_reponse(monde):
-    ajouter_entreprises(monde.uid, entreprises(3), MODE)
-    lancer(monde)
-    rappels = _rappels(monde.telegram)
-    assert [q.strftime("%H:%M") for _, q in rappels] == ["12:00", "15:00"]
-    assert all("3 emails prêts attendent ta réponse, avant 16:00" in t for t, _ in rappels)
-    assert len(monde.telegram.boutons["Envoyer"]) == 3       # la liste et ses deux rappels
-    assert monde.smtp.messages == []
-    # Sans réponse à 16:00 : boutons retirés de la liste et des rappels
-    ids = [i for i, t in enumerate(monde.telegram.messages, 1) if t.startswith(("📬", "⏰"))]
-    assert len(ids) == 3 and set(ids) <= set(monde.telegram.retires)
-
-
-def test_envoyer_depuis_le_rappel(monde):
-    ajouter_entreprises(monde.uid, entreprises(3), MODE)
-    lancer(monde, une_fois("Envoyer", rang=1))
-    assert len(monde.smtp.messages) == 3
-    assert len(_rappels(monde.telegram)) == 1                # plus de rappel une fois envoyé
-
-
-def test_liste_proposee_apres_12h_un_seul_rappel(monde):
-    monde.horloge.t = monde.horloge.t.replace(hour=12, minute=30)
-    ajouter_entreprises(monde.uid, entreprises(3), MODE)
-    lancer(monde)
-    assert [q.strftime("%H:%M") for _, q in _rappels(monde.telegram)] == ["15:00"]
-
-
-# ─── 5. Prochaine campagne connue pendant qu'elle tourne ─────────────────────
-def _systeme(sorties: dict):
-    def faux(args):
-        cle = next((k for k in sorties if k in " ".join(args)), None)
-        return subprocess.CompletedProcess(args, 0, sorties.get(cle, ""), "")
-    return faux
-
-
-CALENDRIER = "Normalized form: Mon..Fri *-*-* 01:00:00\n    Next elapse: Fri 2026-12-11 01:00:00 CET\n" \
-             "       (in UTC): Fri 2026-12-11 00:00:00 UTC\n       From now: 10h left"
-
-
-def test_prochaine_campagne_pendant_la_campagne(monkeypatch):
-    """Le 8 décembre : « chasseur-campagne.timer inactif » alors qu'il était
-    actif ; systemd ne donne pas d'heure tant que la campagne tourne."""
-    monkeypatch.setattr(extinction, "_executer", _systeme({
-        "NextElapseUSecRealtime": "",
-        "chasseur-campagne.timer --property=ActiveState": "ActiveState=active\nUnitFileState=enabled",
-        "chasseur-campagne.service": "ActiveState=activating\nExecMainStartTimestamp=@1796860807",
-        "TimersCalendar": "TimersCalendar={ OnCalendar=Mon..Fri *-*-* 01:00:00 ; next_elapse=@1796860800 }",
-        "systemd-analyze": CALENDRIER}))
-    quand = extinction.prochain_lancement()
-    assert quand == datetime(2026, 12, 11, 1, 0, tzinfo=PARIS)
-    etat = extinction.etat_minuteur()
-    assert etat["actif"] and etat["au_demarrage"] and etat["campagne_depuis"].timestamp() == 1796860807
-
-
-def test_minuteur_vraiment_inactif(monkeypatch):
-    monkeypatch.setattr(extinction, "_executer", _systeme({
-        "NextElapseUSecRealtime": "",
-        "chasseur-campagne.timer --property=ActiveState": "ActiveState=inactive\nUnitFileState=disabled",
-        "chasseur-campagne.service": "ActiveState=inactive\nExecMainStartTimestamp=",
-        "systemd-analyze": CALENDRIER}))
-    assert extinction.prochain_lancement() is None
-    assert extinction.etat_minuteur()["actif"] is False
 
 
 def test_erreur_pendant_une_coupure_pas_notee(uid, monkeypatch):

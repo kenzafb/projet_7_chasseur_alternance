@@ -80,15 +80,11 @@ Voir [CAMPAGNE.md](CAMPAGNE.md). Une valeur illisible empêche la campagne de d�
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `CAMPAGNE_VALIDATION` | `telegram` : rien n'est envoyé sans « Envoyer » ; `auto` : envoi sans attendre. | `telegram` |
-| `CAMPAGNE_HEURE_LIMITE` | Sans réponse à cette heure, rien n'est envoyé. | `16:00` |
+| `CAMPAGNE_VALIDATION` | `interface` : rien n'est envoyé, la liste reste dans « Prêtes » ; `auto` : envoi sans attendre, jusqu'à `CAMPAGNE_HEURE_LIMITE`. `telegram` est refusé (D268). | `interface` |
+| `CAMPAGNE_HEURE_LIMITE` | Validation `auto` : après cette heure, rien n'est envoyé. | `16:00` |
 | `CAMPAGNE_HEURE_BUTOIR` | Sans connexion à internet, attendue jusqu'à cette heure (30 min au moins pour une coupure commencée peu avant ou après) ; ensuite, arrêt propre et message au retour. | `13:00` |
 | `CAMPAGNE_DUREE_MAX_MODE` | Durée maximale de la recherche, en minutes, par mode et par campagne, quand la campagne part après `CAMPAGNE_HEURE_FIN_RECHERCHE` ; au bout, passage au mode suivant (D226). Remplace `CAMPAGNE_DUREE_MAX_MIN`, refusée. | `90` |
-| `CAMPAGNE_HEURE_FIN_RECHERCHE` | Campagne de nuit (D258) : lancée avant cette heure, la recherche continue jusqu'à elle ou jusqu'à la cible (stage d'abord, au moins un tiers du temps restant pour le mode suivant). De 22:00 à cette heure, messages Telegram sans sonnerie ; la liste à valider part à cette heure, avec sonnerie. | `07:30` |
+| `CAMPAGNE_HEURE_FIN_RECHERCHE` | Campagne de nuit (D258) : lancée avant cette heure, la recherche continue jusqu'à elle ou jusqu'à la cible (stage d'abord, au moins un tiers du temps restant pour le mode suivant). | `07:30` |
 | `CAMPAGNE_ENTREPRISES_MAX_MODE` | Entreprises examinées au plus, par mode et par campagne, indépendamment du plafond d'entreprises du profil (D226). Remplace `CAMPAGNE_MAX_ENTREPRISES`, refusée. | `150` |
 | `CAMPAGNE_OFFRES_DUREE_MAX` | Minutes accordées, au début de chaque campagne, à la recherche et à l'analyse des offres de chaque mode (D249) ; au bout, la campagne passe aux candidatures spontanées et le reste de l'analyse se fera à la campagne suivante. `0` : pas d'étape « offres ». | `30` |
 | `CAMPAGNE_ENVOI_PARALLELE` | `oui` : un mode validé part tout de suite, dans un fil à part, pendant la préparation des modes suivants (un seul envoi à la fois, D230) ; `non` : les envois attendent la fin de toutes les préparations. | `oui` |
-| `CAMPAGNE_FIN` | `demander` (boutons), `eteindre`, `veille` ou `rien`. | `demander` |
-| `CAMPAGNE_FIN_ATTENTE_MIN` | Durée de validité des boutons de fin, en minutes. | `60` |
-| `TELEGRAM_BOT_TOKEN` | Jeton du bot, secret. | vide |
-| `TELEGRAM_CHAT_ID` | Ton identifiant Telegram (nombre positif), seul accepté. | vide |

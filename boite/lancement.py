@@ -11,9 +11,7 @@ heures) et le début de chaque campagne.
   3. relances proposées (D238), jamais envoyées ; si BOITE_BROUILLONS_GMAIL
      est activé, brouillons de réponse déposés dans Gmail, dans le fil du
      mail reçu, un seul par mail, jamais envoyés (D267, boite/brouillons.py) ;
-  4. Telegram : UN message groupé pour ce qui demande mon action (D242,
-     boite/notifications.notifier_releve). Jamais le texte d'un mail ;
-  5. si BOITE_LIBELLES_GMAIL est activé : rangement Gmail des mails
+  4. si BOITE_LIBELLES_GMAIL est activé : rangement Gmail des mails
      nouveaux ou de catégorie changée (D250, boite/libelles.py), jamais
      bloquant.
 """
@@ -50,15 +48,9 @@ def sauvegarder_base(dossier: Path | None = None, etiquette: str = "boite") -> P
     return cible
 
 
-def notifier(user_id: int, telegram, journal=print) -> int:
-    """Un message groupé par relevé (D242) : ce qui demande mon action."""
-    from boite.notifications import notifier_releve
-    return notifier_releve(user_id, telegram, journal)
-
-
-def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique=None, avec_ia: bool = True,
+def relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia: bool = True,
                          depuis_jours: int | None = None, maintenant=None, etape=None) -> dict:
-    """Relevé, écriture, relances proposées, Telegram. Retourne
+    """Relevé, écriture, relances proposées, brouillons et libellés Gmail. Retourne
     {"decisions", "bilan", "sauvegarde", "relances", "alertes"}. Lève
     ErreurImap ou ErreurUtilisateur (boîte injoignable, compte absent).
     etape(texte) : appelé au début de chaque étape (avancement affiché, D266)."""
@@ -85,8 +77,6 @@ def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique
             sortie["brouillons"] = deposer_en_attente(user_id, fabrique=fabrique, journal=journal)
         except Exception as e:
             sortie["alertes"].append(f"Brouillons Gmail non déposés ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")
-    if telegram is not None:
-        notifier(user_id, telegram, journal)
     try:                                   # rangement Gmail (D250) : jamais bloquant
         from boite.libelles import ranger_au_fil_de_l_eau
         if config.libelles_gmail_actifs():
@@ -97,7 +87,7 @@ def relever_et_appliquer(user_id: int, *, telegram=None, journal=print, fabrique
     return sortie
 
 
-def au_debut_de_campagne(user_id: int, telegram, journal) -> str:
+def au_debut_de_campagne(user_id: int, journal) -> str:
     """Relevé au lancement d'une campagne : jamais bloquant. Retourne une
     ligne de bilan pour le journal ("" si rien)."""
     from boite.imap import ErreurImap
@@ -106,7 +96,7 @@ def au_debut_de_campagne(user_id: int, telegram, journal) -> str:
     if not verrou.prendre():
         return "Boîte : relevé déjà en cours ailleurs, pas de relevé en début de campagne."
     try:
-        r = relever_et_appliquer(user_id, telegram=telegram, journal=journal)
+        r = relever_et_appliquer(user_id, journal=journal)
     except (ErreurImap, ErreurUtilisateur, OSError) as e:
         return f"Boîte : relevé impossible ({e}) ; la campagne continue."
     except Exception as e:   # compte d'envoi illisible, IA, base... : jamais bloquant

@@ -121,7 +121,7 @@ def _ligne(nom: str, s: dict) -> str:
 
 
 def texte(stats: dict, modes=None) -> str:
-    """Bloc du bilan Telegram : la période, une ligne par mode actif, le total."""
+    """Bloc du bilan de fin de campagne (journal) : la période, une ligne par mode actif, le total."""
     p = stats["periode"]
     def jj(x):
         return f"{x[8:10]}/{x[5:7]}/{x[:4]}" if x else "?"

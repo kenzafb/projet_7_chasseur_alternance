@@ -416,16 +416,18 @@ def test_statistiques_par_mode_total_et_periode(suivi):
 
 
 # ─── D240 : activation ────────────────────────────────────────────────────────
-class FauxTelegram:
-    def __init__(self):
-        self.textes = []
+def a_faire(uid) -> dict:
+    """{entreprise : (catégorie, actions)} des réponses qui demandent une action
+    (boite/a_traiter, D242 : export du suivi et « À traiter »)."""
+    from boite.a_traiter import categorie_et_actions, demande_action
+    from database.models import Entreprise
+    with SessionLocal() as db:
+        noms = {e.id: e.nom_commercial for e in db.query(Entreprise)}
+        return {noms.get(r.entreprise_id, "?"): categorie_et_actions(r)
+                for r in db.query(ReponseMail).filter_by(user_id=uid) if demande_action(r)}
 
-    def envoyer(self, texte, boutons=None):
-        self.textes.append(texte)
-        return len(self.textes)
 
-
-def test_releve_complet_telegram_positive_actions_et_relance_une_fois(suivi):
+def test_releve_complet_actions_et_relance_une_fois(suivi):
     uid, serveur, _ = suivi
     _, a = entreprise(uid, "Delta", ["jobs@delta.fr"])
     _, b = entreprise(uid, "Mc2i", ["contact@mc2i.fr"])
@@ -433,19 +435,16 @@ def test_releve_complet_telegram_positive_actions_et_relance_une_fois(suivi):
     serveur.ajouter(mail("jobs@delta.fr", "Re", "Secret. Pouvons-nous convenir d'un entretien jeudi ?", repond_a=a["stage"]))
     serveur.ajouter(mail("contact@mc2i.fr", "Auto", "Écrivez à recrutement@mc2i.fr", repond_a=b["stage"],
                          entetes={"Auto-Submitted": "auto-replied"}))
-    tg = FauxTelegram()
-    r = lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
+    r = lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
     # Sauvegarde de la base faite (du nouveau), dans le DATA_DIR du test, jamais dans data/ (D241)
     assert r["sauvegarde"].exists() and r["sauvegarde"].is_relative_to(config.DATA_DIR)
     assert not r["sauvegarde"].is_relative_to(config.BASE_DIR / "data")
-    (texte,) = tg.textes                       # un seul message groupé (D242), sans le texte des mails
-    assert texte.startswith("📬 Boîte : 3 nouveautés") and "Secret" not in texte
-    assert "Delta (stage) : positive ou entretien → répondre" in texte
-    assert "Mc2i (stage) : réponse automatique → adresse de recrutement donnée : recrutement@mc2i.fr" in texte
-    assert "Vieille (stage) : sans réponse" in texte and "relance proposée" in texte
-    tg2 = FauxTelegram()
-    lancement.relever_et_appliquer(uid, telegram=tg2, fabrique=serveur.fabrique, journal=lambda *_: None)
-    assert tg2.textes == []    # rien de neuf : ni réponse, ni relance déjà signalée
+    faire = a_faire(uid)
+    assert faire["Delta"][0] == "positive ou entretien" and faire["Delta"][1][0].startswith("répondre")
+    assert faire["Mc2i"] == ("réponse automatique", ["adresse de recrutement donnée : recrutement@mc2i.fr"])
+    assert len(r["relances"]) == 1
+    r2 = lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
+    assert r2["decisions"] == [] and r2["relances"] == []    # rien de neuf : ni réponse, ni relance déjà proposée
 
 
 def test_script_boite_lecture_seule_montre_les_relances(suivi, capsys):
@@ -461,11 +460,11 @@ def test_script_boite_lecture_seule_montre_les_relances(suivi, capsys):
 def test_campagne_releve_au_debut_sans_jamais_bloquer(monkeypatch, utilisateur):
     from spontanees import campagne as C
     _, uid = utilisateur("c@test.fr")
-    c = C.Campagne(uid, ["stage"], C.Reglages(cible=1), None)
+    c = C.Campagne(uid, ["stage"], C.Reglages(cible=1))
     journal = []
     monkeypatch.setattr(c, "log", journal.append)
     appels = []
-    monkeypatch.setattr(lancement, "au_debut_de_campagne", lambda u, t, j: appels.append(u) or "Boîte : 0 nouveau")
+    monkeypatch.setattr(lancement, "au_debut_de_campagne", lambda u, j: appels.append(u) or "Boîte : 0 nouveau")
     c._relever_boite()
     assert appels == [uid] and journal[-1] == "Boîte : 0 nouveau"
 
@@ -478,17 +477,17 @@ def test_campagne_releve_au_debut_sans_jamais_bloquer(monkeypatch, utilisateur):
 
 def test_campagne_releve_sans_reseau_continue(utilisateur):
     _, uid = utilisateur("d@test.fr")
-    ligne = lancement.au_debut_de_campagne(uid, None, lambda *_: None)
+    ligne = lancement.au_debut_de_campagne(uid, lambda *_: None)
     assert "relevé impossible" in ligne
 
 
 def test_message_de_fin_avec_les_statistiques(monkeypatch, utilisateur):
     from spontanees import campagne as C
     _, uid = utilisateur("e@test.fr")
-    c = C.Campagne(uid, ["stage"], C.Reglages(cible=1, fin="rien"), None)
+    c = C.Campagne(uid, ["stage"], C.Reglages(cible=1))
     textes = []
-    monkeypatch.setattr(c, "notifier", lambda t, b=None: textes.append(t) or 1)
-    c._proposer_fin()
+    monkeypatch.setattr(c, "notifier", textes.append)
+    c._fin()
     assert textes[-1].startswith("🏁 Campagne terminée.") and "📊 Statistiques du" in textes[-1]
 
 
@@ -595,26 +594,8 @@ def test_reprise_corrige_un_lien_deja_en_base_en_gardant_fait(suivi):
     assert r.actions == [{"type": "lien", "valeur": "https://jobs.fiducial.fr/", "faite": True}]
 
 
-def test_minuteur_telegram_en_envoi_seulement(suivi, monkeypatch):
-    """scripts/boite.py --appliquer --telegram (le minuteur) : sendMessage
-    seulement, jamais getUpdates (les clics restent à la campagne)."""
-    from scripts import boite as script
-    from shared import telegram
-    uid, serveur, _ = suivi
-    _, a = entreprise(uid, "Delta", ["jobs@delta.fr"])
-    entreprise(uid, "Vieille", ["rh@vieille.fr"], quand=IL_Y_A_20J)
-    serveur.ajouter(mail("jobs@delta.fr", "Re", "Pouvons-nous convenir d'un entretien jeudi ? Voir https://jobs.delta.fr",
-                         repond_a=a["stage"]))
-    methodes = []
-    client = telegram.Telegram("J", "42")
-    monkeypatch.setattr(client, "_appeler", lambda methode, charge, attente=0: methodes.append(methode) or {"message_id": 1})
-    monkeypatch.setattr(telegram, "depuis_env", lambda: client)
-    assert script.main(["--utilisateur", str(uid), "--appliquer", "--telegram"], fabrique=serveur.fabrique) == 0
-    assert methodes and set(methodes) == {"sendMessage"}
-
-
-# ─── D242 : notification groupée du relevé ────────────────────────────────────
-def test_notification_groupee_ce_qui_demande_une_action_seulement(suivi):
+# ─── D242 : ce qui demande une action (« À traiter », export du suivi) ─────────
+def test_ce_qui_demande_une_action_seulement(suivi):
     uid, serveur, _ = suivi
     noms = {"Pos": "Pouvons-nous convenir d'un entretien jeudi ?", "Ref": "nous ne donnerons pas suite",
             "Red": "Merci d'écrire à recrutement@gamma.fr", "Aut": "Bonjour. Merci pour votre message."}
@@ -627,47 +608,21 @@ def test_notification_groupee_ce_qui_demande_une_action_seulement(suivi):
                          entetes={"Auto-Submitted": "auto-replied"}))
     serveur.ajouter(bounce("rh@bnc.fr", "5.1.1", ids["Bnc"]["stage"]))
     serveur.ajouter(mail("rh@inv.fr", "Re", "Une phrase inventée par l'IA ici", repond_a=ids["Inv"]["stage"]))
-    tg = FauxTelegram()
-    lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
-    (texte,) = tg.textes
-    for present in ("Pos (stage)", "Red (stage) : redirection → suivre la redirection", "Act (stage) : réponse automatique",
-                    "site carrières : https://jobs.act.fr"):
-        assert present in texte, texte
-    for absent in ("Ref (", "Abs (", "Bnc (", "Aut (", "inventée", "convenir d'un entretien"):
-        assert absent not in texte, absent
-    with SessionLocal() as db:   # tout est marqué vu : rien ne repartira
-        assert db.query(ReponseMail).filter(ReponseMail.notifiee_le.is_(None)).count() == 0
+    lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
+    faire = a_faire(uid)
+    assert faire["Red"] == ("redirection", ["suivre la redirection (brouillon prêt)",
+                                            "adresse de recrutement donnée : recrutement@gamma.fr"])
+    assert faire["Act"] == ("réponse automatique", ["site carrières : https://jobs.act.fr"])
+    assert "Pos" in faire and not {"Ref", "Abs", "Bnc", "Aut"} & set(faire)
 
 
-def test_a_trier_notifie(suivi):
+def test_a_trier_demande_une_action(suivi):
     uid, serveur, ia = suivi
     eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"])
     ia.__class__ = type("IAEnPanne", (IASuivi,), {"__call__": lambda self, corps: __import__("httpx").Response(500)})
     serveur.ajouter(mail("rh@gamma.fr", "Re", "Bonjour, une question.", repond_a=ids["stage"]))
-    tg = FauxTelegram()
-    lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
-    (texte,) = tg.textes
-    assert "Gamma (stage) : à trier à la main → choisir la candidature ou la catégorie" in texte
-
-
-def test_telegram_en_panne_reessai_au_releve_suivant_jamais_deux_fois(suivi):
-    from shared.telegram import ErreurTelegram
-    uid, serveur, _ = suivi
-    _, a = entreprise(uid, "Delta", ["jobs@delta.fr"])
-    serveur.ajouter(mail("jobs@delta.fr", "Re", "Pouvons-nous convenir d'un entretien jeudi ?", repond_a=a["stage"]))
-
-    class EnPanne:
-        def envoyer(self, texte, boutons=None):
-            raise ErreurTelegram("injoignable")
-    journal = []
-    lancement.relever_et_appliquer(uid, telegram=EnPanne(), fabrique=serveur.fabrique, journal=journal.append)
-    assert any("prochain relevé" in x for x in journal)
-    tg = FauxTelegram()
-    lancement.relever_et_appliquer(uid, telegram=tg, fabrique=serveur.fabrique, journal=lambda *_: None)
-    assert len(tg.textes) == 1 and "Delta (stage)" in tg.textes[0]
-    tg2 = FauxTelegram()
-    lancement.relever_et_appliquer(uid, telegram=tg2, fabrique=serveur.fabrique, journal=lambda *_: None)
-    assert tg2.textes == []
+    lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
+    assert a_faire(uid)["Gamma"] == ("à trier à la main", ["choisir la candidature ou la catégorie"])
 
 
 def test_minuteur_toutes_les_heures_tous_les_jours():
