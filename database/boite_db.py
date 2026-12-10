@@ -350,7 +350,8 @@ def _vers_dict(r: ReponseMail, noms: dict) -> dict:
             "adresse": r.adresse, "code_bounce": r.code_bounce, "raison_bounce": r.raison_bounce,
             "statut_avant": r.statut_avant, "statut_apres": r.statut_apres,
             "annulable": bool(r.statut_apres) or bool(r.adresse),
-            "actions": r.actions or []}
+            "actions": r.actions or [],
+            "brouillon_gmail_le": en_texte(r.brouillon_gmail_le, JOUR_HEURE) if r.brouillon_gmail_le else ""}
 
 
 def lire_reponses(user_id: int, mode: str | None = None, categorie: str | None = None) -> list[dict]:
@@ -386,6 +387,39 @@ def modifier_brouillon(user_id: int, reponse_id: int, texte: str) -> bool:
             return False
         r.brouillon = texte
         db.commit()
+        return True
+    finally:
+        db.close()
+
+
+def brouillons_a_deposer(user_id: int) -> list[dict]:
+    """Réponses humaines rattachées qui appellent une réponse (brouillon
+    proposé), pas encore répondues ni déposées dans Gmail (D267)."""
+    db = SessionLocal()
+    try:
+        lignes = (db.query(ReponseMail)
+                  .filter(ReponseMail.user_id == user_id, ReponseMail.type == "humaine",
+                          ReponseMail.brouillon != "", ReponseMail.etat != "repondue",
+                          ReponseMail.etat != "a_trier", ReponseMail.brouillon_gmail_le.is_(None))
+                  .order_by(ReponseMail.recu_le).all())
+        lignes = [r for r in lignes if r.brouillon.strip()]
+        ids = {r.entreprise_id for r in lignes if r.entreprise_id}
+        noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
+        return [{**_vers_dict(r, noms), "message_id": r.message_id} for r in lignes]
+    finally:
+        db.close()
+
+
+def noter_brouillon_gmail(user_id: int, reponse_id: int, quand) -> bool:
+    """Brouillon déposé (ou déjà présent) dans Gmail : plus jamais déposé."""
+    db = SessionLocal()
+    try:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        if r is None:
+            return False
+        if r.brouillon_gmail_le is None:
+            r.brouillon_gmail_le = quand
+            db.commit()
         return True
     finally:
         db.close()

@@ -62,12 +62,13 @@ export function carteReponse(r, { avecQui = true } = {}) {
          data-cmode="${esc(c.mode)}">${esc(c.nom)} (${esc(c.mode)})</button>`).join(" ")}</p>` : "") : "";
   const brouillon = r.brouillon || r.brouillon_note
     ? `${r.brouillon_note ? `<p class="rep-carte__note">${esc(r.brouillon_note)}</p>` : ""}
+       ${r.brouillon_gmail_le ? `<p class="rep-carte__note">Brouillon déposé dans Gmail le ${esc(r.brouillon_gmail_le)}, dans le fil du mail : relis-le et envoie-le depuis Gmail.</p>` : ""}
        ${r.brouillon ? `<label>Brouillon de réponse (jamais envoyé seul)
          <textarea class="rep-carte__brouillon" data-brouillon="${r.id}">${esc(r.brouillon)}</textarea></label>
        <div class="rep-carte__actions">
          <button type="button" class="btn btn--sm btn--primary" data-copier="${r.id}">Copier</button>
          <button type="button" class="btn btn--sm" data-enregistrer="${r.id}">Enregistrer</button>
-         ${_gmail ? `<button type="button" class="btn btn--sm" data-gmail="${r.id}">Créer le brouillon dans Gmail</button>` : ""}
+         ${_gmail && !r.brouillon_gmail_le ? `<button type="button" class="btn btn--sm" data-gmail="${r.id}">Créer le brouillon dans Gmail</button>` : ""}
        </div>` : ""}` : "";
   return `<li class="rep-carte" data-id="${r.id}">
     <p class="rep-carte__tete">${tags} <span>${esc(r.recu_le)}</span></p>

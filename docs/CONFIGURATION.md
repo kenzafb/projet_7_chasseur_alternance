@@ -68,6 +68,7 @@ Sur une machine avec peu de mémoire, Ollama peut être limité à un modèle ch
 |---|---|---|
 | `CLE_CHIFFREMENT` | Clé Fernet qui chiffre les mots de passe SMTP des comptes d'envoi. Absente : l'application démarre, mais l'envoi de mails est désactivé. Ne plus la changer une fois des comptes enregistrés. Générer : `venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` | vide |
 | `PLAFOND_ENVOIS_JOUR` | Mails envoyés au plus par utilisateur et par jour, tous lancements confondus. | `50` |
+| `BOITE_BROUILLONS_GMAIL` | `true` : à chaque relevé de la boîte (horaire, ou « Actualiser la boîte »), un brouillon de réponse est déposé dans les Brouillons de Gmail pour chaque réponse qui en appelle une (positive, demande d'informations, redirection, pas encore répondue), dans le fil du mail reçu (In-Reply-To, References). Jamais envoyé ; jamais deux pour le même mail (date du dépôt en base, et recherche dans les Brouillons avant chaque dépôt). Seule écriture dans la boîte avec les libellés (D267). | `false` |
 | `BOITE_LIBELLES_GMAIL` | `true` : le relevé horaire de la boîte range dans Gmail les mails rattachés nouveaux ou de catégorie changée (libellé `Chasseur/<Mode>/<Catégorie>`, archivage ; D250). Le premier rangement se fait à la main : `scripts/libelles_gmail.py --appliquer` ; annulation : `scripts/annuler_libelles_gmail.py`. | `false` |
 | `DEBUG_SCRAPER` | `true` pour des journaux détaillés de la recherche d'emails. | `false` |
 

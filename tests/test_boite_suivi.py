@@ -670,7 +670,9 @@ def test_telegram_en_panne_reessai_au_releve_suivant_jamais_deux_fois(suivi):
     assert tg2.textes == []
 
 
-def test_minuteur_jours_ouvres_de_8_a_18_h():
+def test_minuteur_toutes_les_heures_tous_les_jours():
+    """D267 : 24 h sur 24, 7 jours sur 7 ; pas de rattrapage."""
     from pathlib import Path
     timer = (Path(config.BASE_DIR) / "deploy/systemd/chasseur-boite.timer").read_text()
-    assert "OnCalendar=Mon..Fri *-*-* 08..18:00:00" in timer and "OnCalendar=hourly" not in timer
+    calendriers = [l for l in timer.splitlines() if l.startswith("OnCalendar=")]
+    assert calendriers == ["OnCalendar=hourly"] and "Persistent=false" in timer

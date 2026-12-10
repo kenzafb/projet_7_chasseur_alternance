@@ -1,9 +1,10 @@
 [Unit]
-Description=Chasseur : relevé de la boîte toutes les heures, du lundi au vendredi de 8 h à 18 h (D240, D242)
+Description=Chasseur : relevé de la boîte toutes les heures, tous les jours (D240, D267)
 
 [Timer]
-# Du lundi au vendredi, de 8 h à 18 h (11 relevés par jour)
-OnCalendar=Mon..Fri *-*-* 08..18:00:00
+# Toutes les heures, 24 h sur 24, 7 jours sur 7 (D267), en attendant le
+# planificateur du conteneur
+OnCalendar=hourly
 RandomizedDelaySec=5min
 # Pas de rattrapage ni de réveil : un relevé manqué est fait à l'heure suivante
 Persistent=false
