@@ -331,6 +331,7 @@ _CHAMPS_EXTRA_SCRAPER = ("telephone", "url_scrapee", "source_recherche", "tentat
                          "denomination",  # D192 : dénomination de l'unité légale (annuaire)
                          "adresse_siege",  # D173 : preuve du site par l'adresse
                          "page_carrieres",  # D191 : site carrières des grandes entreprises
+                         "erreur_recherche",  # D265 : recherche d'emails arrêtée sur une erreur
                          "ats")             # D224 : logiciel de recrutement (Lever, Greenhouse...)
 
 
@@ -429,24 +430,46 @@ def _entreprise_vers_dict(e, m, ailleurs=()) -> dict:
     d["site_verifie"] = extra.get("site_verifie")          # None : pas (encore) vérifié (D160)
     d["formulaires_contact"] = list(extra.get("formulaires_contact") or [])   # D161
     d["page_carrieres"] = extra.get("page_carrieres") or ""                     # D191
+    d["erreur_recherche"] = extra.get("erreur_recherche")                      # D265 : None sans erreur
     # On garde extra complet aussi, au cas où
     d["_extra"] = extra
     d["_id"] = e.id   # id technique en base, pour réécrire précisément
     return d
 
 
-def a_scraper(e: dict) -> bool:
+ERREURS_RECHERCHE_MAX = 2    # D265 : une entreprise en erreur est reprise une fois, un autre jour
+
+
+def _jour_local() -> str:
+    from database.dates import maintenant_affichage
+    return maintenant_affichage().date().isoformat()
+
+
+def en_erreur_bloquante(erreur: dict | None, jour: str | None = None) -> bool:
+    """Recherche d'emails arrêtée sur une erreur (D265) : pas reprise le même
+    jour, ni après ERREURS_RECHERCHE_MAX erreurs."""
+    if not erreur:
+        return False
+    return int(erreur.get("nombre") or 0) >= ERREURS_RECHERCHE_MAX or erreur.get("jour") == (jour or _jour_local())
+
+
+def a_scraper(e: dict, jour: str | None = None) -> bool:
     """Entreprise que le scraper doit encore traiter (données communes à
-    tous les modes : une entreprise déjà scrapée ne l'est plus)."""
-    return not (e.get("traite") or e.get("emails_trouves") or e.get("mail_envoye"))
+    tous les modes : une entreprise déjà scrapée ne l'est plus). En erreur
+    (D265) : reprise une fois, un autre jour."""
+    if e.get("traite") or e.get("emails_trouves") or e.get("mail_envoye"):
+        return False
+    return not en_erreur_bloquante(e.get("erreur_recherche"), jour)
 
 
 def compter_a_scraper(user_id: int, mode: str = MODE_DEFAUT) -> int:
     """Nombre d'entreprises du mode à scraper : le maximum utile d'un lancement."""
     db = SessionLocal()
     try:
+        jour = _jour_local()
         return sum(1 for e, m in _du_mode(db, user_id, mode)
-                   if not (e.traite or e.emails_trouves or m.mail_envoye))
+                   if not (e.traite or e.emails_trouves or m.mail_envoye)
+                   and not en_erreur_bloquante((e.extra or {}).get("erreur_recherche"), jour))
     finally:
         db.close()
 

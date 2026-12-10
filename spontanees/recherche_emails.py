@@ -26,6 +26,7 @@ import copy
 import re
 import time
 import os
+import traceback
 import random
 from urllib.parse import urlparse
 
@@ -39,7 +40,8 @@ from shared.validation_emails import emails_douteux, emails_valides, site_verifi
 from database.candidatures_db import sites_des_offres
 from database.dates import maintenant_utc
 from database.entreprises_db import a_scraper, lire_entreprises, sauvegarder_enrichissement
-from spontanees.lecture_site import MAX_PAGES, categorie, formulaires, liens_du_sitemap, liens_utiles
+from spontanees.lecture_site import (MAX_PAGES, categorie, derniere_page, formulaires, liens_du_sitemap, liens_utiles,
+                                     oublier_derniere_page)
 from spontanees.noms_entreprise import completer as completer_noms
 from spontanees.site_officiel import (SOURCES, autres_noms, domaine_interdit, identifier, site_deja_verifie,
                                       tres_petite)
@@ -670,6 +672,27 @@ def main(user_id, stop_event=None, log_fn=None, on_progress=None, max_scrapees=N
         _reseau = None
 
 
+def noter_erreur(e: dict, exc: Exception, nom: str, log):
+    """Recherche d'une entreprise arrêtée sur une erreur (D265) : détail
+    complet au journal (trace, dernière page demandée), ce qui est déjà
+    trouvé gardé, entreprise marquée ; reprise une fois, un autre jour
+    (database.entreprises_db.a_scraper)."""
+    from database.entreprises_db import ERREURS_RECHERCHE_MAX
+    from database.dates import maintenant_affichage
+    page = derniere_page()
+    precedente = e.get("erreur_recherche") or {}
+    nombre = int(precedente.get("nombre") or 0) + 1
+    message = " ".join(str(exc).split())[:300]
+    e["erreur_recherche"] = {"nombre": nombre, "jour": maintenant_affichage().date().isoformat(),
+                             "le": maintenant_utc().isoformat(timespec="seconds"),
+                             "type": type(exc).__name__, "message": message, "page": page}
+    suite = ("ne sera plus reprise" if nombre >= ERREURS_RECHERCHE_MAX
+             else "reprise une fois au prochain lancement, un autre jour")
+    trace = "".join(traceback.format_exception(exc)).rstrip()
+    log(f"  ❌ Erreur sur {nom} ({type(exc).__name__} : {message}) ; {suite}. Les autres continuent.\n"
+        f"     Dernière page demandée : {page or 'aucune'}\n{trace}")
+
+
 def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
     _log = log_fn or journaliser
     reinitialiser_recherche()
@@ -734,6 +757,80 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
         _log("  🌐 Connexion coupée : entreprise remise en l'état, refaite au retour de la connexion")
         return True
 
+    def une_entreprise(e, avant, nom, dirigeant) -> bool:
+        """Recherche du site et des emails d'une entreprise ; faux si la
+        connexion n'est pas revenue (e remise en l'état)."""
+        while True:
+            completer_noms(e)   # sigle, dénominations usuelles, enseignes (D167)
+            verification, essais = identifier(e, sites_offres, recherche=urls_recherche,
+                                              log=_log if DEBUG else None,
+                                              max_recherche=sites_tpe if tres_petite(e) else None)
+            try:
+                resultat = extraire(verification, nom, dirigeant) if verification else None
+            except Exception:
+                if verification is not None:     # le site vérifié est gardé (D265)
+                    e["essais_site"] = essais[-6:]
+                    e["site_web"] = verification.url
+                    e["site_verifie"] = {**verification.resume(), "le": maintenant_utc().isoformat(timespec="seconds")}
+                raise
+            if not coupure(e, avant):
+                break
+            if not _reseau.attendre("recherche d'emails"):
+                return False
+        e["essais_site"] = essais[-6:]
+        if verification is None:
+            _log(f"  ❌ Site non vérifié ({len(essais)} essayé(s)) : aucun email gardé")
+            _sans_resultat(e)
+            # Écrit même vide (une valeur None ne le serait pas) : l'interface dit « site non vérifié »
+            e["site_verifie"] = {"verifie": False, "essais": len(essais),
+                                 "le": maintenant_utc().isoformat(timespec="seconds")}
+            return True
+        e["site_web"] = verification.url
+        e["site_verifie"] = {**verification.resume(), "le": maintenant_utc().isoformat(timespec="seconds")}
+        _log(f"  🌐 {verification.url} [{SOURCES[verification.source]}, {verification.detail}]")
+        source_site = verification.source
+
+        emails     = resultat["emails"]
+        douteux    = resultat.get("douteux", [])
+        telephones = resultat.get("telephones", [])
+        contact    = resultat.get("contact_rh")
+
+        valides = [a for a in emails if a not in douteux]
+        if valides:
+            _log(f"  ✅ {', '.join(valides)}")
+        if douteux:
+            _log(f"  ❔ {', '.join(douteux)} (non validés : à valider)")
+        if resultat.get("ecartes"):
+            _log("  🚫 Écartés : " + ", ".join(f"{a} ({r})" for a, r in resultat["ecartes"]))
+        if not emails and not (est_grande(e) and resultat.get("page_carrieres")):
+            _log("  ⚠️  Aucun email")
+
+        e["emails_trouves"]   = emails
+        e["telephones"]       = telephones
+        e["telephone"]        = telephones[0] if telephones else None
+        e["contact_rh"]       = contact
+        e["emails_non_valides"] = bool(douteux)
+        e["emails_douteux"]   = douteux
+        e["contextes_emails"] = resultat.get("contextes", {})
+        e["meilleur_contact"] = resultat.get("meilleur_contact")
+        e["validation_emails"] = resultat.get("provenance", {})
+        e["emails_ecartes_ia"] = resultat.get("ecartes_ia", [])
+        e["url_scrapee"]      = resultat.get("url_finale") or verification.url
+        e["source_recherche"] = source_site
+        e["formulaires_contact"] = resultat.get("formulaires", [])
+        e["page_carrieres"] = resultat.get("page_carrieres") or ""
+        e["ats"] = resultat.get("ats") or []
+        if e["ats"]:
+            _log("  🧭 Logiciel de recrutement : " + ", ".join(f"{a['type']} ({a['identifiant']})" for a in e["ats"]))
+        if e["formulaires_contact"] and not emails:
+            _log(f"  📝 Formulaire de contact : {e['formulaires_contact'][0]['page']}")
+        if e["page_carrieres"] and not emails and est_grande(e):
+            _log(f"  💼 Grande entreprise, candidature sur son site carrières : {e['page_carrieres']}")
+        e["traite"]           = True
+        if e.get("erreur_recherche"):
+            e["erreur_recherche"] = None   # reprise réussie (D265)
+        return True
+
     try:
         for e in entreprises:
             if stop_event and stop_event.is_set():
@@ -755,69 +852,19 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
 
             touchees.append(e)
             avant = copy.deepcopy(e)
-            while True:
-                completer_noms(e)   # sigle, dénominations usuelles, enseignes (D167)
-                verification, essais = identifier(e, sites_offres, recherche=urls_recherche,
-                                                  log=_log if DEBUG else None,
-                                                  max_recherche=sites_tpe if tres_petite(e) else None)
-                resultat = extraire(verification, nom, dirigeant) if verification else None
-                if not coupure(e, avant):
-                    break
-                if not _reseau.attendre("recherche d'emails"):
+            oublier_derniere_page()
+            try:
+                if not une_entreprise(e, avant, nom, dirigeant):
                     touchees.pop()       # remise en l'état : rien à écrire
                     sauvegarder(user_id, touchees)
                     return
-            e["essais_site"] = essais[-6:]
-            if verification is None:
-                _log(f"  ❌ Site non vérifié ({len(essais)} essayé(s)) : aucun email gardé")
-                _sans_resultat(e)
-                # Écrit même vide (une valeur None ne le serait pas) : l'interface dit « site non vérifié »
-                e["site_verifie"] = {"verifie": False, "essais": len(essais),
-                                     "le": maintenant_utc().isoformat(timespec="seconds")}
-                traites_ce_run += 1
-                continue
-            e["site_web"] = verification.url
-            e["site_verifie"] = {**verification.resume(), "le": maintenant_utc().isoformat(timespec="seconds")}
-            _log(f"  🌐 {verification.url} [{SOURCES[verification.source]}, {verification.detail}]")
-            source_site = verification.source
-
-            emails     = resultat["emails"]
-            douteux    = resultat.get("douteux", [])
-            telephones = resultat.get("telephones", [])
-            contact    = resultat.get("contact_rh")
-
-            valides = [a for a in emails if a not in douteux]
-            if valides:
-                _log(f"  ✅ {', '.join(valides)}")
-            if douteux:
-                _log(f"  ❔ {', '.join(douteux)} (non validés : à valider)")
-            if resultat.get("ecartes"):
-                _log("  🚫 Écartés : " + ", ".join(f"{a} ({r})" for a, r in resultat["ecartes"]))
-            if not emails and not (est_grande(e) and resultat.get("page_carrieres")):
-                _log("  ⚠️  Aucun email")
-
-            e["emails_trouves"]   = emails
-            e["telephones"]       = telephones
-            e["telephone"]        = telephones[0] if telephones else None
-            e["contact_rh"]       = contact
-            e["emails_non_valides"] = bool(douteux)
-            e["emails_douteux"]   = douteux
-            e["contextes_emails"] = resultat.get("contextes", {})
-            e["meilleur_contact"] = resultat.get("meilleur_contact")
-            e["validation_emails"] = resultat.get("provenance", {})
-            e["emails_ecartes_ia"] = resultat.get("ecartes_ia", [])
-            e["url_scrapee"]      = resultat.get("url_finale") or verification.url
-            e["source_recherche"] = source_site
-            e["formulaires_contact"] = resultat.get("formulaires", [])
-            e["page_carrieres"] = resultat.get("page_carrieres") or ""
-            e["ats"] = resultat.get("ats") or []
-            if e["ats"]:
-                _log("  🧭 Logiciel de recrutement : " + ", ".join(f"{a['type']} ({a['identifiant']})" for a in e["ats"]))
-            if e["formulaires_contact"] and not emails:
-                _log(f"  📝 Formulaire de contact : {e['formulaires_contact'][0]['page']}")
-            if e["page_carrieres"] and not emails and est_grande(e):
-                _log(f"  💼 Grande entreprise, candidature sur son site carrières : {e['page_carrieres']}")
-            e["traite"]           = True
+            except Exception as exc:   # une entreprise ne doit jamais arrêter les autres (D265)
+                if coupure(e, avant):  # pas une erreur de l'entreprise : refaite au retour de la connexion
+                    if not _reseau.attendre("recherche d'emails"):
+                        sauvegarder(user_id, touchees)
+                        return
+                else:
+                    noter_erreur(e, exc, nom, _log)
             traites_ce_run += 1
 
             if traites_ce_run % SAUVEGARDE_TOUS == 0:
@@ -829,6 +876,9 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
         _log("\n⏹️  Ctrl+C — sauvegarde en cours...")
         sauvegarder(user_id, touchees)
         return
+    except Exception:
+        sauvegarder(user_id, touchees)    # ce qui est trouvé avant l'erreur n'est jamais perdu (D265)
+        raise
 
     sauvegarder(user_id, touchees)
     avec_email = sum(1 for e in entreprises if e.get("emails_trouves"))
