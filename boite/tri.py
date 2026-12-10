@@ -12,7 +12,8 @@ autre) et phrase du mail qui la justifie. Accusé de réception (D270) :
 règle d'abord (regle_accuse : une phrase d'accusé de la candidature, et
 rien qui décide, demande, propose ou vienne d'un service client), puis
 l'IA, qui a aussi la catégorie ; un « accuse » de l'IA contredit par le
-mail (mêmes marques) est refait sans cette catégorie. Ni brouillon ni
+mail (mêmes marques), ou dans un mail qui ne parle ni de candidature, ni
+de CV, ni d'« application », ni de poste, est refait sans cette catégorie. Ni brouillon ni
 action à faire, statut inchangé (« Envoyée »). La phrase doit se trouver dans le mail
 (espaces, casse, accents, apostrophes, guillemets et entités HTML mis à
 part), ou au moins 80 % de ses mots s'y suivre d'un seul tenant ;
@@ -122,6 +123,8 @@ _PAS_ACCUSE = re.compile(
     r"n'hesitez pas a (me|nous) (le )?confirmer|etes-vous|etes vous|"
     r"conversation|discussion|ticket|cher client|service client|support|rouvrir|cloture|"
     r"unfortunately|not (been )?selected|not to move forward|interview|availability|could you|please (send|provide))")
+# Un accusé de l'IA n'est gardé que si le mail parle de candidature, de CV, d'« application » ou de poste
+_SUJET_CANDIDATURE = re.compile(r"\b(candidatures?|cv|applications?|postes?)\b")
 _PHRASES = re.compile(r"(?<=[.!?])\s+|\n{2,}")
 
 
@@ -167,8 +170,9 @@ def trier(texte: str) -> dict:
         return {"categorie": "accuse", "justification": phrase, "a_trier": ""}
     try:
         r = appeler_structure(messages_tri(texte), TriReponse, usage="reponses", temperature=0)
-        if r.categorie == "accuse" and _PAS_ACCUSE.search(_norm(texte)):
-            # « Accusé » contredit par le mail (refus poli, service client...) : tri sans cette catégorie (D270)
+        if r.categorie == "accuse" and (_PAS_ACCUSE.search(_norm(texte)) or not _SUJET_CANDIDATURE.search(_norm(texte))):
+            # « Accusé » contredit par le mail (refus poli, service client...) ou qui ne parle d'aucune
+            # candidature (accusé d'une « demande » à un service client, Corum) : tri sans cette catégorie (D270)
             r = appeler_structure(messages_tri(texte, avec_accuse=False), TriReponse, usage="reponses", temperature=0)
     except ErreurIA as e:
         return {"categorie": "", "justification": "", "a_trier": f"IA indisponible ou réponse invalide ({type(e).__name__})"}
