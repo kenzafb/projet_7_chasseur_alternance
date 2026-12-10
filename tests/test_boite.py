@@ -506,7 +506,7 @@ def test_envoi_en_mode_test_ne_note_rien(utilisateur, smtp_simule):
         assert db.scalars(select(Envoi)).all() == []
 
 
-# ─── Brouillon Gmail, Telegram, interface ─────────────────────────────────────
+# ─── Brouillon Gmail, interface ───────────────────────────────────────────────
 def test_brouillon_gmail_coupe_par_defaut_puis_append(boite, monkeypatch):
     uid, serveur, _ = boite
     from boite import brouillons
@@ -524,19 +524,6 @@ def test_brouillon_gmail_coupe_par_defaut_puis_append(boite, monkeypatch):
     from tests.faux_imap import BROUILLONS
     (b,) = serveur.dossiers[BROUILLONS]
     assert b"In-Reply-To" in b["octets"] and "\\Draft" in b["drapeaux"]
-
-
-def test_telegram_sans_le_texte_du_mail(boite):
-    from boite.notifications import bilan, immediates
-    uid, serveur, _ = boite
-    eid, ids = entreprise(uid, "Delta", ["jobs@delta.fr"])
-    eid2, ids2 = entreprise(uid, "Gamma", ["rh@gamma.fr"])
-    serveur.ajouter(mail("jobs@delta.fr", "Re", "Secret interne. Pouvons-nous convenir d'un entretien jeudi ?", repond_a=ids["stage"]))
-    serveur.ajouter(mail("rh@gamma.fr", "Re", "nous ne donnerons pas suite", repond_a=ids2["stage"]))
-    decisions = faire(uid, serveur)["decisions"]
-    (texte,) = immediates(decisions)
-    assert "Delta" in texte and "stage" in texte and "Secret interne" not in texte
-    assert bilan(decisions) == "📬 Boîte : 1 positive, 1 refus"
 
 
 def test_onglet_reponses_filtres_brouillon_et_annuler(boite):

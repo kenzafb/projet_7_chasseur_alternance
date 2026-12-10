@@ -10,7 +10,7 @@ Documentation=file:%h/Bureau/workspace/chasseur/docs/DECISIONS.md
 [Service]
 Type=oneshot
 WorkingDirectory=%h/Bureau/workspace/chasseur
-ExecStart=%h/Bureau/workspace/chasseur/venv/bin/python scripts/boite.py --utilisateur 1 --appliquer --telegram
+ExecStart=%h/Bureau/workspace/chasseur/venv/bin/python scripts/boite.py --utilisateur 1 --appliquer
 # 3 : campagne ou envoi en cours, le relevé attend l'heure suivante ; ce n'est pas un échec
 SuccessExitStatus=3
 TimeoutStartSec=30min

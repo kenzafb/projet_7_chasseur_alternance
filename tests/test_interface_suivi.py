@@ -1,8 +1,8 @@
 """D266 : interface-suivi. Onglet Réponses fondu dans le suivi, « Actualiser
 la boîte » en arrière-plan, « Lancer une recherche » (la campagne, sans
-envoi ni Telegram) et « Envoyer la sélection » dans Spontanées, routes
+envoi) et « Envoyer la sélection » dans Spontanées, routes
 inutiles retirées, documentation de l'API en mode développement seulement.
-Rien de vrai ne part : SMTP simulé, boîte simulée, aucun Telegram."""
+Rien de vrai ne part : SMTP simulé, boîte simulée."""
 
 import time
 
@@ -48,7 +48,7 @@ def test_validation_interface_prepare_sans_rien_envoyer(monde, monkeypatch):
     monkeypatch.setattr(C.envoi, "verifier_avant_envoi", jamais)
     from database.entreprises_db import ajouter_entreprises
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
-    bilan = lancer(monde, avec_telegram=False, validation="interface")
+    bilan = lancer(monde, validation="interface")
     assert monde.smtp.messages == []
     assert bilan[MODE]["pretes"] == 3 and bilan[MODE]["validation"] == "à valider dans l'interface"
     assert len(envoi.pretes(monde.uid, MODE)) == 3
@@ -67,8 +67,8 @@ def depuis_l_interface(monde, monkeypatch):
     from dataclasses import replace
 
     def fabriquer(user_id, modes, cible):
-        reglages = replace(C.Reglages(cible=cible), validation="interface", fin="rien")
-        monde.campagne = C.Campagne(user_id, modes, reglages, telegram=None, horloge=monde.horloge)
+        reglages = replace(C.Reglages(cible=cible), validation="interface")
+        monde.campagne = C.Campagne(user_id, modes, reglages, horloge=monde.horloge)
         return monde.campagne
     monkeypatch.setattr(campagne_interface, "_fabriquer", fabriquer)
     from database.entreprises_db import ajouter_entreprises
@@ -152,7 +152,7 @@ def test_recherche_d_un_autre_ni_vue_ni_arretee(depuis_l_interface, utilisateur,
 def _pretes(monde, n=3):
     from database.entreprises_db import ajouter_entreprises
     ajouter_entreprises(monde.uid, entreprises(n), MODE)
-    lancer(monde, avec_telegram=False, validation="interface", cible=n)
+    lancer(monde, validation="interface", cible=n)
     monde.client.mode = MODE
     return envoi.pretes(monde.uid, MODE)
 
@@ -201,8 +201,8 @@ def releve(monkeypatch):
                                                           "sans_contact": []},
               "sauvegarde": None, "relances": [{"id": 9}], "alertes": ["Rangement Gmail non fait"], "rangement": None}
 
-    def faux(user_id, *, telegram=None, journal=print, fabrique=None, avec_ia=True, etape=None, **_):
-        appels.append({"user_id": user_id, "telegram": telegram})
+    def faux(user_id, *, journal=print, fabrique=None, avec_ia=True, etape=None, **_):
+        appels.append({"user_id": user_id})
         etape("Lecture de la boîte (rien n'y est modifié)")
         journal("Boîte : 3 mail(s) correspondant aux critères")
         if isinstance(sortie, Exception):
@@ -221,7 +221,7 @@ def test_actualiser_la_boite_resume(utilisateur, releve):
     client, uid = utilisateur("a@test.fr", prenom="Ada")
     assert client.post("/api/boite/actualiser").json() == {"status": "démarré"}
     etat = _boite_finie(client)
-    assert releve == [{"user_id": uid, "telegram": None}]               # pour lui, jamais de Telegram
+    assert releve == [{"user_id": uid}]                                 # pour lui seul
     assert etat["erreur"] is None and etat["fini_le"] and etat["etape"] is None
     assert etat["resume"][:3] == ["2 nouveau(x) mail(s) rattaché(s) à une candidature",
                                   "1 statut(s) changé(s), 0 adresse(s) invalidée(s)",

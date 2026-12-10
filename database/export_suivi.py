@@ -62,7 +62,7 @@ def _reponses_et_relances(user_id: int, modes) -> tuple[dict, dict]:
 
 def _categorie(r) -> str:
     from boite.mail import LIBELLES_RAISON
-    from boite.notifications import categorie_et_actions
+    from boite.a_traiter import categorie_et_actions
     if r.type == "bounce":
         return "bounce : " + LIBELLES_RAISON.get(r.raison_bounce, r.raison_bounce or "raison inconnue")
     categorie = categorie_et_actions(r)[0]
@@ -71,8 +71,8 @@ def _categorie(r) -> str:
 
 def _actions(reponses, relance, statut) -> str:
     """Actions à faire : celles des réponses qui demandent quelque chose de
-    moi (comme le message Telegram, D242), puis la relance."""
-    from boite.notifications import categorie_et_actions, demande_action
+    moi (D242), puis la relance."""
+    from boite.a_traiter import categorie_et_actions, demande_action
     quoi = []
     for r in reponses:
         if demande_action(r):

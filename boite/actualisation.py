@@ -5,7 +5,7 @@ boite/actualisation.py
 relevé complet que le relevé horaire (boite/lancement.relever_et_appliquer :
 relevé en lecture seule, tri, écriture après sauvegarde, relances proposées,
 libellés Gmail si BOITE_LIBELLES_GMAIL), en arrière-plan, pour l'utilisateur
-connecté seulement. Jamais d'envoi ; jamais de Telegram.
+connecté seulement. Jamais d'envoi.
 
 Mêmes refus que scripts/boite.py --appliquer : une campagne tourne, un
 relevé ou un envoi de candidatures de l'utilisateur est en cours (verrous
@@ -60,7 +60,7 @@ def lancer(user_id: int, pipelines, *, fabrique=None, avec_ia: bool = True) -> N
         from boite.lancement import relever_et_appliquer
         champs = {}
         try:
-            r = relever_et_appliquer(user_id, telegram=None, journal=journal, fabrique=fabrique, avec_ia=avec_ia,
+            r = relever_et_appliquer(user_id, journal=journal, fabrique=fabrique, avec_ia=avec_ia,
                                      etape=etape)
             champs = {"resume": resume(r), "erreur": None, "message": "Relevé terminé"}
         except (ErreurImap, ErreurUtilisateur, OSError) as e:

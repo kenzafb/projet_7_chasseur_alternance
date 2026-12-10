@@ -4,7 +4,7 @@ au moins ; revenue avant, elle part ou reprend, message à l'appui ; sinon
 arrêt propre et message au retour. Faux réseau piloté par la fausse horloge : coupé pendant
 les intervalles de m.coupures ; rien de vrai ne part (conftest)."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -13,10 +13,10 @@ import spontanees.recherche_emails as se
 import spontanees.site_officiel as S
 from database import campagnes_db, compte_envoi_db
 from database.entreprises_db import ajouter_entreprises, lire_entreprises
-from shared import extinction, reseau, smtp
+from shared import reseau, smtp
 from shared.verrous import CAMPAGNE, Verrou
 from spontanees import envoi
-from tests.test_campagne import PARIS, FausseHorloge, actions, FauxTelegram, destinataires, entreprises, lancer, monde, une_fois  # noqa: F401
+from tests.test_campagne import PARIS, FausseHorloge, destinataires, entreprises, lancer, monde  # noqa: F401
 
 MODE = "stage"
 MIN = timedelta(minutes=1)
@@ -69,7 +69,7 @@ def test_coupure_de_5_minutes_essai_toutes_les_30_s(net):
     assert net.horloge.t - debut == 5 * MIN                         # repris au premier essai réussi
     essais = sorted({t for t, _ in net.essais})
     assert all(b - a == timedelta(seconds=30) for a, b in zip(essais, essais[1:], strict=False))
-    assert journal[0] == ("🌐 Essai de connexion échoué : api.telegram.org : délai dépassé (10 s) ; "
+    assert journal[0] == ("🌐 Essai de connexion échoué : recherche-entreprises.api.gouv.fr : délai dépassé (10 s) ; "
                           "www.wikidata.org : délai dépassé (10 s)")                        # cause par cible (D226)
     assert "Pas d'accès internet (démarrage)" in journal[1] and "jusqu'à 13:00" in journal[1]
     assert sum("Essai de connexion échoué" in ligne for ligne in journal) == 1         # même cause : une ligne
@@ -130,7 +130,7 @@ def test_arret_demande_pendant_l_attente(net):
 
 
 def test_une_seule_cible_en_panne_n_est_pas_une_coupure(net):
-    net.sauf = {"https://api.telegram.org"}
+    net.sauf = {"https://recherche-entreprises.api.gouv.fr"}
     assert reseau.en_ligne()
     net.sauf = set(reseau.CIBLES)
     assert not reseau.en_ligne()
@@ -243,18 +243,11 @@ def test_coupure_trop_longue_entreprise_laissee_a_faire(scraper, net):
 def test_demarrage_attend_la_connexion(monde):
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
     monde.coupures.append((monde.horloge.t, monde.horloge.t + 10 * MIN))
-    b = lancer(monde, une_fois("Envoyer"))
+    b = lancer(monde, validation="auto")
     assert b["stage"]["envoyes"] == 3
-    assert monde.telegram.messages[0] == "🌐 Connexion revenue à 09:10, campagne lancée (coupure depuis 09:00)."
-    assert monde.telegram.messages[1].startswith("▶️ Campagne commencée")
     j = journal_de(monde)
+    assert j.index("🌐 Connexion revenue à 09:10, campagne lancée (coupure depuis 09:00).") < j.index("▶️ Campagne commencée")
     assert "Pas d'accès internet (démarrage)" in j and "Connexion revenue à 09:10 après 10 min" in j
-
-
-@pytest.fixture
-def prochaine_7h(monkeypatch):
-    """Minuteur du lundi au vendredi à 07:00 : la prochaine est vendredi 27/11."""
-    monkeypatch.setattr(extinction, "prochain_lancement", lambda: datetime(2026, 11, 27, 7, 0, tzinfo=PARIS))
 
 
 def a_sept_heures(monde):
@@ -262,58 +255,32 @@ def a_sept_heures(monde):
     return monde.horloge.t
 
 
-def test_demarrage_sans_connexion_retour_a_9h_campagne_lancee(monde, prochaine_7h):
+def test_demarrage_sans_connexion_retour_a_9h_campagne_lancee(monde):
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
     debut = a_sept_heures(monde)
     monde.coupures.append((debut, debut.replace(hour=9)))
-    b = lancer(monde, une_fois("Envoyer"))
+    b = lancer(monde, validation="auto")
     assert b["stage"]["envoyes"] == 3 and monde.scrapees == ["Ent0", "Ent1", "Ent2"]
-    assert monde.telegram.messages[0] == "🌐 Connexion revenue à 09:00, campagne lancée (coupure depuis 07:00)."
-    assert monde.telegram.messages[1].startswith("▶️ Campagne commencée")
+    j = journal_de(monde)
+    assert j.index("🌐 Connexion revenue à 09:00, campagne lancée (coupure depuis 07:00).") < j.index("▶️ Campagne commencée")
     assert campagnes_db.derniere(monde.uid)["etat"] == "terminee"
     assert "Connexion revenue à 09:00 après 2 h 00 : reprise (démarrage)" in journal_de(monde)
 
 
-def test_demarrage_sans_connexion_retour_a_14h_trop_tard(monde, prochaine_7h, monkeypatch):
+def test_demarrage_sans_connexion_retour_a_14h_trop_tard(monde):
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
     debut = a_sept_heures(monde)
     monde.coupures.append((debut, debut.replace(hour=14)))
-    verrou_libre = []
-    vrai_envoyer = FauxTelegram.envoyer
-
-    def envoyer(self, texte, boutons=None):
-        v = Verrou(CAMPAGNE)
-        verrou_libre.append(v.prendre())
-        v.liberer()
-        return vrai_envoyer(self, texte, boutons)
-    monkeypatch.setattr(FauxTelegram, "envoyer", envoyer)
-    b = lancer(monde, une_fois("Envoyer"), fin="veille")
+    b = lancer(monde, validation="auto")
     assert b == {} and monde.scrapees == [] and monde.recherches == [] and monde.smtp.messages == []
-    assert actions(monde) == []                                  # ni veille ni extinction
     derniere = campagnes_db.derniere(monde.uid)
     assert derniere["etat"] == "arretee"
     assert "Toujours pas d'accès internet à 13:00 (démarrage), coupure depuis 07:00" in derniere["journal"]
     assert "arrêtée avant de commencer" in derniere["journal"]
-    # Un seul message, dès le retour de la connexion (14:00)
-    assert len(monde.telegram.messages) == 1, monde.telegram.messages
-    m = monde.telegram.messages[0].splitlines()
-    assert m[0] == ("🌐 Connexion revenue à 14:00, trop tard pour aujourd'hui, "
-                    "prochaine campagne vendredi 27/11 à 07:00.")
-    assert "arrêtée à 13:00 : pas d'accès internet depuis 07:00" in m[1] and m[2] == "Rien n'a été cherché ni envoyé."
-    assert verrou_libre[-1]          # une autre campagne pouvait partir pendant l'attente du message
+    assert monde.horloge.t.hour == 13 and Verrou(CAMPAGNE).prendre()     # rendue tout de suite, sans attendre le retour
 
 
-def test_message_au_retour_abandonne_avant_la_prochaine_campagne(monde, prochaine_7h):
-    debut = a_sept_heures(monde)
-    monde.coupures.append((debut, debut + timedelta(days=2)))
-    lancer(monde, une_fois("Envoyer"))
-    assert monde.telegram.messages == []
-    assert monde.horloge.t <= datetime(2026, 11, 27, 6, 50, tzinfo=PARIS)
-    assert "connexion toujours absente" in journal_de(monde)
-
-
-def test_coupure_a_10h_retour_a_11h_reprise_la_ou_elle_en_etait(monde, prochaine_7h):
-    """Veille réglée : jamais pendant l'attente, seulement à la fin, après le retour."""
+def test_coupure_a_10h_retour_a_11h_reprise_la_ou_elle_en_etait(monde):
     ajouter_entreprises(monde.uid, entreprises(10), MODE)
     monde.horloge.t = monde.horloge.t.replace(hour=9, minute=58)
     dix = monde.horloge.t.replace(hour=10, minute=0)
@@ -324,16 +291,13 @@ def test_coupure_a_10h_retour_a_11h_reprise_la_ou_elle_en_etait(monde, prochaine
         vues[nom] = monde.horloge.t
         return nom in ("Ent5", "Ent6", "Ent7")
     monde.avec_email = avec_email
-    b = lancer(monde, validation="auto", fin="veille")
+    b = lancer(monde, validation="auto")
     assert b["stage"]["envoyes"] == 3 and b["stage"]["raison"] == "cible atteinte"
     assert all(vues[f"Ent{i}"] < dix + 5 * MIN for i in range(5))           # premier lot
     assert all(vues[f"Ent{i}"] > dix.replace(hour=11) for i in range(5, 8))  # repris au retour
     assert monde.scrapees == [f"Ent{i}" for i in range(10)]                  # rien refait, rien sauté
-    msgs = monde.telegram.messages
     # Coupure vue à 10:03, à la fin du premier lot (limite connue de D218)
-    retour = msgs.index("🌐 Connexion revenue à 11:00, campagne reprise (coupure depuis 10:03).")
-    veille = next(i for i, t in enumerate(msgs) if t.startswith("🔌 Mise en veille dans 2 minutes"))
-    assert retour < veille and len(actions(monde)) == 1
+    assert monde.a_dit("🌐 Connexion revenue à 11:00, campagne reprise (coupure depuis 10:03).")
     assert campagnes_db.derniere(monde.uid)["etat"] == "terminee"
     assert "en panne" not in journal_de(monde)
 
@@ -346,11 +310,11 @@ def test_coupure_pendant_la_recherche_pause_puis_reprise(monde):
             monde.coupures.append((monde.horloge.t, monde.horloge.t + 8 * MIN))
         return True
     monde.avec_email = coupe_apres_ent1
-    b = lancer(monde, une_fois("Envoyer"))
+    b = lancer(monde, validation="auto")
     assert b["stage"]["raison"] == "cible atteinte" and b["stage"]["envoyes"] == 3
     j = journal_de(monde)
     assert "Pas d'accès internet" in j and "Connexion revenue" in j and "en panne" not in j
-    assert monde.telegram.a_dit("recherche finie")           # message parti après la coupure
+    assert monde.a_dit("recherche finie")           # message parti après la coupure
 
 
 def test_coupure_pendant_l_envoi_meme_mail_repris(monde, monkeypatch):
@@ -366,15 +330,15 @@ def test_coupure_pendant_l_envoi_meme_mail_repris(monde, monkeypatch):
             raise smtp.ErreurSmtp(smtp.SERVEUR, "Serveur smtp.gmail.com:465 injoignable (OSError).")
         return vrai(compte, dest, *a, **k)
     monkeypatch.setattr(envoi, "envoyer_mail", envoyer_mail)
-    b = lancer(monde, une_fois("Envoyer"))
+    b = lancer(monde, validation="auto")
     assert b["stage"]["envoyes"] == 3 and b["stage"]["echecs"] == 0
     assert destinataires(monde) == [["rh@ent0.fr"], ["rh@ent1.fr"], ["rh@ent2.fr"]]       # aucun doublon
     assert compte_envoi_db.envois_du_jour(monde.uid) == 3
     assert "Pas d'accès internet (envoi)" in journal_de(monde)
 
 
-def test_coupure_pendant_l_envoi_au_dela_de_la_butoir(monde, monkeypatch, prochaine_7h):
-    """Coupée à 12:5x : attendue 30 min (au-delà de 13:00), puis arrêt, message au retour."""
+def test_coupure_pendant_l_envoi_au_dela_de_la_butoir(monde, monkeypatch):
+    """Coupée à 12:5x : attendue 30 min (au-delà de 13:00), puis arrêt."""
     ajouter_entreprises(monde.uid, entreprises(3), MODE)
     monde.horloge.t = monde.horloge.t.replace(hour=12, minute=45)
     vrai = envoi.envoyer_mail
@@ -386,23 +350,9 @@ def test_coupure_pendant_l_envoi_au_dela_de_la_butoir(monde, monkeypatch, procha
             raise smtp.ErreurSmtp(smtp.SERVEUR, "Serveur smtp.gmail.com:465 injoignable (OSError).")
         return vrai(compte, dest, *a, **k)
     monkeypatch.setattr(envoi, "envoyer_mail", envoyer_mail)
-    b = lancer(monde, une_fois("Envoyer"), fin="veille")
+    b = lancer(monde, validation="auto")
     assert destinataires(monde) == [["rh@ent0.fr"]] and compte_envoi_db.envois_du_jour(monde.uid) == 1
     assert "pas d'accès internet" in b["stage"]["erreur"]
-    assert campagnes_db.derniere(monde.uid)["etat"] == "arretee" and actions(monde) == []
+    assert campagnes_db.derniere(monde.uid)["etat"] == "arretee"
     coupure = monde.coupures[0][0]
-    assert coupure.hour == 12 and monde.horloge.t >= coupure + 50 * MIN
-    dernier = monde.telegram.messages[-1]
-    assert dernier.startswith(f"🌐 Connexion revenue à {monde.coupures[0][1]:%H:%M}, trop tard pour aujourd'hui, "
-                              "prochaine campagne vendredi 27/11 à 07:00.")
-    assert f"arrêtée à {coupure + 30 * MIN:%H:%M}" in dernier
-    assert "stage" in dernier                                     # résumé de ce qui a été fait
-
-
-def test_panne_de_telegram_seule_n_est_pas_une_coupure(monde):
-    """Internet présent, Telegram en panne : aucune attente (D213 : journalisé, la campagne continue)."""
-    ajouter_entreprises(monde.uid, entreprises(3), MODE)
-    debut = monde.horloge.t
-    b = lancer(monde, lambda t: setattr(t, "panne", True) or [], validation="auto")
-    assert b["stage"]["envoyes"] == 3 and "Pas d'accès internet" not in journal_de(monde)
-    assert monde.telegram.messages == [] and monde.horloge.t - debut < 30 * MIN
+    assert coupure.hour == 12 and monde.horloge.t >= coupure + 30 * MIN

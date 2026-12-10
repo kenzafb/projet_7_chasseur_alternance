@@ -19,11 +19,10 @@ rattachés ne sont jamais affichés (un nombre seulement).
 
 --appliquer : refusé si une campagne tourne ou si un envoi de candidatures
 est en cours pour l'utilisateur (verrous partagés, D213) ; sauvegarde de la
-base (DATA_DIR/sauvegardes/), puis écriture en une transaction. Telegram :
---telegram envoie un message pour chaque réponse positive ou entretien,
-action à faire et relance proposée (D240). Avec --appliquer et
-BOITE_BROUILLONS_GMAIL, dépôt des brouillons de réponse dans Gmail (D267). Même déroulé que le début de
-campagne (boite/lancement.py).
+base (DATA_DIR/sauvegardes/), puis écriture en une transaction ; ce qui
+demande une action est dans Candidatures, « À traiter ». Avec --appliquer
+et BOITE_BROUILLONS_GMAIL, dépôt des brouillons de réponse dans Gmail
+(D267). Même déroulé que le début de campagne (boite/lancement.py).
 
 Codes de sortie : 0 fait, 1 refus ou erreur, 3 verrou occupé.
 """
@@ -80,7 +79,6 @@ def main(argv=None, fabrique=None) -> int:
     analyse.add_argument("--jours", type=int, default=config.BOITE_FENETRE_JOURS, help="mails reçus depuis N jours")
     analyse.add_argument("--appliquer", action="store_true", help="écrire en base (après sauvegarde)")
     analyse.add_argument("--sans-ia", action="store_true", help="pas de tri par l'IA : réponses humaines à trier")
-    analyse.add_argument("--telegram", action="store_true", help="avec --appliquer : message pour chaque réponse positive")
     args = analyse.parse_args(argv)
 
     verrous = []
@@ -102,11 +100,7 @@ def main(argv=None, fabrique=None) -> int:
         from boite.releve import relever
         try:
             if args.appliquer:
-                tg = None
-                if args.telegram:
-                    from shared.telegram import depuis_env
-                    tg = depuis_env()
-                resultat = relever_et_appliquer(args.utilisateur, telegram=tg, journal=print, fabrique=fabrique,
+                resultat = relever_et_appliquer(args.utilisateur, journal=print, fabrique=fabrique,
                                                 avec_ia=not args.sans_ia, depuis_jours=args.jours)
             else:
                 resultat = relever(args.utilisateur, fabrique=fabrique, depuis_jours=args.jours,

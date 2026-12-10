@@ -144,13 +144,6 @@ def test_campagne_n_envoie_que_l_adresse_approuvee(alice, smtp_simule):
     assert envoyeur.main(user_id, limite=10, autorises={ident: ["rh@itr.com"]})["envoyes"] == 1
 
 
-def test_ligne_de_campagne_avec_la_raison():
-    from spontanees.campagne import Attente, Campagne
-    attente = Attente("stage", [{"id": 1, "nom": "I-TRACING", "adresses": ["rh@i-tracing.com"],
-                                 "raison": "adresse de recrutement"}], False)
-    assert Campagne._lignes(None, attente) == "1. I-TRACING : rh@i-tracing.com (adresse de recrutement)"
-
-
 # ─── Interface : adresse retenue, raison, autre choix ─────────────────────────
 def test_interface_montre_et_change_le_destinataire(alice, smtp_simule):
     client, user_id, ident = alice

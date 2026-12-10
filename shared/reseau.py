@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 import requests
 
-CIBLES = ("https://api.telegram.org", "https://www.wikidata.org")
+CIBLES = ("https://recherche-entreprises.api.gouv.fr", "https://www.wikidata.org")
 ESSAI_S = 30                 # entre deux essais
 HEURE_BUTOIR = "13:00"       # au-delà : la campagne s'arrête
 ATTENTE_MIN_S = 30 * 60      # coupure commencée peu avant la butoir, ou après : attendue au moins ça

@@ -3,7 +3,7 @@ spontanees/campagne_interface.py
 ================================
 « Lancer une recherche » depuis Spontanées (D266) : la campagne
 (spontanees/campagne.py) en arrière-plan dans l'application, pour
-l'utilisateur connecté, sans Telegram et sans envoi (validation
+l'utilisateur connecté, sans envoi (validation
 « interface ») : elle remplit « Prêtes » ; l'envoi se fait ensuite par les
 cases et « Envoyer la sélection ». Avancement : Campagne.texte_etat().
 
@@ -26,8 +26,8 @@ _campagnes: dict[int, dict] = {}     # user_id -> {"campagne", "fil", "erreur"}
 
 def _fabriquer(user_id: int, modes: list[str], cible: int):
     from spontanees.campagne import Campagne, reglages_env
-    reglages = replace(reglages_env(cible), validation="interface", fin="rien")
-    return Campagne(user_id, modes, reglages, telegram=None)
+    reglages = replace(reglages_env(cible), validation="interface")
+    return Campagne(user_id, modes, reglages)
 
 
 def lancer(user_id: int, modes: list[str], cible: int, fabrique=None) -> dict:

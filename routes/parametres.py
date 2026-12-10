@@ -127,7 +127,6 @@ class Reglages(BaseModel):
     revalidations: int | None = None
     mails: int | None = None
     analyse_toute_file: bool | None = None
-    seuil_notification_offres: Literal["tres_bien", "bien", "moyen", "desactive"] | None = None   # D249
     analyse_auto: bool | None = None   # colonne du profil, réglée ici depuis D145
 
 

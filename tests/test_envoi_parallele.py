@@ -1,6 +1,6 @@
-"""Envoi en parallèle de la préparation (campagne, D230) : un mode validé part
-tout de suite dans un fil à part, pendant que les modes suivants se
-préparent. Faux SMTP, faux scraper, faux Telegram, fausse horloge (et une
+"""Envoi en parallèle de la préparation (campagne, D230, validation auto) :
+un mode préparé part tout de suite dans un fil à part, pendant que les modes
+suivants se préparent. Faux SMTP, faux scraper, fausse horloge (et une
 horloge accélérée pour mesurer le gain)."""
 
 import os
@@ -15,13 +15,8 @@ import spontanees.envoi as envoi
 from database import compte_envoi_db
 from database.entreprises_db import ajouter_entreprises, lire_entreprises, sauvegarder_enrichissement
 from shared import config
-from shared.telegram import Commande
 from spontanees import campagne as C
-from tests.test_campagne import PARIS, FausseHorloge, entreprises, lancer, monde, plusieurs, une_fois  # noqa: F401
-
-def deux_envoyer():
-    """« Envoyer » sur le stage, puis sur le job (neuf à chaque campagne)."""
-    return plusieurs(une_fois("Envoyer"), une_fois("Envoyer", 1))
+from tests.test_campagne import PARIS, FausseHorloge, entreprises, lancer, monde  # noqa: F401
 
 
 @pytest.fixture
@@ -70,7 +65,7 @@ def stage_et_job(m, n_stage=3, n_job=6):
 # ─── Constat et comportement ──────────────────────────────────────────────────
 def test_envoyer_stage_part_pendant_la_preparation_du_job(monde, journal):
     stage_et_job(monde)
-    b = lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=6)
+    b = lancer(monde, validation="auto", modes=("stage", "job"), cible=6)
     mails_stage = [e for e in journal if e[0] == "mail" and "stage" in e[1]]
     scrapes_job = [e for e in journal if e[0] == "scrape" and e[1] == "job"]
     assert len(mails_stage) == 3 and b["stage"]["envoyes"] == 3 and b["job"]["envoyes"] == 6
@@ -78,17 +73,18 @@ def test_envoyer_stage_part_pendant_la_preparation_du_job(monde, journal):
     assert journal.index(mails_stage[0]) < journal.index(scrapes_job[-1])
 
 
-def test_sans_parallele_l_envoi_attend_la_fin_des_preparations(monde, journal):
+def test_sans_parallele_un_mode_apres_l_autre(monde, journal):
+    """Préparation du stage, son envoi, puis préparation du job : jamais en même temps."""
     stage_et_job(monde)
-    lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=6, envoi_parallele=False)
-    premier_mail = next(i for i, e in enumerate(journal) if e[0] == "mail")
-    dernier_scrape = max(i for i, e in enumerate(journal) if e[0] == "scrape")
-    assert premier_mail > dernier_scrape
+    lancer(monde, validation="auto", modes=("stage", "job"), cible=6, envoi_parallele=False)
+    mails_stage = [i for i, e in enumerate(journal) if e[0] == "mail" and "stage" in e[1]]
+    scrapes = {m: [i for i, e in enumerate(journal) if e[0] == "scrape" and e[1] == m] for m in ("stage", "job")}
+    assert scrapes["stage"][-1] < mails_stage[0] and mails_stage[-1] < scrapes["job"][0]
 
 
 def test_le_fil_d_envoi_vise_le_destinataire_unique(monde, journal, monkeypatch):
     """D228 dans le fil parallèle : une seule adresse par entreprise (recrutement
-    d'abord), les autres en secours, jamais envoyées ; la raison au résumé."""
+    d'abord), les autres en secours, jamais envoyées."""
     stage_et_job(monde, 2, 6)
     scraper = C.recherche_emails.main
 
@@ -109,19 +105,17 @@ def test_le_fil_d_envoi_vise_le_destinataire_unique(monde, journal, monkeypatch)
         fils.append(threading.current_thread().name)
         return vrai(compte, destinataires, *a, **k)
     monkeypatch.setattr(envoi, "envoyer_mail", note_le_fil)
-    lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=6)
+    lancer(monde, validation="auto", modes=("stage", "job"), cible=6)
     stage = [to for _, _, to, _ in monde.smtp.messages if "stage" in to[0]]
     assert stage == [["rh@stage0.com"], ["rh@stage1.com"]]
     assert fils and set(fils) == {"envoi-campagne"}
-    resume = next(m for m in monde.telegram.messages if "Stage0 : rh@stage0.com" in m)
-    assert "(adresse de recrutement)" in resume
     e = lire_entreprises(monde.uid, "stage")[0]
     assert e["mail_destinataires"] == ["rh@stage0.com"] and len(e["emails_trouves"]) == 4
 
 
 def test_un_seul_envoi_a_la_fois_dans_l_ordre(monde, journal):
     stage_et_job(monde, 3, 3)
-    lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=3)
+    lancer(monde, validation="auto", modes=("stage", "job"), cible=3)
     mails = [e[1] for e in journal if e[0] == "mail"]
     assert monde.max_simultanes[0] == 1
     assert mails == ["rh@stage0.fr", "rh@stage1.fr", "rh@stage2.fr", "rh@job0.fr", "rh@job1.fr", "rh@job2.fr"]
@@ -130,7 +124,7 @@ def test_un_seul_envoi_a_la_fois_dans_l_ordre(monde, journal):
 def test_plafond_du_jour_partage_au_mail_pres(monde, journal, monkeypatch):
     monkeypatch.setattr(config, "PLAFOND_ENVOIS_JOUR", 4)
     stage_et_job(monde, 3, 3)
-    b = lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=3)
+    b = lancer(monde, validation="auto", modes=("stage", "job"), cible=3)
     assert (b["stage"]["envoyes"], b["job"]["proposees"], b["job"]["envoyes"]) == (3, 1, 1)
     assert len(monde.smtp.messages) == 4 and compte_envoi_db.envois_du_jour(monde.uid) == 4
 
@@ -149,7 +143,7 @@ def test_plafond_engage_compte_une_seule_fois_a_chaque_instant(monde, journal, m
         vus.append(sum(monde.campagne._engages()))      # avant la progression
         return r
     monkeypatch.setattr(envoi, "envoyer_mail", mesure)
-    lancer(monde, une_fois("Envoyer"), modes=("stage",), cible=3)
+    lancer(monde, validation="auto", modes=("stage",), cible=3)
     assert vus == [3] * 6
 
 
@@ -166,13 +160,13 @@ def test_plafond_respecte_meme_si_l_interface_envoie_pendant_la_campagne(monde, 
             compte_envoi_db.reserver_envoi(monde.uid, 3)       # un mail de l'interface
         return r
     monkeypatch.setattr(envoi, "envoyer_mail", puis_l_interface)
-    b = lancer(monde, une_fois("Envoyer"), modes=("stage",), cible=3)
+    b = lancer(monde, validation="auto", modes=("stage",), cible=3)
     assert b["stage"]["envoyes"] == 2 and compte_envoi_db.envois_du_jour(monde.uid) == 3
 
 
 def test_ecritures_de_l_envoi_et_du_scraping_coexistent(monde, journal):
     stage_et_job(monde, 3, 6)
-    lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=6)
+    lancer(monde, validation="auto", modes=("stage", "job"), cible=6)
     stage = lire_entreprises(monde.uid, "stage")
     job = lire_entreprises(monde.uid, "job")
     assert all(e["mail_envoye"] and e["mail_destinataires"] for e in stage)
@@ -180,26 +174,19 @@ def test_ecritures_de_l_envoi_et_du_scraping_coexistent(monde, journal):
     assert all(e["mail_envoye"] for e in job)
 
 
-def test_message_d_envoi_distinct_et_etat_montre_les_deux(monde, journal):
+def test_etat_montre_l_envoi_et_la_preparation(monde, journal, monkeypatch):
     stage_et_job(monde)
-    demandes = []
+    etats = []
+    vrai = envoi.envoyer_mail
 
-    clic = deux_envoyer()
-
-    def etat_pendant_l_envoi(t):
-        clics = clic(t)
-        if any(m.startswith("📤 Envoi stage") for m in t.messages) and not demandes:
-            demandes.append(1)
-            t.commandes = [Commande("etat")]
-        return clics
-    lancer(monde, etat_pendant_l_envoi, modes=("stage", "job"), cible=6)
-    t = monde.telegram
-    assert any(m.startswith("📤 Envoi stage") for m in t.messages)
-    assert any(m.startswith("🔎 job") for m in t.messages)                     # préparation, à part
-    (etat,) = [m for m in t.messages if m.startswith("📊 Campagne")]
-    assert "Envoi stage" in etat and "job :" in etat
-    fins = [x for _, x, _ in t.modifies if x.startswith("🏁 Envoi stage")]
-    assert fins and "3 emails envoyés" in fins[-1]
+    def regarde(compte, destinataires, *a, **k):
+        if "stage" in destinataires[0] and not etats:
+            etats.append(monde.campagne.texte_etat())
+        return vrai(compte, destinataires, *a, **k)
+    monkeypatch.setattr(envoi, "envoyer_mail", regarde)
+    lancer(monde, validation="auto", modes=("stage", "job"), cible=6)
+    assert "📤 Envoi stage" in etats[0] and "job :" in etats[0]       # préparation, à part
+    assert "🏁 Envoi stage : 3 emails envoyés" in monde.campagne.texte_etat()
 
 
 def test_arret_arrete_l_envoi_et_la_preparation(monde, journal, monkeypatch):
@@ -211,31 +198,12 @@ def test_arret_arrete_l_envoi_et_la_preparation(monde, journal, monkeypatch):
         monde.campagne.arret = True
         return r
     monkeypatch.setattr(envoi, "envoyer_mail", arret_apres_un)
-    b = lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=30)
+    b = lancer(monde, validation="auto", modes=("stage", "job"), cible=30)
     assert len(monde.smtp.messages) == 1 and b["stage"]["envoyes"] == 1
     assert len([e for e in journal if e[0] == "scrape" and e[1] == "job"]) < 40
     assert not any(t.name == "envoi-campagne" and t.is_alive() for t in threading.enumerate())
     from database import campagnes_db
     assert campagnes_db.derniere(monde.uid)["etat"] == "arretee"
-
-
-def test_pas_d_extinction_tant_qu_un_envoi_tourne(monde, journal, monkeypatch):
-    """« Éteindre » cliqué pendant que le fil d'envoi tourne : refusé, rien n'est éteint."""
-    stage_et_job(monde, 3, 0)
-    from tests.test_campagne import ETEINDRE, _mail_puis_attendre, actions
-    _mail_puis_attendre(monkeypatch, lambda: "Campagne en cours : proposé à la fin." in monde.telegram.accuses)
-    vu = []
-
-    def eteindre_pendant_l_envoi(t):
-        if t.boutons.get("Envoyer") and not t.accuses:
-            return t.boutons["Envoyer"][:1]
-        if monde.campagne._envoi_en_cours and not vu:
-            vu.append(1)
-            return t.boutons[ETEINDRE][:1]
-        return []
-    lancer(monde, eteindre_pendant_l_envoi, modes=("stage",), cible=3, fin="demander", fin_attente_min=5)
-    assert vu and "Campagne en cours : proposé à la fin." in monde.telegram.accuses
-    assert len(monde.smtp.messages) == 3 and actions(monde) == []
 
 
 def test_reglage_oui_non(monkeypatch):
@@ -271,13 +239,13 @@ class HorlogeAcceleree:
 def _campagne_simulee(monde, monkeypatch, parallele: bool, suffixe: str, cible: int, pause) -> float:
     """Minutes simulées d'une campagne stage puis job : `cible` entreprises
     par mode, 1 min de recherche par entreprise (faux scraper), pause(a, b)
-    entre deux mails, « Envoyer » cliqué dès que la liste paraît."""
+    entre deux mails, envoi dès que la liste est prête."""
     monkeypatch.setattr(envoi.random, "uniform", pause)
     ajouter_entreprises(monde.uid, entreprises(cible, f"S{suffixe}"), "stage")
     ajouter_entreprises(monde.uid, entreprises(cible, f"J{suffixe}"), "job")
     monde.horloge = HorlogeAcceleree()
     debut = monde.horloge.maintenant()
-    b = lancer(monde, deux_envoyer(), modes=("stage", "job"), cible=cible, envoi_parallele=parallele)
+    b = lancer(monde, validation="auto", modes=("stage", "job"), cible=cible, envoi_parallele=parallele)
     assert b["stage"]["envoyes"] + b["job"]["envoyes"] == min(2 * cible, config.PLAFOND_ENVOIS_JOUR)
     return (monde.horloge.maintenant() - debut).total_seconds() / 60
 
@@ -295,7 +263,7 @@ def _mesurer(monde, monkeypatch, cible, pause_seq, pause_par):
 @pytest.mark.timeout(60)
 def test_la_preparation_du_job_tient_pendant_l_envoi_du_stage(monde, journal, monkeypatch):
     """Chevauchement vérifié sans durée réelle (D257) : après son premier
-    mail, le fil d'envoi du stage attend que la liste du job soit proposée.
+    mail, le fil d'envoi du stage attend que la liste du job soit prête.
     En parallèle, la préparation du job se termine pendant cette attente ;
     en séquentiel, elle ne pourrait pas (attente épuisée : échec)."""
     stage_et_job(monde, 3, 6)
@@ -308,13 +276,15 @@ def test_la_preparation_du_job_tient_pendant_l_envoi_du_stage(monde, journal, mo
             attentes.append(job_propose.wait(30))
         return mail(compte, destinataires, *a, **k)
     monkeypatch.setattr(envoi, "envoyer_mail", attendre_le_job)
-    clics = deux_envoyer()
+    vraie = C.envoi.pretes_verifiees
 
-    def repondre(t):
-        if len(t.boutons.get("Envoyer", [])) > 1:          # liste du job proposée : préparation finie
+    def pretes_verifiees(user_id, mode, *a, **k):
+        liste = vraie(user_id, mode, *a, **k)
+        if mode == "job":                                   # liste du job prête : préparation finie
             job_propose.set()
-        return clics(t)
-    b = lancer(monde, repondre, modes=("stage", "job"), cible=6)
+        return liste
+    monkeypatch.setattr(C.envoi, "pretes_verifiees", pretes_verifiees)
+    b = lancer(monde, validation="auto", modes=("stage", "job"), cible=6)
     assert attentes == [True, True]                         # 2e et 3e mails du stage : job déjà prêt
     mails_stage = [i for i, e in enumerate(journal) if e[0] == "mail" and "stage" in e[1]]
     scrapes_job = [i for i, e in enumerate(journal) if e[0] == "scrape" and e[1] == "job"]
