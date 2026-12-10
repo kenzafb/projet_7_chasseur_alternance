@@ -177,6 +177,9 @@ def choix_destinataire(entreprise) -> dict:
 
 # Adresse donnée par l'entreprise dans une réponse (D247)
 RAISON_DONNEE = "adresse donnée par l'entreprise"
+# Connexion coupée pendant la remise du message (D265) : il a pu partir ;
+# jamais renvoyé automatiquement, à vérifier dans les messages envoyés
+NOTE_INCERTAIN = "envoi incertain : connexion coupée pendant l'envoi, à vérifier dans Envoyés"
 INTRO_DONNEE = "Suite à votre réponse, je vous transmets ma candidature."
 
 
@@ -447,7 +450,7 @@ def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str,
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=None, on_progress=None, mode="alternance",
-         pause=None, autorises=None, reseau=None):
+         pause=None, autorises=None, reseau=None, reprise=None):
     """Envoie les candidatures spontanées de l'utilisateur avec SON compte.
     Retourne {"envoyes", "echecs", "arret"} ; arret vaut None (file vidée),
     "limite", "plafond" ou "stop". Lève EnvoiInterrompu sur un problème
@@ -456,7 +459,11 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
     autorises : {id d'entreprise: adresses} ; rien d'autre ne part (liste
     approuvée de la campagne, D213). None : toutes les entreprises.
     reseau (shared.reseau.Reseau, campagne) : serveur injoignable parce que
-    la connexion est coupée : pause, puis le même mail (D218)."""
+    la connexion est coupée : pause, puis le même mail (D218).
+    reprise(erreur, essai) (campagne, D265) : erreur SMTP passagère avant la
+    remise du message ; vrai après une attente, et le même mail est
+    réessayé ; faux : arrêt comme avant. Coupée pendant la remise : le mail a
+    pu partir, l'entreprise est marquée « envoi incertain » (jamais de doublon)."""
     _log = log_fn or journaliser
     plafond = config.PLAFOND_ENVOIS_JOUR
 
@@ -477,7 +484,7 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
     objet_mail, corps_mail = objet_et_corps(_profil, mode)
     pieces = charger_pieces_jointes(_profil.get("pieces_jointes", []), log_fn=_log)
 
-    bilan = {"envoyes": 0, "echecs": 0, "arret": None}
+    bilan = {"envoyes": 0, "echecs": 0, "arret": None}   # + "incertains" s'il y en a (D265)
 
     entreprises = charger_json(user_id, mode)
 
@@ -610,6 +617,7 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
         # Adresse donnée par l'entreprise (D247) : en réponse au fil de la candidature, avec une introduction
         corps = avec_intro(corps_mail) if donnee else corps_mail
         cite = message_cite(user_id, e["_id"], mode) if donnee else ""
+        essais = 0
         while True:
             try:
                 message_id = envoyer_mail(compte, destinataires, objet, corps, pieces, cite=cite)
@@ -624,6 +632,14 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
                     enregistrer()
                     bilan_final("erreur")
                     raise EnvoiInterrompu(f"pas d'accès internet, envoi arrêté après {envoyes} mail(s).") from None
+                # Coupure passagère (campagne, D265) : le même mail plus tard, sauf s'il a pu partir
+                if erreur.categorie == smtp.SERVEUR and erreur.passagere and reprise is not None:
+                    if erreur.etape == "envoi":
+                        ok = None
+                        break
+                    essais += 1
+                    if reprise(erreur, essais):
+                        continue
                 liberer_envoi(user_id, jour)
                 if erreur.categorie != smtp.MESSAGE:
                     # Problème de compte ou de serveur : inutile d'essayer les suivantes
@@ -639,7 +655,21 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
                 ok = False
                 break
 
-        if ok:
+        if ok is None:
+            # Le mail a pu partir : compté dans le plafond, jamais renvoyé automatiquement (D265)
+            _log(f"  ❔ {nom} : connexion coupée pendant l'envoi, le mail a pu partir. Pas renvoyé : "
+                 "à vérifier dans les messages envoyés.")
+            bilan["incertains"] = bilan.get("incertains", 0) + 1
+            if not test:
+                e["mail_destinataires"] = destinataires
+                e["mail_envoye"] = True
+                e["mail_envoye_le"] = maintenant_utc()
+                e["mail_note"] = NOTE_INCERTAIN
+                ajouter_emails_contactes(user_id, mode, destinataires)
+                touchees.append(e)
+                enregistrer()
+            emails_deja_envoyes.update(emails_nouveaux)
+        elif ok:
             _log(f"  ✅ Envoyé à {len(destinataires)} adresse(s)")
             if not test:
                 if donnee:

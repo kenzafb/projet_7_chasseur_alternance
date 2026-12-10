@@ -54,8 +54,12 @@ class HoteInterdit(ErreurUtilisateur):
 class ErreurSmtp(Exception):
     """Échec SMTP. Le message est sûr : il ne contient jamais le mot de passe."""
 
-    def __init__(self, categorie: str, message: str):
+    def __init__(self, categorie: str, message: str, passagere: bool = False, etape: str = ""):
         self.categorie = categorie
+        # Connexion coupée, délai dépassé, serveur momentanément indisponible
+        # (4xx) : un nouvel essai plus tard peut réussir (D265). etape :
+        # connexion, authentification ou envoi (le message a pu partir)
+        self.passagere, self.etape = passagere, etape
         super().__init__(message)
 
 
@@ -194,13 +198,14 @@ def _executer(compte: dict, action=None):
             raise ErreurSmtp(MESSAGE, f"Message refusé par le serveur (code {e.smtp_code}) : "
                                       f"{_sans_secret(e.smtp_error, compte)}") from None
         raise ErreurSmtp(SERVEUR, f"Réponse inattendue de {ou} pendant l'étape {etape} "
-                                  f"(code {e.smtp_code}).") from None
+                                  f"(code {e.smtp_code}).", passagere=400 <= e.smtp_code < 500,
+                         etape=etape) from None
     except ssl.SSLError:
         raise ErreurSmtp(SERVEUR, f"Échec de la connexion chiffrée avec {ou} (certificat refusé "
                                   "ou chiffrement inadapté au port).") from None
     except Exception as e:   # OSError, délai dépassé, connexion coupée...
         raise ErreurSmtp(SERVEUR, f"Serveur {ou} injoignable ou connexion interrompue pendant "
-                                  f"l'étape {etape} ({type(e).__name__}).") from None
+                                  f"l'étape {etape} ({type(e).__name__}).", passagere=True, etape=etape) from None
     finally:
         try:
             conn.quit()

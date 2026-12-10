@@ -80,11 +80,18 @@ ATTENTE_TELEGRAM_S = 25          # interrogation longue
 # messages Telegram partent sans sonnerie ; la liste à valider attend la fin
 # des heures calmes et sonne
 CALME_DEBUT = "22:00"
+# Liste à valider restée sans réponse : rappel Telegram, avec ses boutons, à
+# ces heures (avant l'heure limite seulement, D265)
+RAPPELS = ("12:00", "15:00")
 DELAI_EXTINCTION_S = 120
 REPRISE_ECOUTE_S = 5             # Telegram injoignable : avant de réessayer
 RETOUR_MAX_S = 12 * 3600       # arrêt faute de connexion : message au retour, attendu au plus
 AVANT_PROCHAINE_S = 10 * 60    # ... et fini avant la prochaine campagne, que le minuteur lance
 AVANCEMENT_S = 120             # message d'avancement : modifié au plus une fois par période
+# Envoi coupé (serveur SMTP injoignable, connexion réinitialisée) : nouvel
+# essai du même mail après ces délais, puis toutes les 15 min, tant que
+# l'heure limite n'est pas atteinte (D265)
+REPRISE_SMTP_S = (60, 120, 240, 480, 900)
 EN_ATTENTE = "message_en_attente.txt"   # dans config.CAMPAGNE_DIR : message de fin jamais parti
 _LIGNE_ENTREPRISE = re.compile(r"^\[(\d+)/(\d+)\] (.+)$")     # « [283/5000] DOCTOLIB » (recherche_emails)
 AIDE = ("Commandes du Chasseur, pendant une campagne :\n/etat : où en est la campagne (étape, entreprises "
@@ -191,6 +198,9 @@ class Attente:
     jeton: str = field(default_factory=lambda: secrets.token_hex(6))
     message_id: int = 0
     differee: bool = False      # prête pendant les heures calmes : envoyée à leur fin (D258)
+    proposee_le: datetime | None = None       # liste partie sur Telegram
+    rappels: set = field(default_factory=set)            # heures de RAPPELS déjà passées (D265)
+    rappel_ids: list = field(default_factory=list)       # messages de rappel, aux mêmes boutons
 
     @property
     def annonce(self) -> str:
@@ -493,6 +503,11 @@ class Campagne:
         if message_id and self.telegram:
             self._telegram(lambda: self.telegram.retirer_boutons(message_id))
 
+    def _sans_boutons_attente(self, attente: "Attente"):
+        """Boutons retirés de la liste et de ses rappels (D265)."""
+        for message_id in (attente.message_id, *attente.rappel_ids):
+            self._sans_boutons(message_id)
+
     # ─── Clics ────────────────────────────────────────────────────────────────
     def recevoir(self, attente: int = 0):
         """Lit les clics, répond à TOUS avant quoi que ce soit d'autre, puis met
@@ -633,6 +648,7 @@ class Campagne:
         en vienne un ; « Voir d'abord » est fait tout de suite, le reste attend
         la boucle principale."""
         self._envoyer_differees()
+        self._rappeler()
         if self._ecoute is not None:
             self._attendre_un_clic(attente)
         elif not self.telegram:
@@ -669,7 +685,7 @@ class Campagne:
                 attente = self._attente_du(jeton)
                 if attente and self.attentes.get(attente.mode) is attente:   # un second clic n'y trouve rien
                     del self.attentes[attente.mode]
-                    self._sans_boutons(attente.message_id)
+                    self._sans_boutons_attente(attente)
                     self._lancer_envoi(attente)
             elif action != "voir":
                 self._clics.append(clic)
@@ -1203,6 +1219,34 @@ class Campagne:
             attente.differee = False
             self._proposer_liste(attente, sonner=True)
 
+    def _rappeler(self):
+        """Rappel des listes sans réponse à chaque heure de RAPPELS passée
+        depuis leur envoi, avant l'heure limite : un message qui sonne, avec
+        les mêmes boutons (D265). Plusieurs heures passées d'un coup (PC en
+        veille) : un seul rappel. Boucle principale seulement."""
+        if not self.telegram or self.arret or (
+                self._fil_principal is not None and threading.current_thread() is not self._fil_principal):
+            return
+        maintenant = self.horloge.maintenant()
+        if maintenant >= self.limite:
+            return
+        for attente in [a for a in list(self.attentes.values()) if a.message_id and a.proposee_le]:
+            dues = []
+            for heure in RAPPELS:
+                h, m = map(int, heure.split(":"))
+                quand = maintenant.replace(hour=h, minute=m, second=0, microsecond=0)
+                if heure not in attente.rappels and attente.proposee_le < quand <= maintenant:
+                    dues.append(heure)
+            if not dues:
+                continue
+            attente.rappels.update(dues)
+            message_id = self.notifier(
+                f"⏰ Rappel, {attente.mode} : {len(attente.liste)} emails prêts attendent ta réponse, avant "
+                f"{self.reglages.heure_limite}. Sans réponse, rien n'est envoyé.\n{attente.annonce}",
+                [("Envoyer", f"envoyer:{attente.jeton}"), ("Voir d'abord", f"voir:{attente.jeton}")], sonner=True)
+            if message_id:
+                attente.rappel_ids.append(message_id)
+
     def _proposer_liste(self, attente: Attente, sonner: bool = False):
         attente.message_id = self.notifier(
             f"📬 {attente.mode} : {len(attente.liste)} emails prêts. Réponse avant {self.reglages.heure_limite}.\n"
@@ -1213,7 +1257,9 @@ class Campagne:
             self._noter(attente.mode, validation="message non parti")
             self._finir_suivi(attente.mode, "liste non envoyée sur Telegram, rien n'est envoyé")
             self.log(f"{attente.mode} : liste non envoyée sur Telegram, donc rien ne sera envoyé")
-        elif s := self.suivis.get(attente.mode):
+        else:
+            attente.proposee_le = self.horloge.maintenant()
+        if attente.message_id and (s := self.suivis.get(attente.mode)):
             s.etape = f"{len(attente.liste)} emails prêts, en attente de ta réponse (avant {self.reglages.heure_limite})"
             self.avancer(s, force=True)
 
@@ -1244,7 +1290,7 @@ class Campagne:
                 attente = next((a for a in self.attentes.values() if a.jeton == jeton), None)
                 if attente:      # un second clic n'y trouve plus rien
                     del self.attentes[attente.mode]
-                    self._sans_boutons(attente.message_id)
+                    self._sans_boutons_attente(attente)
                     self._lancer_envoi(attente)
             elif action in LIBELLES_FIN and self._compte_a_rebours(action):
                 return
@@ -1252,7 +1298,7 @@ class Campagne:
 
     def _abandonner(self, raison: str):
         for attente in list(self.attentes.values()):
-            self._sans_boutons(attente.message_id)
+            self._sans_boutons_attente(attente)
             self._noter(attente.mode, validation=raison)
             self._finir_suivi(attente.mode, f"{raison}, rien n'est envoyé")
             self.notifier(f"⏹️ {attente.mode} : {raison}, rien n'est envoyé. Les {len(attente.liste)} entreprises "
@@ -1340,6 +1386,30 @@ class Campagne:
             except Exception as e:
                 journaliser(f"[campagne] journal non écrit ({type(e).__name__})")
 
+    def _reprise_smtp(self, mode: str, dans_fil: bool):
+        """Pour envoi.main (D265) : après une erreur SMTP passagère, attend
+        REPRISE_SMTP_S[essai] (la connexion aussi, si elle est coupée), puis
+        vrai : le même mail est réessayé. Faux si l'heure limite serait
+        passée, ou sur arrêt : l'envoi s'arrête, le reste reste prêt."""
+        attendre = self.dormir_fil if dans_fil else self.patienter
+
+        def reprise(erreur, essai: int) -> bool:
+            delai = REPRISE_SMTP_S[min(essai, len(REPRISE_SMTP_S)) - 1]
+            quand = self.horloge.maintenant() + timedelta(seconds=delai)
+            if self.arret or quand >= self.limite:
+                self._log_envoi(f"⏹️  {mode} : {erreur} Plus de nouvel essai : heure limite "
+                                f"({self.reglages.heure_limite}) atteinte avant le prochain.")
+                return False
+            texte = (f"🔁 {mode} : envoi en pause ({erreur}). Nouvel essai à {quand:%H:%M} (essai {essai + 1}), "
+                     f"jusqu'à {self.reglages.heure_limite} au plus.")
+            if essai == 1:
+                self.notifier(texte)
+            else:
+                self._log_envoi(texte)
+            attendre(delai)
+            return not self.arret and self.reseau.attendre("envoi")
+        return reprise
+
     def _texte_envoi(self, se: _SuiviEnvoi) -> str:
         titre = f"🏁 Envoi {se.mode} : {se.fin}" if se.fin else f"📤 Envoi {se.mode}" + (" (mode essai)" if se.test else "")
         duree = round((self.horloge.maintenant() - se.debut).total_seconds() / 60)
@@ -1387,20 +1457,25 @@ class Campagne:
             r = envoi.main(self.user_id, limite=len(attente.liste), test=attente.test,
                            stop_event=_ArretEnvoi(self, dans_fil), log_fn=self._log_envoi, on_progress=progression,
                            mode=mode, pause=PAUSE_ENVOIS, autorises={e["id"]: e["adresses"] for e in attente.liste},
-                           reseau=self.reseau)
-            self._noter(mode, envoyes=r["envoyes"], echecs=r["echecs"], essai=bool(compte["mode_test"]))
+                           reseau=self.reseau, reprise=self._reprise_smtp(mode, dans_fil))
+            self._noter(mode, envoyes=r["envoyes"], echecs=r["echecs"], essai=bool(compte["mode_test"]),
+                        **({"incertains": r["incertains"]} if r.get("incertains") else {}))
             fin = (f"{r['envoyes']} emails envoyés, {r['echecs']} échec(s)"
                    + (" (mode essai)" if compte["mode_test"] else "") + (" — arrêté" if r["arret"] == "stop" else ""))
             se.envoyes = r["envoyes"]
             self._finir_suivi(mode, fin)
             suite = " Plafond du jour atteint." if r["arret"] == "plafond" else ""
+            incertains = (f" {r['incertains']} envoi(s) incertain(s) (connexion coupée pendant l'envoi) : à vérifier "
+                          "dans les messages envoyés, jamais renvoyé(s)." if r.get("incertains") else "")
             self.notifier(f"✅ {mode} : {r['envoyes']} emails envoyés, {r['echecs']} échec(s)."
-                          + (" 🧪 Mode essai." if compte["mode_test"] else "") + suite)
+                          + (" 🧪 Mode essai." if compte["mode_test"] else "") + suite + incertains)
         except (ErreurUtilisateur, ChiffrementIndisponible, envoi.EnvoiInterrompu) as e:
             fin = f"envoi arrêté : {e}"
             self._noter(mode, erreur=str(e))
             self._finir_suivi(mode, fin)
-            self.notifier(f"❌ {mode} : envoi arrêté. {e}")
+            reste = len(attente.liste) - se.envoyes
+            garde = (f" Les {reste} mail(s) non envoyés restent prêts pour la campagne suivante." if reste > 0 else "")
+            self.notifier(f"❌ {mode} : envoi arrêté. {e}{garde}")
         finally:
             se.fin = fin or "envoi interrompu"
             self.avancer(se, force=True)

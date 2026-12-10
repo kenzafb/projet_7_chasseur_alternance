@@ -11,11 +11,13 @@ session locale). rtcwake n'est pas employé : /dev/rtc0 demande root.
 """
 
 import os
+import re
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 MINUTEUR = "chasseur-campagne.timer"
+SERVICE = "chasseur-campagne.service"
 CAP_WAKE_ALARM = 35
 ETEINDRE, VEILLE = "eteindre", "veille"
 _METHODES = {ETEINDRE: "CanPowerOff", VEILLE: "CanSuspend"}
@@ -45,14 +47,54 @@ def autorise(action: str) -> bool:
                                "org.freedesktop.login1.Manager", _METHODES[action]])
 
 
-def prochain_lancement() -> datetime | None:
-    """Prochain lancement du minuteur, None s'il n'est pas actif."""
-    texte = _sortie(["systemctl", "--user", "show", MINUTEUR, "--property=NextElapseUSecRealtime", "--value",
-                     "--timestamp=unix"])
+def _proprietes(unite: str, *noms: str) -> dict[str, str]:
+    """{propriété: valeur} de systemctl --user show ; {} s'il ne répond pas."""
+    texte = _sortie(["systemctl", "--user", "show", unite, *(f"--property={n}" for n in noms), "--timestamp=unix"])
+    return dict(ligne.split("=", 1) for ligne in texte.splitlines() if "=" in ligne)
+
+
+def _instant(texte: str) -> datetime | None:
     try:
-        return datetime.fromtimestamp(int(texte.lstrip("@"))).astimezone()
+        return datetime.fromtimestamp(int(texte.strip().lstrip("@"))).astimezone()
     except ValueError:
         return None
+
+
+def _selon_calendrier() -> datetime | None:
+    """Prochaine heure du OnCalendar du minuteur, calculée par systemd-analyze
+    (D265) : systemd n'en donne aucune tant que la campagne lancée tourne."""
+    calendrier = _proprietes(MINUTEUR, "TimersCalendar").get("TimersCalendar", "")
+    if not (m := re.search(r"OnCalendar=(.+?) ;", calendrier)):
+        return None
+    texte = _sortie(["systemd-analyze", "calendar", m.group(1).strip()])
+    if not (m := re.search(r"\(in UTC\): \w+ (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC", texte)):
+        return None
+    return datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone()
+
+
+def prochain_lancement() -> datetime | None:
+    """Prochain lancement du minuteur, None s'il n'est pas actif. Pendant une
+    campagne (service lancé par le minuteur, en cours), systemd ne donne pas
+    d'heure : celle du calendrier (D265), le minuteur n'étant pas inactif."""
+    texte = _sortie(["systemctl", "--user", "show", MINUTEUR, "--property=NextElapseUSecRealtime", "--value",
+                     "--timestamp=unix"])
+    if (quand := _instant(texte)) is not None:
+        return quand
+    etat = etat_minuteur()
+    if etat["actif"] and etat["campagne_depuis"] is not None:
+        return _selon_calendrier()
+    return None
+
+
+def etat_minuteur() -> dict:
+    """État du minuteur et de sa campagne (D265) : lu (systemctl a répondu),
+    actif, au_demarrage (enabled), campagne_depuis (service en cours depuis,
+    None s'il ne tourne pas)."""
+    t = _proprietes(MINUTEUR, "ActiveState", "UnitFileState")
+    s = _proprietes(SERVICE, "ActiveState", "ExecMainStartTimestamp")
+    en_cours = s.get("ActiveState") in ("activating", "active", "reloading")
+    return {"lu": bool(t), "actif": t.get("ActiveState") == "active", "au_demarrage": t.get("UnitFileState") == "enabled",
+            "campagne_depuis": _instant(s.get("ExecMainStartTimestamp", "")) if en_cours else None}
 
 
 def _gestionnaire_peut_reveiller() -> bool:

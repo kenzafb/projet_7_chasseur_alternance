@@ -56,6 +56,19 @@ CATEGORIES = {
 _EXT_NON_HTML = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|odt|zip|rar|jpe?g|png|gif|svg|webp|ico|mp4|mp3|xml|css|js)$")
 
 
+# Dernière adresse demandée par un lecteur (D265) : dite dans le journal si
+# la recherche d'une entreprise s'arrête sur une erreur
+_derniere = {"url": ""}
+
+
+def derniere_page() -> str:
+    return _derniere["url"]
+
+
+def oublier_derniere_page():
+    _derniere["url"] = ""
+
+
 def _simple(texte: str) -> str:
     import unicodedata
     texte = unicodedata.normalize("NFKD", texte or "")
@@ -92,6 +105,7 @@ class LecteurSite:
     # ── robots.txt ──
     def _charger_robots(self):
         rp = RobotFileParser()
+        _derniere["url"] = urljoin(self.racine, "/robots.txt")
         try:
             r = self.http.get(urljoin(self.racine, "/robots.txt"), headers=HEADERS, timeout=DELAI_S,
                               allow_redirects=True)
@@ -138,6 +152,7 @@ class LecteurSite:
             return None, None
         if self.lues:
             self.dormir(random.uniform(*self.pause))
+        _derniere["url"] = url
         try:
             r = self.http.get(url, headers=HEADERS, timeout=DELAI_S, allow_redirects=True)
         except requests.RequestException as e:
@@ -156,6 +171,7 @@ class LecteurSite:
         """Texte d'un fichier du site (sitemap) : robots respecté, hors plafond de pages HTML."""
         if not meme_site(url, self.racine) or not self.permis(url):
             return None
+        _derniere["url"] = url
         try:
             r = self.http.get(url, headers=HEADERS, timeout=DELAI_S, allow_redirects=True)
         except requests.RequestException:
