@@ -64,6 +64,9 @@ class User(Base):
     # Mot de passe temporaire donné par l'administratrice
     # (scripts/reinitialiser_mot_de_passe.py, D123) : à changer avant tout le reste
     mot_de_passe_temporaire = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Candidatures externes (D269) : accusés proposés s'ils sont reçus à partir de
+    # cette date (la migration 0030 par défaut, réglable dans Paramètres) ; vide : au premier relevé
+    externes_depuis = Column(DateTime(timezone=True), nullable=True)
 
     # Liens vers les données de l'utilisateur (un profil par mode)
     profils          = _relation_depuis_user("Profil")
@@ -81,6 +84,7 @@ class User(Base):
     historique_statuts = _relation_depuis_user("HistoriqueStatut")
     etats_adresses   = _relation_depuis_user("EtatAdresse")
     relances         = _relation_depuis_user("Relance")
+    propositions_externes = _relation_depuis_user("PropositionExterne")
 
 
 # ─── Profil (un par utilisateur et par mode) ──────────────────────────────────
@@ -202,6 +206,8 @@ class Candidature(Base):
     # Dernière lettre PDF générée : chemin relatif à LETTRES_PDF_DIR
     # ("user_<id>/lettre_<hex>.pdf"), servie par /api/lettre_pdf/<ref_offre>
     lettre_pdf        = Column(String(255), default="")
+    # « J'ai postulé » (D269) : lien de la page où la candidature a été déposée (facultatif)
+    lien_candidature  = Column(Text, nullable=False, default="", server_default="")
 
     date_trouvee     = Column(DateTime(timezone=True))
     date_candidature = Column(DateTime(timezone=True))
@@ -276,6 +282,11 @@ class EntrepriseMode(Base):
     adresse_donnee            = Column(String(254), nullable=True)
     adresse_donnee_reponse_id = Column(Integer, nullable=True)
     adresse_donnee_envoyee_le = Column(DateTime(timezone=True), nullable=True)
+    # Candidature faite hors de l'application (D269) : mail_note NOTE_EXTERNE ou
+    # NOTE_SITE, sans destinataire ; plateforme (Workday...), poste, lien du site
+    plateforme       = Column(String(60), nullable=False, default="", server_default="")
+    poste            = Column(String(300), nullable=False, default="", server_default="")
+    lien_candidature = Column(Text, nullable=False, default="", server_default="")
 
     entreprise = relationship("Entreprise", back_populates="modes")
     user       = _relation_vers_user("entreprises_modes")
@@ -548,3 +559,41 @@ class Relance(Base):
     envoyee_le    = Column(DateTime(timezone=True), nullable=True)
 
     user = _relation_vers_user("relances")
+
+
+# Candidature externe proposée (D269) : accusé de réception repéré par l'objet,
+# ou mail portant le libellé « Chasseur/À rattacher ». Rien n'est créé avant
+# confirmation ; une seule proposition par Message-ID, jamais reproposée.
+class PropositionExterne(Base):
+    __tablename__ = "propositions_externes"
+    __table_args__ = (UniqueConstraint("user_id", "message_id"),)
+
+    id             = Column(Integer, primary_key=True)
+    user_id        = _user_id()
+    message_id     = Column(String(255), nullable=False)
+    origine        = Column(String(20), nullable=False)    # accuse | a_rattacher
+    recu_le        = Column(DateTime(timezone=True), nullable=False)
+    expediteur     = Column(String(255), nullable=False, default="", server_default="")
+    nom_expediteur = Column(String(200), nullable=False, default="", server_default="")
+    destinataires  = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))   # mail écrit par moi
+    objet          = Column(String(300), nullable=False, default="", server_default="")
+    type_mail      = Column(String(20), nullable=False, default="", server_default="")   # automatique | humaine | envoye
+    texte          = Column(Text, nullable=False, default="", server_default="")
+    # Pré-remplissage, modifiable à la confirmation
+    plateforme     = Column(String(60), nullable=False, default="", server_default="")
+    entreprise     = Column(String(300), nullable=False, default="", server_default="")
+    poste          = Column(String(300), nullable=False, default="", server_default="")
+    mode           = Column(String(20), nullable=False, default="", server_default="")
+    # Tri du relevé (D231) : catégorie, phrase recopiée du mail, statut proposé
+    categorie      = Column(String(20), nullable=False, default="", server_default="")
+    justification  = Column(Text, nullable=False, default="", server_default="")
+    raison_a_trier = Column(Text, nullable=False, default="", server_default="")
+    statut_propose = Column(String(30), nullable=False, default="envoye", server_default="envoye")
+    etat           = Column(String(20), nullable=False, default="a_traiter", server_default="a_traiter")  # a_traiter | confirmee | ignoree
+    entreprise_id  = Column(Integer, ForeignKey("entreprises.id", ondelete="SET NULL"), nullable=True)
+    cree_le        = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+    traitee_le     = Column(DateTime(timezone=True), nullable=True)
+    # Libellé « Chasseur/À rattacher » retiré (ou absent) après traitement
+    libelle_retire_le = Column(DateTime(timezone=True), nullable=True)
+
+    user = _relation_vers_user("propositions_externes")

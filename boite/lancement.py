@@ -11,9 +11,12 @@ heures) et le début de chaque campagne.
   3. relances proposées (D238), jamais envoyées ; si BOITE_BROUILLONS_GMAIL
      est activé, brouillons de réponse déposés dans Gmail, dans le fil du
      mail reçu, un seul par mail, jamais envoyés (D267, boite/brouillons.py) ;
-  4. si BOITE_LIBELLES_GMAIL est activé : rangement Gmail des mails
+  4. candidatures faites ailleurs (D269, boite/externes.py) : accusés de
+     réception et mails « Chasseur/À rattacher » proposés dans « À
+     traiter », jamais créés ;
+  5. si BOITE_LIBELLES_GMAIL est activé : rangement Gmail des mails
      nouveaux ou de catégorie changée (D250, boite/libelles.py), jamais
-     bloquant.
+     bloquant ; puis libellé « À rattacher » retiré des mails traités.
 """
 
 import sqlite3
@@ -63,7 +66,7 @@ def relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia:
                        maintenant=maintenant)
     decisions = resultat["decisions"]
     sortie = {"decisions": decisions, "bilan": None, "sauvegarde": None, "relances": [],
-              "alertes": resultat["alertes"], "rangement": None, "brouillons": None}
+              "alertes": resultat["alertes"], "rangement": None, "brouillons": None, "externes": None}
     if decisions:
         etape(f"Sauvegarde de la base, puis écriture de {len(decisions)} mail(s) rattaché(s)")
         sortie["sauvegarde"] = sauvegarder_base()
@@ -77,6 +80,14 @@ def relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia:
             sortie["brouillons"] = deposer_en_attente(user_id, fabrique=fabrique, journal=journal)
         except Exception as e:
             sortie["alertes"].append(f"Brouillons Gmail non déposés ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")
+    etape("Candidatures faites ailleurs (accusés, libellé « À rattacher »)")
+    try:                                   # candidatures externes (D269) : proposées, jamais créées ; jamais bloquant
+        from boite.externes import reperer
+        sortie["externes"] = reperer(user_id, fabrique=fabrique, avec_ia=avec_ia, maintenant=maintenant, journal=journal)
+        sortie["alertes"] += sortie["externes"]["alertes"]
+    except Exception as e:
+        sortie["alertes"].append(f"Candidatures externes non cherchées ({type(e).__name__} : {e}) ; "
+                                 "nouvel essai au prochain relevé.")
     try:                                   # rangement Gmail (D250) : jamais bloquant
         from boite.libelles import ranger_au_fil_de_l_eau
         if config.libelles_gmail_actifs():
@@ -84,6 +95,12 @@ def relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia:
         sortie["rangement"] = ranger_au_fil_de_l_eau(user_id, fabrique=fabrique, journal=journal)
     except Exception as e:
         sortie["alertes"].append(f"Rangement Gmail non fait ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")
+    try:                                   # libellé « À rattacher » retiré après traitement (D269)
+        from boite.externes import retirer_libelles
+        retirer_libelles(user_id, fabrique=fabrique, journal=journal)
+    except Exception as e:
+        sortie["alertes"].append(f"Libellé « À rattacher » non retiré ({type(e).__name__} : {e}) ; "
+                                 "nouvel essai au prochain relevé.")
     return sortie
 
 

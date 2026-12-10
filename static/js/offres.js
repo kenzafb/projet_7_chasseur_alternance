@@ -232,6 +232,8 @@ function rendreVolet() {
         <button type="button" class="btn" data-act="postuler">J'ai postulé</button>
         <label class="volet__date"><span>le</span>
           <input type="date" data-postuler-date value="${aujourdhui()}" max="${aujourdhui()}" aria-label="Date de candidature"></label>
+        <label class="volet__date"><span>lien (facultatif)</span>
+          <input type="url" data-postuler-lien placeholder="https://…" aria-label="Lien du site où tu as postulé"></label>
       </span>
       ${o.statut === "archive" ? "" : `<button type="button" class="btn" data-act="garder">${garder}</button>`}
       ${o.statut === "gardee" ? "" : `<button type="button" class="btn btn--ghost volet__ecarter" data-act="ecarter">${ecarter}</button>`}
@@ -333,7 +335,8 @@ function agir(act, o, bouton) {
   }
   if (act === "postuler") {
     const date = document.querySelector("[data-postuler-date]")?.value;
-    deplacer(o, () => api.postuler(o.id, { date }),
+    const lien = document.querySelector("[data-postuler-lien]")?.value.trim() || "";   // facultatif (D269)
+    deplacer(o, () => api.postuler(o.id, lien ? { date, lien } : { date }),
       "C'est noté : elle est dans tes Candidatures, avec cette date.")
       .then(() => document.dispatchEvent(new Event("candidatures:maj")));
     return;

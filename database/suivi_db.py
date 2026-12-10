@@ -10,7 +10,9 @@ là où la candidature vit.
 
 Statuts de suivi communs : envoye (offre postulée ou mail envoyé),
 a_relancer, relancee, entretien, reponse, acceptee, refus, et bounce
-(adresse invalide, spontanées seulement). « À relancer » est aussi calculé : une
+(adresse invalide, spontanées seulement). Les candidatures faites ailleurs
+(D269 : accusé confirmé, « J'ai postulé » sur une entreprise) sont des
+lignes d'entreprise, avec leur poste et leur plateforme. « À relancer » est aussi calculé : une
 offre encore « envoye » depuis au moins 7 jours, une candidature spontanée
 depuis RELANCE_JOURS jours ouvrés (D238), s'affiche à relancer.
 """
@@ -20,6 +22,7 @@ from datetime import date as Date, datetime, time, timedelta
 from database.candidatures_db import lire_candidature, lire_candidatures, modifier_candidature
 from database.dates import fuseau_affichage, maintenant_utc
 from database.entreprises_db import NOTE_LBA, lire_entreprises_envoyees, modifier_statut_suivi
+from database.externes_db import NOTE_SITE, NOTES_HORS_APPLICATION
 from shared.liens import lien_http
 
 # relancee et acceptee : étapes du tableau en colonnes de la refonte (D146)
@@ -44,7 +47,8 @@ def _offres(user_id: int, mode: str) -> list[dict]:
                 statut = "a_relancer"
         lignes.append({"type": OFFRE, "id": o["id"], "entreprise": o.get("entreprise") or "",
                        "poste": o.get("titre") or "", "date": date, "statut": statut,
-                       "lien": o.get("lien") or "", "contact": o.get("email_candidature") or "",
+                       "lien": o.get("lien_candidature") or o.get("lien") or "",
+                       "contact": o.get("email_candidature") or "",
                        "lettre": bool(o.get("lettre"))})
     return lignes
 
@@ -61,6 +65,19 @@ def _spontanees(user_id: int, mode: str) -> list[dict]:
                            "statut": e.get("statut_suivi") or "envoye", "lien": e["lba"]["url"],
                            "contact": "La Bonne Alternance", "historique": False,
                            "contacts_autres_modes": e.get("contacts_autres_modes") or []})
+            continue
+        if e.get("mail_note") in NOTES_HORS_APPLICATION:
+            # Faite ailleurs (D269) : plateforme, site de l'entreprise ou à la main
+            lignes.append({"type": SPONTANEE, "id": str(e["_id"]),
+                           "entreprise": e.get("nom_commercial") or e.get("nom") or "",
+                           "poste": e.get("poste") or ("Candidature sur le site" if e["mail_note"] == NOTE_SITE
+                                                       else "Candidature externe"),
+                           "date": (e.get("mail_envoye_le") or "").split(" ")[0],
+                           "statut": e.get("statut_suivi") or "envoye",
+                           "lien": lien_http(e.get("lien_candidature") or "")
+                                   or lien_http(site if not site or "://" in site else "https://" + site),
+                           "contact": e.get("plateforme") or e["mail_note"], "historique": False,
+                           "externe": True, "contacts_autres_modes": e.get("contacts_autres_modes") or []})
             continue
         lignes.append({"type": SPONTANEE, "id": str(e["_id"]),
                        "entreprise": e.get("nom_commercial") or e.get("nom") or "",

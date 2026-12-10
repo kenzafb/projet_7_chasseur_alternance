@@ -271,10 +271,13 @@ def test_relever_et_appliquer_signale_ses_etapes(utilisateur, monkeypatch):
     monkeypatch.setattr("boite.releve.relever", lambda *a, **k: {"decisions": [], "alertes": []})
     monkeypatch.setattr("boite.relances.proposer", lambda *a, **k: [])
     monkeypatch.setattr("boite.libelles.ranger_au_fil_de_l_eau", lambda *a, **k: None)
+    monkeypatch.setattr("boite.externes.reperer", lambda *a, **k: {"proposees": 0, "alertes": []})
+    monkeypatch.setattr("boite.externes.retirer_libelles", lambda *a, **k: {"retires": 0, "notes": 0})
     from boite.lancement import relever_et_appliquer
     etapes = []
     relever_et_appliquer(uid, journal=lambda m: None, etape=etapes.append)
-    assert etapes == ["Lecture de la boîte (rien n'y est modifié)", "Relances proposées (brouillons, rien n'est envoyé)"]
+    assert etapes == ["Lecture de la boîte (rien n'y est modifié)", "Relances proposées (brouillons, rien n'est envoyé)",
+                      "Candidatures faites ailleurs (accusés, libellé « À rattacher »)"]
 
 
 # ─── Pages et routes ─────────────────────────────────────────────────────────

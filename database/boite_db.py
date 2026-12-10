@@ -113,6 +113,21 @@ def charger_index(user_id: int) -> dict:
                 if not c["envoye_le"] or v["envoye_le"] > c["envoye_le"]:
                     c["envoye_le"] = v["envoye_le"]
         connus = {r for (r,) in db.query(ReponseMail.message_id).filter_by(user_id=user_id)}
+        # Candidatures externes (D269) : domaines des mails qui leur sont rattachés
+        from database.externes_db import NOTE_EXTERNE
+        for e, m in lignes:
+            c = candidatures[(e.id, m.mode)]
+            c["externe"] = (m.mail_note or "") == NOTE_EXTERNE
+            c["plateforme"] = m.plateforme or ""
+            c["domaines"] = []
+        externes = {k for k, c in candidatures.items() if c["externe"]}
+        if externes:
+            for eid, mode, exp in db.query(ReponseMail.entreprise_id, ReponseMail.mode, ReponseMail.expediteur).filter(
+                    ReponseMail.user_id == user_id, ReponseMail.entreprise_id.in_({k[0] for k in externes})):
+                c = candidatures.get((eid, mode))
+                dom = exp.rpartition("@")[2].lower() if exp and "@" in exp else ""
+                if c is not None and c["externe"] and dom and dom not in c["domaines"]:
+                    c["domaines"].append(dom)
         return {"envois": envois, "candidatures": list(candidatures.values()), "reponses_connues": connus}
     finally:
         db.close()

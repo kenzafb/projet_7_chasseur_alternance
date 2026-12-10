@@ -157,6 +157,10 @@ export const api = {
   majStatut:         (id, s)   => post("/api/maj_statut", { id, statut: s }),
   offreVue:          (id)      => post("/api/offre/vue", { id }),
   postuler:          (id, corps) => post("/api/offre/postuler", { id, ...corps }),
+  externes:          () => get("/api/externes"),
+  externeConfirmer:  corps => post("/api/externes/confirmer", corps),
+  externeIgnorer:    id => post("/api/externes/ignorer", { id }),
+  externesDepuis:    date => post("/api/externes/depuis", { date }),
   desarchiver:       (id)      => post("/api/offre/archivage", { id, desarchiver: true }),
   changerRaison:     (id, r)   => post("/api/offre/archivage", { id, raison: r }),
   sauvegarder:       (payload) => post("/api/sauvegarder", payload),
@@ -200,6 +204,7 @@ export const api = {
 
   // Spontanées
   postuleLba:      (id, date) => post("/api/spontanees/postule_lba", { id, date }),
+  postule:         (id, date, lien) => post("/api/spontanees/postule", { id, date, lien }),
   // Suivi unique des candidatures (offres postulées et spontanées, D107)
   suivi:         ()           => get("/api/suivi"),
   accueil:       ()           => get("/api/accueil"),

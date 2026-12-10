@@ -407,6 +407,9 @@ def _entreprise_vers_dict(e, m, ailleurs=()) -> dict:
         "mail_envoye_le": en_texte(m.mail_envoye_le, JOUR_HEURE),
         "mail_destinataires": list(m.mail_destinataires or []),
         "mail_note":      m.mail_note or "",
+        "plateforme":     m.plateforme or "",
+        "poste":          m.poste or "",
+        "lien_candidature": m.lien_candidature or "",
         "historique":     bool(m.historique),
         "statut_suivi":   m.statut_suivi or "envoye",
         # Adresse donnée par l'entreprise (D247) : à viser une fois, en réponse au fil
