@@ -9,7 +9,11 @@ Dans l'ordre :
   2. adresse exacte de l'expéditeur parmi les adresses d'une candidature
      envoyée au plus BOITE_FENETRE_JOURS (90) jours avant ;
   3. domaine de l'expéditeur (ou sous-domaine) égal à celui d'une adresse
-     contactée dans la même fenêtre, sauf messagerie grand public.
+     contactée dans la même fenêtre, sauf messagerie grand public ;
+  4. candidature externe (D269) : domaine de l'expéditeur égal à celui d'un
+     mail déjà rattaché à elle ; sur le domaine commun d'une plateforme
+     (myworkday.com, softy.pro...), il faut en plus le nom de l'entreprise
+     (nom de l'expéditeur, objet, adresse).
 Plusieurs candidatures possibles (deux entreprises, ou la même dans deux
 modes) : « ambigu », jamais de choix au hasard. Un bounce se rattache par le
 Message-ID de l'original qu'il contient, sinon par l'adresse en échec
@@ -82,7 +86,33 @@ class Rattacheur:
         r = self.par_ids(mail.ids_cites(msg))
         if r["statut"] != AUCUN:
             return r
-        return self.par_adresse(mail.adresse(msg.get("From")), mail.date(msg))
+        r = self.par_adresse(mail.adresse(msg.get("From")), mail.date(msg))
+        if r["statut"] != AUCUN:
+            return r
+        return self.par_externe(msg)
+
+    def par_externe(self, msg) -> dict:
+        """Candidature externe (D269) : même domaine que ses mails, et même entreprise sur une plateforme commune."""
+        from boite import confirmations
+        from boite.externes import nom_expediteur
+        from database.externes_db import cle_nom, memes_noms
+        adr = mail.adresse(msg.get("From"))
+        dom = mail.domaine(adr)
+        if not dom or mail.grand_public(dom):
+            return self._resultat([], "")
+        recu = mail.date(msg)
+        proches = [c for c in self.candidatures.values()
+                   if c.get("externe") and dom in c.get("domaines", ()) and self._dans_la_fenetre(c, recu)]
+        if not proches:
+            return self._resultat([], "")
+        commun = bool(confirmations.plateforme(adr)) and not confirmations._sous_domaine(adr)
+        if commun:
+            nom, objet = nom_expediteur(msg), mail.objet(msg)
+            extraite, _ = confirmations.entreprise(nom, adr, objet)
+            lu = cle_nom(f"{nom} {objet} {adr.partition('@')[0]}")
+            proches = [c for c in proches if memes_noms(c["nom"], extraite)
+                       or (len(cle_nom(c["nom"])) >= 3 and cle_nom(c["nom"]) in lu)]
+        return self._resultat(proches, "externe")
 
     def rattacher_bounce(self, infos: dict, recu_le) -> dict:
         """Bounce lu en entier (mail.lire_bounce) : original cité, sinon

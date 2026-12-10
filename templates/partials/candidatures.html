@@ -36,6 +36,9 @@
       <button type="button" class="btn btn--sm btn--primary" data-boite-actualiser>Actualiser la boîte</button>
     </div>
     <p class="cand-barre__aide">Lit les réponses à tes candidatures, met à jour leur statut et propose les relances. La boîte n'est pas modifiée, sauf les libellés Gmail s'ils sont activés. Rien n'est envoyé.</p>
+    <!-- Date de départ des accusés de réception proposés (D269) -->
+    <label class="filtre filtre--ligne"><span>Candidatures faites ailleurs : accusés reçus depuis le</span>
+      <input type="date" data-externes-depuis></label>
     <div class="boite__etat" data-boite-etat role="status" aria-live="polite"></div>
   </section>
 
@@ -46,6 +49,10 @@
     <summary class="rep-bloc__titre">À traiter <span class="colonne__nombre" data-a-traiter-nombre>0</span></summary>
     <label class="filtre filtre--ligne"><input type="checkbox" data-a-traiter-tous> <span>Tous les modes</span></label>
     <ul class="rep-liste" data-list="a-traiter"></ul>
+    <!-- Candidatures faites ailleurs (D269) : accusés, suites, libellé « Chasseur/À rattacher » ; rien n'est créé sans confirmation -->
+    <h3 class="rep-bloc__titre" data-externes-titre hidden>Candidatures faites ailleurs</h3>
+    <p class="cand-barre__aide" data-externes-aide hidden>Repérées dans ta boîte par l'objet du mail (accusé de réception, refus, suite) ou par le libellé Gmail « Chasseur/À rattacher ». Vérifie, corrige, puis confirme : rien n'est créé avant.</p>
+    <ul class="rep-liste" data-list="externes"></ul>
     <h3 class="rep-bloc__titre" data-relances-titre hidden>Relances proposées</h3>
     <p class="cand-barre__aide" data-rep-relances-aide hidden></p>
     <ul class="rep-liste" data-list="relances"></ul>

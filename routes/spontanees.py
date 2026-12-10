@@ -88,6 +88,35 @@ def api_spontanees_postule_lba(body: dict = Body(...), user: User = Depends(util
     return {"ok": True, "date": jour.isoformat()}
 
 
+@router.post("/api/spontanees/postule")
+def api_spontanees_postule(body: dict = Body(...), user: User = Depends(utilisateur_requis),
+                           mode: str = Depends(mode_requis)):
+    """« J'ai postulé » sur une entreprise, hors de l'application (D269) :
+    elle passe « Envoyée » à la date donnée (jour de Paris, aujourd'hui par
+    défaut, jamais dans le futur), avec le lien facultatif du site, et entre
+    dans le suivi. Aucun mail, aucune relance par mail."""
+    from datetime import datetime, time
+    from database.dates import fuseau_affichage, maintenant_affichage
+    from database.externes_db import marquer_postule
+    from shared.liens import lien_http
+    from shared.stage import lire_date
+    jour = lire_date(str(body.get("date") or ""), "Date de candidature") or maintenant_affichage().date()
+    if jour > maintenant_affichage().date():
+        raise ErreurUtilisateur("La date de candidature ne peut pas être dans le futur.")
+    lien = str(body.get("lien") or "").strip()[:2000]
+    if lien and not lien_http(lien):
+        raise ErreurUtilisateur("Le lien doit commencer par http:// ou https://.")
+    try:
+        ident = int(body.get("id"))
+    except (TypeError, ValueError):
+        raise ErreurUtilisateur("Entreprise introuvable.") from None
+    instant = datetime.combine(jour, time(12), tzinfo=fuseau_affichage())
+    if not marquer_postule(user.id, ident, instant, lien, mode=mode):
+        return JSONResponse({"erreur": "Entreprise introuvable dans ce mode, ou candidature déjà envoyée."},
+                            status_code=404)
+    return {"ok": True, "date": jour.isoformat()}
+
+
 def _adresses_invalides(stats: dict, user_id: int, mode: str):
     """Adresse retenue invalidée par un bounce définitif (D229) : l'interface
     montre l'adresse réellement visée (le secours) et sa raison, comme

@@ -29,6 +29,7 @@ _CHAMPS = [
     "points_faibles", "resume_analyse", "lettre", "email_candidature",
     "objet_email", "statut", "raison_archivage", "date_trouvee", "date_candidature", "notes", "vue",
     "marques", "code_rome", "hors_sujet_car", "latitude", "longitude", "precision_lieu",
+    "lien_candidature",
 ]
 # Colonnes DateTime, échangées avec l'app sous forme "AAAA-MM-JJ"
 _DATES = {"date_trouvee", "date_candidature"}

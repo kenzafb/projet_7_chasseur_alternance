@@ -108,6 +108,8 @@ def test_inventaire_des_routes_du_mode():
                     "/api/spontanees/stop", "/api/spontanees/campagne",
                     "/api/spontanees/campagne/lancer", "/api/spontanees/campagne/arreter",   # modes dans le corps (D266)
                     "/api/boite/actualiser", "/api/boite/etat",                              # tous modes (D266)
+                    "/api/externes", "/api/externes/confirmer", "/api/externes/ignorer",     # tous modes,
+                    "/api/externes/depuis",                                                  # mode dans le corps (D269)
                     "/api/spontanees/valider", "/api/analyse/stop",
                     "/api/spontanees/valider_adresse", "/api/spontanees/rejeter_adresse",
                     "/api/spontanees/destinataire",

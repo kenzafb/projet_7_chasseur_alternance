@@ -2,7 +2,7 @@
    suivi_reponses.js — réponses, relances, statistiques et boîte, dans le
    suivi des candidatures (D266, ancien onglet Réponses D229)
    Bloc « À traiter » : réponses à trier, actions à faire (D236), brouillons
-   de réponse, relances proposées (D238). Sur chaque carte : la réponse
+   de réponse, candidatures faites ailleurs (D269), relances proposées (D238). Sur chaque carte : la réponse
    reçue. Statistiques repliées (D239). « Actualiser la boîte » : relevé en
    arrière-plan, avancement, résumé. Rien ne part sans un clic.
    ============================================================================ */
@@ -24,6 +24,9 @@ const STATS = [["scrapees", "Scrapées"], ["avec_email", "Avec email"], ["contac
 
 let _gmail = false;
 let _relances = [];
+let _externes = { propositions: [], existantes: [] };
+const MODES_CAND = ["alternance", "stage", "job"];
+const STATUTS_PROPOSABLES = ["envoye", "entretien", "a_repondre", "reponse", "acceptee", "refus"];
 const chip = ([texte, couleur]) => `<span class="chip chip--${couleur}">${esc(texte)}</span>`;
 
 function message(texte) {
@@ -95,13 +98,72 @@ function carteRelance(r) {
   </li>`;
 }
 
+/* Candidature faite ailleurs (D269) : pré-remplie, modifiable ; créer ou rattacher, ou ignorer */
+function carteExterne(p) {
+  const options = (liste, choisi, libelle) => liste.map(v =>
+    `<option value="${esc(v)}"${v === choisi ? " selected" : ""}>${esc(libelle(v))}</option>`).join("");
+  const existantes = _externes.existantes.map(c =>
+    `<option value="${c.entreprise_id}|${esc(c.mode)}">${esc(c.nom)}${c.poste ? ` – ${esc(c.poste)}` : ""} (${esc(c.mode)}, ${esc(c.envoye_le)})</option>`).join("");
+  const tri = p.justification
+    ? `<p class="rep-carte__phrase">« ${esc(p.justification)} »${CATEGORIES[p.categorie] ? " " + chip(CATEGORIES[p.categorie]) : ""}</p>`
+    : p.raison_a_trier ? `<p class="rep-carte__note">Statut non déduit du mail : ${esc(p.raison_a_trier)}</p>` : "";
+  const qui = p.ecrit_par_moi ? `Mail que j'ai envoyé à ${esc(p.destinataires.join(", "))}`
+    : `${esc(p.nom_expediteur || "")} &lt;${esc(p.expediteur)}&gt;${p.plateforme ? ` · ${esc(p.plateforme)}` : ""}`;
+  return `<li class="rep-carte" data-externe="${p.id}">
+    <p class="rep-carte__tete">${chip([p.origine_texte, p.origine === "a_rattacher" ? "ambre" : "gris"])} <span>${esc(p.recu_le)}</span></p>
+    <p>${qui}</p>
+    <p>Objet : ${esc(p.objet)}</p>
+    ${tri}
+    <div class="rep-externe">
+      <label>Rattacher à <select data-ext-cible>
+        <option value="">Nouvelle candidature</option>${existantes}</select></label>
+      <label data-ext-nouvelle>Entreprise <input type="text" data-ext-entreprise maxlength="300" value="${esc(p.entreprise)}"></label>
+      <label data-ext-nouvelle>Poste <input type="text" data-ext-poste maxlength="300" value="${esc(p.poste)}" placeholder="facultatif"></label>
+      <label data-ext-nouvelle>Mode <select data-ext-mode>${options(MODES_CAND, p.mode || "job", m => m)}</select></label>
+      <label>Statut <select data-ext-statut>${options(STATUTS_PROPOSABLES, p.statut_propose, v => STATUTS[v] || v)}</select></label>
+    </div>
+    <div class="rep-carte__actions">
+      <button type="button" class="btn btn--sm btn--primary" data-ext-confirmer="${p.id}">Confirmer</button>
+      <button type="button" class="btn btn--sm" data-ext-ignorer="${p.id}">Ignorer</button>
+    </div>
+  </li>`;
+}
+
+function rendreExternes(bloc) {
+  const props = _externes.propositions;
+  bloc.querySelector("[data-externes-titre]").hidden = !props.length;
+  bloc.querySelector("[data-externes-aide]").hidden = !props.length;
+  bloc.querySelector('[data-list="externes"]').innerHTML = props.map(carteExterne).join("");
+  const depuis = document.querySelector("[data-externes-depuis]");
+  if (depuis && _externes.depuis) depuis.value = _externes.depuis;
+}
+
+async function confirmerExterne(b) {
+  const carte = b.closest("[data-externe]");
+  const cible = carte.querySelector("[data-ext-cible]").value;
+  const corps = { id: Number(b.dataset.extConfirmer), statut: carte.querySelector("[data-ext-statut]").value };
+  if (cible) {
+    const [eid, mode] = cible.split("|");
+    Object.assign(corps, { entreprise_id: Number(eid), mode_candidature: mode });
+  } else {
+    Object.assign(corps, { entreprise: carte.querySelector("[data-ext-entreprise]").value.trim(),
+      poste: carte.querySelector("[data-ext-poste]").value.trim(), mode_candidature: carte.querySelector("[data-ext-mode]").value });
+    if (!corps.entreprise) { message("Indique le nom de l'entreprise."); return false; }
+  }
+  const r = await api.externeConfirmer(corps);
+  message(r.cree ? "Candidature créée : elle est dans le tableau." : "Mail rattaché à la candidature.");
+  return true;
+}
+
 function rendreATraiter(reponses, relances, jours) {
   const bloc = document.querySelector("[data-a-traiter]");
   if (!bloc) return;
   const items = reponses.filter(aTraiter);
   _relances = relances.filter(r => r.etat === "proposee");
-  bloc.hidden = !items.length && !_relances.length;
-  bloc.querySelector("[data-a-traiter-nombre]").textContent = String(items.length + _relances.length);
+  const n = items.length + _relances.length + _externes.propositions.length;
+  bloc.hidden = !n;
+  bloc.querySelector("[data-a-traiter-nombre]").textContent = String(n);
+  rendreExternes(bloc);
   bloc.querySelector('[data-list="a-traiter"]').innerHTML = items.map(r => carteReponse(r)).join("");
   bloc.querySelector("[data-relances-titre]").hidden = !_relances.length;
   const aide = bloc.querySelector("[data-rep-relances-aide]");
@@ -137,8 +199,9 @@ export const ReponsesSuivi = {
   /* Réponses (ce mode, ou tous) et relances ; « À traiter » rendu. Retourne les réponses. */
   async charger() {
     const tous = Boolean(document.querySelector("[data-a-traiter-tous]")?.checked);
-    const [r, rel] = await Promise.all([api.reponses("", tous), api.relances(tous)]);
+    const [r, rel, ext] = await Promise.all([api.reponses("", tous), api.relances(tous), api.externes()]);
     _gmail = r.brouillons_gmail;
+    _externes = ext;
     rendreATraiter(r.reponses, rel.relances, rel.jours);
     if (document.querySelector("[data-rep-stats-bloc]")?.open) statistiques();
     return r.reponses;
@@ -151,6 +214,13 @@ export const ReponsesSuivi = {
     if (!page) return;
     page.addEventListener("change", async e => {
       if (e.target.matches("[data-a-traiter-tous]")) recharger();
+      if (e.target.matches("[data-ext-cible]")) {     // rattacher : entreprise, poste et mode viennent de la candidature
+        e.target.closest("[data-externe]").querySelectorAll("[data-ext-nouvelle]").forEach(l => { l.hidden = Boolean(e.target.value); });
+      }
+      if (e.target.matches("[data-externes-depuis]") && e.target.value) {
+        try { await api.externesDepuis(e.target.value); message("Date de départ enregistrée : prise en compte au prochain relevé."); }
+        catch (err) { message(err.message); }
+      }
       if (e.target.matches("[data-stats-depuis], [data-stats-jusqua]")) statistiques();
       if (e.target.matches("[data-action-rep]")) {
         try {
@@ -193,6 +263,13 @@ export const ReponsesSuivi = {
         } else if (b.dataset.relanceIgnorer) {
           await api.relanceIgnorer(Number(b.dataset.relanceIgnorer));
           message("Pas de relance pour cette entreprise.");
+          recharger();
+        } else if (b.dataset.extConfirmer) {
+          b.disabled = true;
+          try { if (await confirmerExterne(b)) recharger(); } finally { b.disabled = false; }
+        } else if (b.dataset.extIgnorer) {
+          await api.externeIgnorer(Number(b.dataset.extIgnorer));
+          message("Ignoré : il ne sera plus proposé.");
           recharger();
         } else if (b.dataset.rattacher) {
           await api.reponseRattacher(Number(b.dataset.rattacher), Number(b.dataset.eid), b.dataset.cmode);

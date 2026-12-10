@@ -136,6 +136,8 @@ def main(argv=None, fabrique=None) -> int:
         if resultat.get("brouillons") is not None:
             print(f"{resultat['brouillons']['deposes']} brouillon(s) de réponse déposé(s) dans Gmail (jamais envoyés), "
                   f"{resultat['brouillons']['deja_dans_gmail']} déjà présent(s).")
+        if (x := resultat.get("externes")) and x.get("proposees"):
+            print(f"{x['proposees']} candidature(s) faite(s) ailleurs proposée(s) (à confirmer dans Candidatures, « À traiter »).")
         print(f"{len(resultat['relances'])} relance(s) proposée(s) (rien n'est envoyé : à valider dans Candidatures, « À traiter »).")
         return 0
     finally:

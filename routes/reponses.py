@@ -174,3 +174,69 @@ def api_boite_etat(user: User = Depends(utilisateur_requis)):
     from routes import commun
     from shared.pipelines import BOITE
     return commun.pipelines.etat(BOITE, user.id)
+
+
+# ─── Candidatures faites ailleurs (D269) ──────────────────────────────────────
+class ConfirmationExterne(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: int
+    mode_candidature: str = Field(max_length=20)
+    entreprise: str = Field("", max_length=300)
+    poste: str = Field("", max_length=300)
+    statut: str = Field("", max_length=30)
+    entreprise_id: int | None = None          # rattacher à une candidature existante
+    lien: str = Field("", max_length=2000)
+
+
+class DateDepart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    date: str = Field(max_length=10)           # AAAA-MM-JJ
+
+
+@router.get("/api/externes")
+def api_externes(user: User = Depends(utilisateur_requis)):
+    """Propositions à confirmer ou ignorer, candidatures existantes, date de départ des accusés."""
+    from database.dates import en_texte
+    from database.externes_db import lire_propositions
+    from database.models import User as U
+    from database.connexion import SessionLocal
+    with SessionLocal() as db:
+        depuis = db.get(U, user.id).externes_depuis
+    return {**lire_propositions(user.id), "depuis": en_texte(depuis, "%Y-%m-%d") if depuis else ""}
+
+
+@router.post("/api/externes/confirmer")
+def api_externes_confirmer(body: ConfirmationExterne, user: User = Depends(utilisateur_requis)):
+    from database.externes_db import confirmer
+    try:
+        r = confirmer(user.id, body.id, entreprise=body.entreprise, poste=body.poste, mode=body.mode_candidature,
+                      statut=body.statut, entreprise_id=body.entreprise_id, lien=body.lien)
+    except ValueError as e:
+        return JSONResponse({"erreur": str(e)}, status_code=400)
+    return {"ok": True, **r}
+
+
+@router.post("/api/externes/ignorer")
+def api_externes_ignorer(body: ReponseId, user: User = Depends(utilisateur_requis)):
+    from database.externes_db import ignorer
+    if not ignorer(user.id, body.id):
+        return JSONResponse({"erreur": "Proposition introuvable ou déjà traitée"}, status_code=404)
+    return {"ok": True}
+
+
+@router.post("/api/externes/depuis")
+def api_externes_depuis(body: DateDepart, user: User = Depends(utilisateur_requis)):
+    """Date de départ des accusés proposés (jour de Paris, jamais dans le futur)."""
+    from datetime import datetime, time
+    from database.connexion import SessionLocal
+    from database.dates import fuseau_affichage, maintenant_affichage
+    from database.models import User as U
+    from shared.erreurs import ErreurUtilisateur
+    from shared.stage import lire_date
+    jour = lire_date(body.date, "Date de départ")
+    if jour is None or jour > maintenant_affichage().date():
+        raise ErreurUtilisateur("Date de départ invalide ou dans le futur.")
+    with SessionLocal() as db:
+        db.get(U, user.id).externes_depuis = datetime.combine(jour, time(0), tzinfo=fuseau_affichage())
+        db.commit()
+    return {"ok": True, "depuis": jour.isoformat()}

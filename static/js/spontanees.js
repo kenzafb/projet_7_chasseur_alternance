@@ -63,6 +63,19 @@ function boutonLba(e) {
     : `<a class="ent__lien" href="${esc(e.lba.url)}" target="_blank" rel="noopener">Voir sur La Bonne Alternance<span class="visuellement-cache"> (nouvel onglet)</span></a>`;
 }
 
+/* « J'ai postulé » hors de l'application (D269) : site carrières, plateforme, sur place ;
+   lien facultatif. L'entreprise passe « Envoyée » et entre dans le suivi, sans mail ni relance. */
+function postuleAilleurs(e, onglet) {
+  if (e.lba?.formulaire) return "";      // son propre « J'ai postulé » (D130)
+  const lien = onglet === "carrieres" ? lienSur(e.carrieres) : "";
+  return `<details class="ent__postule"><summary>J'ai postulé ailleurs</summary>
+    <div class="ent__actions">
+      <label class="volet__date"><span>le</span><input type="date" data-postule-date value="${aujourdhui()}" max="${aujourdhui()}" aria-label="Date de candidature"></label>
+      <label class="volet__date"><span>lien (facultatif)</span><input type="url" data-postule-lien value="${esc(lien)}" placeholder="https://…" aria-label="Lien du site où tu as postulé"></label>
+      <button type="button" class="btn btn--sm" data-postule="${e.id}">J'ai postulé</button>
+    </div></details>`;
+}
+
 /* Onglet d'une entreprise à contacter : email validé, formulaire LBA, site carrières,
    adresse à valider (liste de son onglet : aValider), ou rien */
 const ongletDe = e => e.email ? "pretes" : e.destinataire?.toutes_invalides ? "aucun" : e.lba?.formulaire ? "lba" : lienSur(e.carrieres) ? "carrieres"
@@ -113,6 +126,7 @@ function ligne(e) {
         ${boutonLba(e)}
         ${onglet === "carrieres" ? `<div class="ent__actions"><a class="btn btn--sm" href="${esc(lienSur(e.carrieres))}" target="_blank" rel="noopener">Postuler sur leur site carrières<span class="visuellement-cache"> (nouvel onglet)</span></a></div>` : ""}
         ${formulaire}
+        ${postuleAilleurs(e, onglet)}
       </div>
     </li>`;
 }
@@ -549,15 +563,20 @@ export const Spontanees = {
       });
       this._brancheValider = true;
     }
-    // « J'ai postulé » après une candidature sur La Bonne Alternance (D130)
+    // « J'ai postulé » après une candidature sur La Bonne Alternance (D130) ou ailleurs (D269)
     if (!this._branchePostule) {
       document.querySelector('[data-list="spontanees"]')?.addEventListener("click", async e => {
-        const bouton = e.target.closest("[data-lba-postule]");
+        const bouton = e.target.closest("[data-lba-postule], [data-postule]");
         if (!bouton) return;
-        const date = bouton.parentElement.querySelector("[data-lba-date]")?.value;
+        const zone = bouton.parentElement;
         bouton.disabled = true;
         try {
-          await api.postuleLba(parseInt(bouton.dataset.lbaPostule, 10), date);
+          if (bouton.dataset.postule) {    // ailleurs (D269), lien facultatif
+            await api.postule(parseInt(bouton.dataset.postule, 10), zone.querySelector("[data-postule-date]")?.value,
+                              zone.querySelector("[data-postule-lien]")?.value || "");
+          } else {
+            await api.postuleLba(parseInt(bouton.dataset.lbaPostule, 10), zone.querySelector("[data-lba-date]")?.value);
+          }
           document.dispatchEvent(new Event("candidatures:maj"));
           this.charger();
         } catch (err) {

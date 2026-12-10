@@ -66,6 +66,8 @@ def criteres(index: dict, depuis, mon_adresse: str) -> tuple[list[str], list[str
             continue
         for a in c["adresses"]:
             expediteurs.add(a if mail.grand_public(a) else mail.domaine(a))
+        for d in c.get("domaines", ()):     # candidatures externes (D269) : domaines de leurs mails
+            expediteurs.add(d)
     termes += [f"FROM {chaine(x)}" for x in sorted(x for x in expediteurs if x)]
     termes += [f"FROM {chaine('mailer-daemon')}", f"FROM {chaine('postmaster')}"]
     return prefixe, termes

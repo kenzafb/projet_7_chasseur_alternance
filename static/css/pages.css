@@ -717,6 +717,13 @@
 .rep-carte__phrase { margin: 6px 0; font-style: italic; }
 .rep-carte__brouillon { width: 100%; min-height: 140px; font: inherit; margin-top: 6px; }
 .rep-carte__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* Candidature faite ailleurs (D269) : champs pré-remplis, modifiables */
+.rep-externe { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
+.rep-externe label { display: flex; flex-direction: column; gap: 2px; font-size: .9em; }
+.rep-externe label[hidden] { display: none; }
+.rep-externe input[type="text"] { min-width: 14em; }
+.ent__postule { margin-top: 6px; }
+.ent__postule summary { cursor: pointer; font-size: .9em; }
 .rep-carte__note { color: var(--attention, #a60); margin: 6px 0; }
 .rep-bloc { margin: 0 0 16px; }
 .rep-bloc__titre { font-size: 1.05rem; margin: 12px 0 8px; }

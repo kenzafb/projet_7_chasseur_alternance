@@ -27,6 +27,7 @@ from routes import commun
 from routes.analyse import analyse_automatique
 from routes.commun import OffreId, limite_appliquee, mode_requis, routeur_prive
 from shared import config
+from shared.liens import lien_http
 from shared.erreurs import ErreurUtilisateur, exiger_profil
 from shared.modes import get_mode
 from shared.pipelines import ANALYSE, RECHERCHE, SPONTANEES
@@ -66,6 +67,7 @@ class Postuler(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     date: str | None = Field(None, max_length=10)   # AAAA-MM-JJ
     annuler: bool = False
+    lien: str | None = Field(None, max_length=2000)   # page où la candidature a été déposée (D269), facultatif
 
 class Sauvegarde(BaseModel):
     id: str
@@ -228,7 +230,8 @@ def api_offre_postuler(body: Postuler, user: User = Depends(utilisateur_requis),
     if not offre:
         return JSONResponse({"erreur": "Offre introuvable"}, status_code=404)
     if body.annuler:
-        modifier_candidature(user.id, body.id, {"statut": "nouveau", "date_candidature": None}, mode=mode)
+        modifier_candidature(user.id, body.id, {"statut": "nouveau", "date_candidature": None,
+                                                "lien_candidature": ""}, mode=mode)
         return {"ok": True, "statut": "nouveau", "date_candidature": ""}
     jour = lire_date(body.date, "Date de candidature") or maintenant_affichage().date()
     if jour > maintenant_affichage().date():
@@ -236,8 +239,13 @@ def api_offre_postuler(body: Postuler, user: User = Depends(utilisateur_requis),
     # Midi, heure de Paris : le jour reste le même une fois converti en UTC
     instant = datetime.combine(jour, time(12), tzinfo=fuseau_affichage())
     statut = offre.get("statut") if offre.get("statut") in STATUTS_POSTULEE else "envoye"
-    modifier_candidature(user.id, body.id, {"statut": statut, "date_candidature": instant,
-                                            "raison_archivage": ""}, mode=mode)
+    modifs = {"statut": statut, "date_candidature": instant, "raison_archivage": ""}
+    if body.lien is not None:
+        lien = body.lien.strip()
+        if lien and not lien_http(lien):
+            raise ErreurUtilisateur("Le lien doit commencer par http:// ou https://.")
+        modifs["lien_candidature"] = lien
+    modifier_candidature(user.id, body.id, modifs, mode=mode)
     return {"ok": True, "statut": statut, "date_candidature": jour.isoformat()}
 
 @router.post("/api/offre/vue")

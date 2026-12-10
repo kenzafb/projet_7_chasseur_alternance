@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 
 from database.connexion import SessionLocal, engine
 from database.dedup_db import lire_emails_contactes
-from database.models import (Base, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
+from database.models import (Base, PropositionExterne, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
                              DomaineMx, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, LibelleGmail, OffreVue, Profil, Trajet,
                              Relance, ReponseMail)
 from scripts import remettre_a_zero
@@ -19,7 +19,7 @@ from shared import config
 
 MODES = ("alternance", "job", "stage")
 EFFACEES = ("campagnes", "candidatures", "entreprises", "entreprises_modes", "offres_vues", "envois", "reponses",
-            "historique_statuts", "relances")
+            "historique_statuts", "relances", "propositions_externes")
 
 
 def remplir(user_id: int):
@@ -64,6 +64,8 @@ def remplir(user_id: int):
                     EtatAdresse(user_id=user_id, email="morte@acme.fr", etat="invalide", code="5.1.1",
                                 raison="inexistante"),
                     Relance(user_id=user_id, entreprise_id=e.id, mode="stage", destinataire="rh@acme.fr"),
+                    PropositionExterne(user_id=user_id, message_id=f"<p{user_id}@x>", origine="accuse",
+                                       recu_le=instant, entreprise_id=e.id, cree_le=instant),
                     LibelleGmail(user_id=user_id, message_id=f"<r{user_id}@x>", libelle="Chasseur/Stage/Bounce",
                                  archive=True),
                     DomaineMx(domaine=f"acme{user_id}.fr", etat="valide", verifie_le=instant),
