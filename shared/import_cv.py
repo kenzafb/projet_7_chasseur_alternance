@@ -130,9 +130,13 @@ def extraire_texte(nom_fichier: str, contenu: bytes) -> str:
 # ─── 2. Rangement par l'IA locale ────────────────────────────────────────────
 
 def ia_locale(url: str) -> bool:
-    """Serveur d'IA sur cette machine ou le réseau local : le CV ne sort pas."""
+    """Serveur d'IA sur cette machine ou le réseau local : le CV ne sort pas.
+    Un nom sans point (service « ollama » de compose, D272) ne peut pas
+    désigner un serveur d'Internet : local aussi."""
     hote = (urlsplit(url).hostname or "").lower()
     if hote in ("localhost", "") or hote.endswith(".local") or hote.endswith(".localhost"):
+        return True
+    if "." not in hote and ":" not in hote:
         return True
     try:
         ip = ipaddress.ip_address(hote)

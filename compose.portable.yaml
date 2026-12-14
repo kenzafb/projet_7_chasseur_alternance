@@ -1,0 +1,25 @@
+# Essai sur le portable seulement (D272), jamais sur la tour.
+#   docker compose -f compose.yaml -f compose.portable.yaml up -d --build
+# - le service ollama lit les modèles déjà téléchargés par l'Ollama de
+#   l'hôte, en lecture seule, au lieu de les retélécharger (9 Go) ;
+# - la boîte n'est que lue : ni brouillons ni libellés Gmail, quel que soit
+#   le fichier d'environnement ; jamais de campagne planifiée.
+x-essai: &essai
+  BOITE_BROUILLONS_GMAIL: "false"
+  BOITE_LIBELLES_GMAIL: "false"
+  PLANIFICATEUR_CAMPAGNE: ""
+  CAMPAGNE_VALIDATION: interface
+
+services:
+  app:
+    environment: *essai
+  planificateur:
+    environment: *essai
+  ollama:
+    volumes:
+      - /usr/share/ollama/.ollama/models:/root/.ollama/models:ro
+    environment:
+      OLLAMA_NOPRUNE: "1"
+    # SELinux (Fedora) : sans changer l'étiquette du dossier de l'hôte
+    security_opt:
+      - label=disable

@@ -1,4 +1,6 @@
 [Unit]
+# Installation à la main seulement : dans le conteneur, le service « planificateur »
+# de compose.yaml le remplace (D272) ; le désactiver sur le portable après le passage à la tour.
 Description=Chasseur : relevé de la boîte de réception (réponses, relances proposées, D229 et D240)
 Documentation=file:%h/Bureau/workspace/chasseur/docs/DECISIONS.md
 # Lancé par chasseur-boite.timer, toutes les heures du lundi au vendredi de 8 h à 18 h. Installation (une fois) :

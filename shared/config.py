@@ -41,6 +41,17 @@ LETTRES_PDF_DIR = _dossier("LETTRES_PDF_DIR", DATA_DIR / "lettres_pdf")   # D197
 VERROUS_DIR     = DATA_DIR / "verrous"   # verrous entre l'application et la campagne (D213)
 QUOTAS_DIR      = DATA_DIR / "quotas"    # appels comptés par jour et par source (Jooble, D223)
 LETTRES_PDF_ANCIEN = BASE_DIR / "lettres_pdf"                              # défaut avant D197
+
+# Sauvegardes de la base faites par l'application (relevé, migration, D272).
+# Rotation : les SAUVEGARDES_GARDEES dernières, plus les sauvegardes protégées
+# (avant migration, avant restauration), jamais supprimées.
+SAUVEGARDES_GARDEES = 14
+
+
+def dossier_sauvegardes() -> Path:
+    """SAUVEGARDES_DIR (conteneur : un volume à part de celui des données),
+    sinon DATA_DIR/sauvegardes ; relu à chaque appel."""
+    return _dossier("SAUVEGARDES_DIR", DATA_DIR / "sauvegardes")
 TEMPLATES_DIR   = BASE_DIR / "templates"
 STATIC_DIR      = BASE_DIR / "static"
 

@@ -20,6 +20,7 @@ Toutes les variables se règlent dans le fichier `.env`, copié depuis `.env.exa
 | `DATA_DIR` | Dossier des données : base par défaut et pièces jointes. Chemin relatif : depuis la racine du projet. | `data/` |
 | `UPLOADS_DIR` | Pièces jointes envoyées par les utilisateurs (CV...). | `DATA_DIR/uploads` |
 | `LETTRES_PDF_DIR` | PDF des lettres de motivation générées (avant le ménage : `lettres_pdf/` à la racine, `scripts/deplacer_lettres_pdf.py` pour déplacer les fichiers). | `DATA_DIR/lettres_pdf` |
+| `SAUVEGARDES_DIR` | Sauvegardes de la base faites par l'application : avant l'écriture d'un relevé, avant une migration, avant une restauration (D272). Les 14 dernières sont gardées ; celles d'avant migration ou restauration ne sont jamais supprimées. Dans le conteneur, un volume à part, imposé par `compose.yaml`. | `DATA_DIR/sauvegardes` |
 
 La base, `UPLOADS_DIR` et `LETTRES_PDF_DIR` sont à sauvegarder ensemble. La base est en mode WAL (D213) : la copier application et campagne arrêtées, ou avec `sqlite3 data/chasseur_v2.db ".backup copie.db"`.
 
@@ -88,3 +89,13 @@ Voir [CAMPAGNE.md](CAMPAGNE.md). Une valeur illisible empêche la campagne de d�
 | `CAMPAGNE_ENTREPRISES_MAX_MODE` | Entreprises examinées au plus, par mode et par campagne, indépendamment du plafond d'entreprises du profil (D226). Remplace `CAMPAGNE_MAX_ENTREPRISES`, refusée. | `150` |
 | `CAMPAGNE_OFFRES_DUREE_MAX` | Minutes accordées, au début de chaque campagne, à la recherche et à l'analyse des offres de chaque mode (D249) ; au bout, la campagne passe aux candidatures spontanées et le reste de l'analyse se fera à la campagne suivante. `0` : pas d'étape « offres ». | `30` |
 | `CAMPAGNE_ENVOI_PARALLELE` | `oui` : un mode validé part tout de suite, dans un fil à part, pendant la préparation des modes suivants (un seul envoi à la fois, D230) ; `non` : les envois attendent la fin de toutes les préparations. | `oui` |
+
+## Planificateur du conteneur
+
+Service `planificateur` de `compose.yaml` (D272, `docs/HEBERGEMENT.md`) : il remplace les minuteurs systemd. Relevé de la boîte toutes les heures pleines, 24 h sur 24, pour chaque compte qui a un compte d'envoi configuré, l'un après l'autre.
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `PLANIFICATEUR_CAMPAGNE` | Heure de la campagne automatique, `HH:MM`, du lundi au vendredi (`FUSEAU_AFFICHAGE`), compte par compte. Vide ou invalide : jamais lancée. | vide |
+| `PLANIFICATEUR_CAMPAGNE_MODES` | Modes de la campagne planifiée, dans l'ordre, séparés par des virgules. | `stage,job` |
+| `PLANIFICATEUR_CAMPAGNE_CIBLE` | Entreprises prêtes par mode, pour la campagne planifiée. | `30` |

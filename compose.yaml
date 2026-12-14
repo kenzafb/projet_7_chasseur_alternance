@@ -1,0 +1,84 @@
+# Chasseur dans des conteneurs (D272, docs/HEBERGEMENT.md).
+#   docker compose up -d --build
+# Fichier d'environnement : .env à côté de ce fichier (jamais dans l'image),
+# ou un autre par CHASSEUR_ENV=chemin/vers/fichier.
+# Joignable seulement depuis la machine (127.0.0.1:5002) ; de l'extérieur,
+# par Tailscale (tailscale serve), jamais en ouvrant un port.
+
+x-chasseur: &chasseur
+  build:
+    context: .
+    args:
+      UID: ${CHASSEUR_UID:-1000}
+      GID: ${CHASSEUR_GID:-1000}
+  image: chasseur:local
+  env_file: ${CHASSEUR_ENV:-.env}
+  environment:
+    # Ces valeurs l'emportent sur le fichier d'environnement : chemins du
+    # conteneur, IA du service ollama
+    DATA_DIR: /donnees
+    SAUVEGARDES_DIR: /sauvegardes
+    DATABASE_URL: ""
+    UPLOADS_DIR: ""
+    LETTRES_PDF_DIR: ""
+    IA_BASE_URL: http://ollama:11434
+    CHASSEUR_DEV: "false"
+  volumes:
+    - donnees:/donnees
+    - sauvegardes:/sauvegardes
+  init: true
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  app:
+    <<: *chasseur
+    command: ["app"]
+    # Un seul processus uvicorn (états des traitements en mémoire) : jamais
+    # de « scale » ni de --workers. Port sur 127.0.0.1 seulement.
+    ports:
+      - "127.0.0.1:${CHASSEUR_PORT:-5002}:5002"
+    depends_on:
+      - ollama
+    stop_grace_period: 30s
+
+  planificateur:
+    <<: *chasseur
+    command: ["planificateur"]
+    # Relevé horaire des comptes, l'un après l'autre ; campagne désactivée
+    # sauf PLANIFICATEUR_CAMPAGNE=HH:MM. Attend que l'app ait migré la base.
+    depends_on:
+      app:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    healthcheck:
+      disable: true
+    # Comme MemoryMax=2G de l'ancien chasseur-boite.service
+    mem_limit: 2g
+    # Une campagne en cours s'arrête proprement (comme TimeoutStopSec=120)
+    stop_grace_period: 2m
+
+  ollama:
+    image: ollama/ollama:0.40.3
+    environment:
+      # Un modèle chargé et une requête à la fois : la mémoire est limitée,
+      # les traitements de tous les comptes se mettent en file
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: 10m
+      # Mêmes réglages que l'installation du portable (mémoire du contexte réduite)
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+    volumes:
+      - ollama:/root/.ollama
+    # Pas de port publié : seuls app et planificateur l'appellent
+    restart: unless-stopped
+
+volumes:
+  donnees:
+  sauvegardes:
+  ollama:
