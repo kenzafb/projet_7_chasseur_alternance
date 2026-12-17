@@ -7,8 +7,13 @@ docs/HEBERGEMENT.md, « Restaurer une sauvegarde »).
     python scripts/restaurer_base.py /sauvegardes/chasseur_v2_avant_boite_20261214-140001.db
     python scripts/restaurer_base.py FICHIER --appliquer
 
-Sans --appliquer : vérifie la sauvegarde (intégrité SQLite, migration) et
-dit ce qui serait fait, sans rien écrire.
+Sans --appliquer : vérifie la sauvegarde (intégrité SQLite, migration,
+nombre de comptes) et dit ce qui serait fait, sans rien écrire.
+
+La sauvegarde est ouverte en lecture seule immuable (mode=ro&immutable=1) :
+une base en mode WAL se lit alors aussi sur un montage en lecture seule
+(:ro), où SQLite ne peut pas créer son fichier -shm. Un journal -wal non
+vide à côté d'elle serait ignoré : refus dans ce cas.
 
 Avec --appliquer, application et planificateur arrêtés :
   1. refus si un verrou est tenu (relevé, campagne, envoi en cours) ;
@@ -36,13 +41,31 @@ class SauvegardeInvalide(Exception):
     pass
 
 
+def ouvrir_lecture(fichier: Path) -> sqlite3.Connection:
+    """Connexion en lecture seule immuable : rien n'est écrit à côté du
+    fichier (ni -shm ni -wal), même pour une base en mode WAL."""
+    wal = fichier.with_name(fichier.name + "-wal")
+    if wal.exists() and wal.stat().st_size > 0:
+        raise SauvegardeInvalide(
+            f"{fichier} : journal {wal.name} non vidé à côté, il serait ignoré. Refaire la copie "
+            "par l'API de sauvegarde de SQLite (docs/HEBERGEMENT.md).")
+    return sqlite3.connect(fichier.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+
+
+def nombre_comptes(con: sqlite3.Connection) -> int | None:
+    try:
+        return con.execute("SELECT count(*) FROM users").fetchone()[0]
+    except sqlite3.OperationalError:
+        return None
+
+
 def verifier(fichier: Path) -> str | None:
     """Migration de la sauvegarde (None si inconnue) ; SauvegardeInvalide si
     le fichier n'est pas une base SQLite intègre."""
     if not fichier.is_file():
-        raise SauvegardeInvalide(f"{fichier} : fichier absent.")
+        raise SauvegardeInvalide(f"{fichier} : fichier absent ou illisible.")
     try:
-        con = sqlite3.connect(f"file:{fichier}?mode=ro", uri=True)
+        con = ouvrir_lecture(fichier)
         try:
             resultat = con.execute("PRAGMA integrity_check").fetchone()[0]
             if resultat != "ok":
@@ -65,13 +88,15 @@ def restaurer(fichier: Path, base: Path, journal=print) -> Path | None:
     if avant:
         journal(f"Base actuelle sauvegardée : {avant}")
     base.parent.mkdir(parents=True, exist_ok=True)
-    src, dst = sqlite3.connect(f"file:{fichier}?mode=ro", uri=True), sqlite3.connect(base)
+    src, dst = ouvrir_lecture(fichier), sqlite3.connect(base)
     try:
         src.backup(dst)
+        comptes = nombre_comptes(dst)
     finally:
         dst.close()
         src.close()
-    journal(f"Base remplacée par {fichier}.")
+    base.chmod(0o600)
+    journal(f"Base remplacée par {fichier} ({comptes if comptes is not None else '?'} compte(s)).")
     return avant
 
 
@@ -92,7 +117,13 @@ def main(argv=None) -> int:
     if args.fichier.resolve() == base.resolve():
         print("❌ C'est la base actuelle.", file=sys.stderr)
         return 1
-    print(f"Sauvegarde intègre, migration {revision or 'inconnue'} ; base visée : {base}")
+    con = ouvrir_lecture(args.fichier)
+    try:
+        comptes = nombre_comptes(con)
+    finally:
+        con.close()
+    print(f"Sauvegarde intègre, migration {revision or 'inconnue'}, "
+          f"{comptes if comptes is not None else '?'} compte(s) ; base visée : {base}")
     if not args.appliquer:
         print("Lecture seule : rien n'est écrit. Relance avec --appliquer, application et planificateur arrêtés.")
         return 0

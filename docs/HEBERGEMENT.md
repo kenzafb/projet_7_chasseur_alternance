@@ -112,22 +112,66 @@ echo "CHASSEUR_UID=$(id -u)" >> .env
 echo "CHASSEUR_GID=$(id -g)" >> .env
 ```
 
-### 4. Construire et lancer
+### 4. Construire, puis les modèles de l'IA
 
 ```bash
-docker compose up -d --build
+docker compose build
+docker compose up -d ollama
+docker compose exec ollama ollama pull ministral-3:3b    # une fois, environ 9 Go en tout
+docker compose exec ollama ollama pull ministral-3:8b
+```
+
+**Ne pas lancer `app` avant l'étape 5** si la base vient du portable : au
+premier démarrage, sans base, l'application en crée une **vide**.
+
+### 5. Reprendre les données du portable
+
+Sur le portable, application arrêtée et minuteurs coupés **pour de bon**
+(sinon deux relevés lisent la même boîte et la base du portable continue
+de vivre seule). La copie passe par l'API de sauvegarde de SQLite, puis en
+`journal_mode=DELETE` : un seul fichier, lisible même sur un montage en
+lecture seule.
+
+```bash
+systemctl --user disable --now chasseur-boite.timer chasseur-campagne.timer
+mkdir -m 700 -p ~/transfert_chasseur
+venv/bin/python -c "import sqlite3; s = sqlite3.connect('data/chasseur_v2.db'); d = sqlite3.connect('$HOME/transfert_chasseur/chasseur_v2.db'); s.backup(d); d.execute('PRAGMA journal_mode=DELETE'); d.close(); s.close()"
+tar -C data -czf ~/transfert_chasseur/fichiers.tgz uploads lettres_pdf quotas \
+    lba_recruteurs_idf.jsonl.gz lba_recruteurs_idf.json lba_sites_par_siren.json
+```
+
+Copier `~/transfert_chasseur` sur la tour (par exemple `scp -r` à travers
+Tailscale), puis sur la tour, **avant tout démarrage de `app`** :
+
+```bash
+cd ~/chasseur
+docker compose stop app planificateur 2>/dev/null
+if docker compose run --rm --no-deps -v ~/transfert_chasseur:/import:ro,z --entrypoint python app \
+       scripts/restaurer_base.py /import/chasseur_v2.db --appliquer \
+   && docker compose run --rm --no-deps -v ~/transfert_chasseur:/import:ro,z --entrypoint tar app \
+       -xzf /import/fichiers.tgz -C /donnees
+then docker compose up -d
+else echo "❌ Reprise échouée : application NON démarrée. Lire l'erreur ci-dessus."
+fi
+docker compose logs app | grep -i "base\|migration\|attention"
+```
+
+Le script dit combien de comptes il a repris ; au démarrage, le journal de
+`app` redit le nombre de comptes. **« ATTENTION : la base n'a AUCUN
+compte »** veut dire que la reprise n'a pas eu lieu : arrêter `app` et
+`planificateur`, corriger, recommencer. L'application migre la base si
+elle vient d'une version plus ancienne du code. Supprimer ensuite
+`~/transfert_chasseur` des deux machines.
+
+Installation neuve, sans base à reprendre : `docker compose up -d` ; le
+journal affiche alors cet avertissement jusqu'à la première inscription.
+
+```bash
 docker compose ps        # app « healthy », planificateur et ollama « running »
 docker compose logs -f app planificateur
 ```
 
-Puis les modèles de l'IA (une fois, environ 9 Go) :
-
-```bash
-docker compose exec ollama ollama pull ministral-3:3b
-docker compose exec ollama ollama pull ministral-3:8b
-```
-
-### 5. Accès par Tailscale
+### 6. Accès par Tailscale
 
 ```bash
 sudo tailscale serve --bg 5002
@@ -137,35 +181,23 @@ tailscale serve status
 L'application est alors à `https://<nom-de-la-tour>.<tailnet>.ts.net`, pour
 les machines du tailnet seulement. Pour arrêter : `sudo tailscale serve reset`.
 
-### 6. Reprendre les données du portable
+### 7. SELinux (Fedora) : `:z` sur les dossiers de l'hôte
 
-Sur le portable, application arrêtée et minuteurs coupés **pour de bon**
-(sinon deux relevés lisent la même boîte et la base du portable continue
-de vivre seule) :
+Avec SELinux en mode Enforcing (`getenforce`), un conteneur ne lit pas un
+dossier de l'hôte qui n'a pas l'étiquette des conteneurs : la base copiée
+paraît absente (« unable to open database file »). D'où le `:z` sur chaque
+dossier de l'hôte monté par `-v` (`~/transfert_chasseur`,
+`~/sauvegardes_chasseur`) : Docker lui donne l'étiquette partagée
+`container_file_t`, que les programmes de l'utilisateur lisent toujours.
+Sans SELinux (Debian, Ubuntu), `:z` ne fait rien.
 
-```bash
-systemctl --user disable --now chasseur-boite.timer chasseur-campagne.timer
-mkdir -m 700 -p ~/transfert_chasseur
-venv/bin/python -c "import sqlite3; s = sqlite3.connect('data/chasseur_v2.db'); d = sqlite3.connect('$HOME/transfert_chasseur/chasseur_v2.db'); s.backup(d); d.close(); s.close()"
-tar -C data -czf ~/transfert_chasseur/fichiers.tgz uploads lettres_pdf quotas \
-    lba_recruteurs_idf.jsonl.gz lba_recruteurs_idf.json lba_sites_par_siren.json
-```
+**Jamais `:z` sur un dossier système ou sur tout le dossier personnel** :
+l'étiquette change pour de bon. Pour un dossier système lu seulement (les
+modèles de l'Ollama du portable), `compose.portable.yaml` coupe plutôt
+l'étiquetage pour ce seul service (`label=disable`).
 
-Copier `~/transfert_chasseur` sur la tour (par exemple `scp -r` à travers
-Tailscale), puis sur la tour :
-
-```bash
-cd ~/chasseur
-docker compose stop app planificateur
-docker compose run --rm --no-deps -v ~/transfert_chasseur:/import:ro --entrypoint python app \
-    scripts/restaurer_base.py /import/chasseur_v2.db --appliquer
-docker compose run --rm --no-deps -v ~/transfert_chasseur:/import:ro --entrypoint tar app \
-    -xzf /import/fichiers.tgz -C /donnees
-docker compose up -d
-```
-
-Au démarrage, l'application migre la base si elle vient d'une version plus
-ancienne du code. Supprimer ensuite `~/transfert_chasseur` des deux machines.
+Les volumes nommés (`donnees`, `sauvegardes`, `ollama`) n'en ont pas
+besoin.
 
 ## Mettre à jour
 
@@ -196,14 +228,14 @@ disque que les données) :
 
 ```bash
 mkdir -m 700 -p ~/sauvegardes_chasseur
-docker compose run --rm --no-deps -v ~/sauvegardes_chasseur:/sortie --entrypoint sh app \
+docker compose run --rm --no-deps -v ~/sauvegardes_chasseur:/sortie:z --entrypoint sh app \
     -c 'cp -p /sauvegardes/*.db /sortie/'
 ```
 
 Une sauvegarde complète prend aussi les fichiers (pièces jointes, lettres) :
 
 ```bash
-docker compose run --rm --no-deps -v ~/sauvegardes_chasseur:/sortie --entrypoint tar app \
+docker compose run --rm --no-deps -v ~/sauvegardes_chasseur:/sortie:z --entrypoint tar app \
     -czf /sortie/fichiers_$(date +%Y%m%d).tgz -C /donnees uploads lettres_pdf
 ```
 
@@ -215,15 +247,19 @@ docker compose stop app planificateur
 # 1. vérifier (lecture seule)
 docker compose run --rm --no-deps --entrypoint python app \
     scripts/restaurer_base.py /sauvegardes/chasseur_v2_avant_boite_20261214-140001.db
-# 2. remplacer la base
-docker compose run --rm --no-deps --entrypoint python app \
-    scripts/restaurer_base.py /sauvegardes/chasseur_v2_avant_boite_20261214-140001.db --appliquer
-docker compose up -d
+# 2. remplacer la base, puis redémarrer seulement si c'est fait
+if docker compose run --rm --no-deps --entrypoint python app \
+       scripts/restaurer_base.py /sauvegardes/chasseur_v2_avant_boite_20261214-140001.db --appliquer
+then docker compose up -d
+else echo "❌ Restauration échouée : application NON redémarrée."
+fi
 ```
 
 La base remplacée est d'abord gardée (`..._avant_restauration_<date>.db`,
 jamais supprimée) : une restauration se défait de la même façon. Le script
-refuse si un relevé, une campagne ou un envoi tient encore un verrou.
+refuse si un relevé, une campagne ou un envoi tient encore un verrou, et
+si un journal `-wal` non vide est à côté de la sauvegarde (il lit le
+fichier en lecture seule immuable, sans ce journal).
 
 ## Droits des volumes
 
@@ -265,17 +301,25 @@ systemctl --user stop chasseur-boite.timer
 export COMPOSE_PROJECT_NAME=chasseur-essai CHASSEUR_PORT=5012 CHASSEUR_ENV=../chasseur/.env
 alias dc='docker compose -f compose.yaml -f compose.portable.yaml'
 
-# Copie de la base du portable (API de sauvegarde de SQLite), hors de data/
+# Copie de la base du portable (API de sauvegarde de SQLite, puis un seul
+# fichier en journal_mode=DELETE), hors de data/
 mkdir -m 700 -p ~/transfert_chasseur
-../chasseur/venv/bin/python -c "import sqlite3; s = sqlite3.connect('../chasseur/data/chasseur_v2.db'); d = sqlite3.connect('$HOME/transfert_chasseur/chasseur_v2.db'); s.backup(d); d.close(); s.close()"
+../chasseur/venv/bin/python -c "import sqlite3; s = sqlite3.connect('../chasseur/data/chasseur_v2.db'); d = sqlite3.connect('$HOME/transfert_chasseur/chasseur_v2.db'); s.backup(d); d.execute('PRAGMA journal_mode=DELETE'); d.close(); s.close()"
 
-dc up -d --build
-dc stop app planificateur
-dc run --rm --no-deps -v ~/transfert_chasseur:/import:ro --entrypoint python app \
-    scripts/restaurer_base.py /import/chasseur_v2.db --appliquer
-dc up -d
-dc logs app | grep -i "base\|migration"
+# Image et IA d'abord ; l'application seulement si la base est reprise
+dc build
+dc up -d ollama
+if dc run --rm --no-deps -v ~/transfert_chasseur:/import:ro,z --entrypoint python app \
+       scripts/restaurer_base.py /import/chasseur_v2.db --appliquer
+then dc up -d
+else echo "❌ Restauration échouée : application NON démarrée."
+fi
+dc logs app | grep -i "base\|migration\|attention"
 ```
+
+Le journal doit dire « Base : N compte(s). » ; « ATTENTION : la base n'a
+AUCUN compte » veut dire que la restauration n'a pas eu lieu (`dc down -v`
+et recommencer). Le `:z` est expliqué plus haut (« SELinux »).
 
 Puis sur http://127.0.0.1:5012 : connexion, « Actualiser la boîte », une
 recherche courte, une lettre en PDF, l'import du CV. À l'heure pleine

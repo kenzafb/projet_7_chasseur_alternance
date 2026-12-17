@@ -23,6 +23,8 @@ x-chasseur: &chasseur
     LETTRES_PDF_DIR: ""
     IA_BASE_URL: http://ollama:11434
     CHASSEUR_DEV: "false"
+    # Heure de Paris (noms des sauvegardes, journaux) ; l'image a tzdata
+    TZ: Europe/Paris
   volumes:
     - donnees:/donnees
     - sauvegardes:/sauvegardes
@@ -73,6 +75,10 @@ services:
       # Mêmes réglages que l'installation du portable (mémoire du contexte réduite)
       OLLAMA_FLASH_ATTENTION: "1"
       OLLAMA_KV_CACHE_TYPE: q8_0
+      # Heure de Paris dans les journaux : l'image d'Ollama n'a pas tzdata,
+      # d'où la règle POSIX (UTC+1, UTC+2 du dernier dimanche de mars au
+      # dernier dimanche d'octobre), la même que Europe/Paris
+      TZ: CET-1CEST,M3.5.0,M10.5.0/3
     volumes:
       - ollama:/root/.ollama
     # Pas de port publié : seuls app et planificateur l'appellent

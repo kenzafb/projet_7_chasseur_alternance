@@ -14,7 +14,9 @@ Pour les deux :
 
 Rôle app seulement : si la base n'est pas à la dernière migration,
 sauvegarde protégée (« avant_migration », jamais supprimée par la rotation),
-puis `alembic upgrade head` ; enfin uvicorn, un seul processus, sans
+puis `alembic upgrade head` ; le nombre de comptes de la base est écrit
+dans le journal, avec un avertissement bien visible si elle n'en a aucun
+(base neuve : une restauration prévue n'a pas eu lieu) ; enfin uvicorn, un seul processus, sans
 rechargement (les états des traitements sont en mémoire, shared/pipelines.py).
 Le planificateur ne migre jamais : il attend que la base soit à jour
 (scripts/planificateur.py).
@@ -23,6 +25,7 @@ Codes de sortie : 1 dossier inutilisable ou rôle inconnu.
 """
 
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -34,8 +37,37 @@ RACINE = Path(__file__).resolve().parent.parent
 PORT = os.getenv("PORT", "5002")
 
 
+AVERTISSEMENT_BASE_VIDE = (
+    "⚠⚠⚠ ATTENTION : la base n'a AUCUN compte (base neuve). Si une base devait être reprise "
+    "(portable, sauvegarde), la restauration n'a pas eu lieu : arrêter app et planificateur, "
+    "puis restaurer (docs/HEBERGEMENT.md, « Restaurer une sauvegarde »). ⚠⚠⚠")
+
+
 class DossierInutilisable(Exception):
     pass
+
+
+def nombre_comptes(base: Path) -> int | None:
+    """Comptes de la base SQLite (None si illisible)."""
+    try:
+        con = sqlite3.connect(base.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            return con.execute("SELECT count(*) FROM users").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+
+
+def signaler_comptes(base: Path | None, journal=print) -> int | None:
+    if base is None:
+        return None
+    comptes = nombre_comptes(base)
+    if comptes == 0:
+        journal(AVERTISSEMENT_BASE_VIDE)
+    elif comptes is not None:
+        journal(f"Base : {comptes} compte(s).")
+    return comptes
 
 
 def preparer_dossier(dossier: Path) -> None:
@@ -65,13 +97,15 @@ def migrer_avec_sauvegarde(journal=print) -> Path | None:
         courante = revision_courante(config.DATABASE_URL)
         if courante == tete:
             journal(f"Base à jour (migration {tete}).")
+            signaler_comptes(base, journal)
             return None
         sauvegarde = sauvegarder_base(etiquette=f"migration_{courante or 'aucune'}")
         journal(f"Sauvegarde avant migration {courante} → {tete} : {sauvegarde}")
     else:
-        journal("Base absente : création.")
+        journal("Base absente : création d'une base VIDE.")
     migrer(config.DATABASE_URL)
     journal(f"Base migrée (migration {tete}).")
+    signaler_comptes(base, journal)
     return sauvegarde
 
 

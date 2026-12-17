@@ -152,6 +152,26 @@ def test_migration_base_neuve_sans_sauvegarde(base_a_part, monkeypatch, tmp_path
     assert not (tmp_path / "sauv").exists()
 
 
+def test_base_sans_compte_signalee_au_demarrage(base_a_part, monkeypatch, tmp_path):
+    """Restauration ratée : l'application démarre sur une base vide, mais le
+    journal le dit en clair, à chaque démarrage tant qu'aucun compte n'existe."""
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    lignes = []
+    demarrer.migrer_avec_sauvegarde(journal=lignes.append)
+    assert "Base absente : création d'une base VIDE." in lignes
+    assert demarrer.AVERTISSEMENT_BASE_VIDE in lignes
+    lignes.clear()
+    demarrer.migrer_avec_sauvegarde(journal=lignes.append)
+    assert demarrer.AVERTISSEMENT_BASE_VIDE in lignes
+    con = sqlite3.connect(base_a_part)
+    con.execute("INSERT INTO users (email, mot_de_passe_hash, mot_de_passe_temporaire) VALUES ('a@b.fr', 'x', 0)")
+    con.commit()
+    con.close()
+    lignes.clear()
+    demarrer.migrer_avec_sauvegarde(journal=lignes.append)
+    assert "Base : 1 compte(s)." in lignes and demarrer.AVERTISSEMENT_BASE_VIDE not in lignes
+
+
 def test_migration_en_retard_sauvegarde_protegee_avant(base_a_part, monkeypatch, tmp_path):
     from alembic import command
     monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
@@ -404,12 +424,83 @@ def test_restauration_refusee(base_a_part, tmp_path, capsys):
     assert "Traitement en cours" in capsys.readouterr().err
 
 
+def _copie_wal(source: Path, copie: Path) -> Path:
+    """Copie par l'API de sauvegarde d'une base en WAL : la copie garde le
+    mode WAL dans son en-tête (cas de l'essai du 14/12/2026)."""
+    con = sqlite3.connect(source)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.close()
+    s, d = sqlite3.connect(source), sqlite3.connect(copie)
+    s.backup(d)
+    d.close()
+    s.close()
+    assert copie.read_bytes()[18:20] == b"\x02\x02"
+    return copie
+
+
+def test_restauration_d_une_base_wal_sur_un_montage_en_lecture_seule(base_a_part, monkeypatch, tmp_path, capsys):
+    """Montage :ro : SQLite ne peut créer ni -shm ni -wal à côté de la copie."""
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    import_ = tmp_path / "import"
+    import_.mkdir()
+    copie = _copie_wal(_base_sqlite(tmp_path / "portable.db", "portable"), import_ / "chasseur_v2.db")
+    copie.chmod(0o400)
+    import_.chmod(0o500)
+    try:
+        con = sqlite3.connect(copie.as_uri() + "?mode=ro", uri=True)
+        with pytest.raises(sqlite3.OperationalError):
+            con.execute("SELECT v FROM t").fetchone()
+        con.close()
+        assert restaurer_base.main([str(copie), "--appliquer"]) == 0
+    finally:
+        import_.chmod(0o700)
+    assert _valeur(base_a_part) == "portable"
+    assert sorted(p.name for p in import_.iterdir()) == ["chasseur_v2.db"]
+    assert base_a_part.stat().st_mode & 0o777 == 0o600
+    assert "Base remplacée" in capsys.readouterr().out
+
+
+def test_restauration_refusee_si_un_journal_wal_non_vide_est_a_cote(base_a_part, tmp_path, capsys):
+    """Le mode immuable ignorerait le -wal : des écritures récentes manqueraient."""
+    source = tmp_path / "vivante.db"
+    con = sqlite3.connect(source)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA wal_autocheckpoint=0")
+    con.execute("CREATE TABLE t (v TEXT)")
+    con.execute("INSERT INTO t VALUES ('recente')")
+    con.commit()
+    try:
+        assert restaurer_base.main([str(source), "--appliquer"]) == 1
+    finally:
+        con.close()
+    assert "non vidé" in capsys.readouterr().err
+    assert not base_a_part.exists()
+
+
+def test_restauration_dit_le_nombre_de_comptes(base_a_part, tmp_path, capsys):
+    migrer(f"sqlite:///{tmp_path / 'deux.db'}")
+    con = sqlite3.connect(tmp_path / "deux.db")
+    con.executemany("INSERT INTO users (email, mot_de_passe_hash, mot_de_passe_temporaire) VALUES (?, 'x', 0)",
+                    [("a@b.fr",), ("c@d.fr",)])
+    con.commit()
+    con.close()
+    assert restaurer_base.main([str(tmp_path / "deux.db")]) == 0
+    assert "2 compte(s)" in capsys.readouterr().out
+
+
 def test_restauration_d_une_sauvegarde_migree(base_a_part, tmp_path):
     migrer(f"sqlite:///{tmp_path / 'migree.db'}")
     assert restaurer_base.verifier(tmp_path / "migree.db") == revision_tete()
 
 
 # ─── Fichiers Docker ──────────────────────────────────────────────────────────
+def test_compose_heure_de_paris_pour_les_trois_services():
+    texte = (RACINE / "compose.yaml").read_text()
+    assert texte.count("TZ: Europe/Paris") == 1          # ancre commune à app et planificateur
+    assert "TZ: CET-1CEST,M3.5.0,M10.5.0/3" in texte     # ollama, sans tzdata
+    assert "tzdata" in (RACINE / "Dockerfile").read_text()
+
+
 def test_compose_port_sur_127_0_0_1_et_volumes_separes():
     texte = (RACINE / "compose.yaml").read_text()
     assert '"127.0.0.1:${CHASSEUR_PORT:-5002}:5002"' in texte

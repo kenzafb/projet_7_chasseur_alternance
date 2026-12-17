@@ -5,11 +5,12 @@
 FROM python:3.13-slim-trixie
 
 # Paquets système : Pango et HarfBuzz pour WeasyPrint (lettres PDF),
-# pdftotext pour l'import de CV, police Carlito pour les lettres
+# pdftotext pour l'import de CV, police Carlito pour les lettres, tzdata
+# pour TZ=Europe/Paris (compose.yaml)
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
-      poppler-utils fonts-crosextra-carlito fonts-liberation \
+      poppler-utils fonts-crosextra-carlito fonts-liberation tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && fc-cache -f
 
