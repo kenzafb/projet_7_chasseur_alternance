@@ -91,6 +91,10 @@ class Reglages:
     heure_butoir: str = HEURE_BUTOIR
     envoi_parallele: bool = True   # envoi d'un mode validé pendant la préparation des suivants
     duree_offres_min: int = 30     # recherche et analyse des offres au début de la campagne (D249) ; 0 : aucune
+    cibles: tuple = ()             # ((mode, cible), ...) : objectif propre à un mode (envoi programmé, D274)
+
+    def cible_de(self, mode: str) -> int:
+        return dict(self.cibles).get(mode, self.cible)
 
     def verifier(self) -> "Reglages":
         if self.validation == "telegram":
@@ -105,7 +109,8 @@ class Reglages:
                 datetime.strptime(heure, "%H:%M")
             except ValueError:
                 raise ErreurUtilisateur(f"{variable} : une heure comme {exemple}.") from None
-        if min(self.cible, self.duree_max_min, self.max_entreprises) < 1 or self.duree_offres_min < 0:
+        if min(self.cible, self.duree_max_min, self.max_entreprises, *dict(self.cibles).values()) < 1 \
+                or self.duree_offres_min < 0:
             raise ErreurUtilisateur("Réglages de la campagne : des nombres positifs sont attendus.")
         return self
 
@@ -392,7 +397,7 @@ class Campagne:
             (self.horloge.maintenant() - s.debut).total_seconds() / 60)
         lignes = [titre,
                   f"Entreprises examinées : {s.examinees} / {r.max_entreprises}",
-                  f"Emails prêts : {s.pretes} / {r.cible} ({s.trouves} trouvés par cette campagne)",
+                  f"Emails prêts : {s.pretes} / {r.cible_de(s.mode)} ({s.trouves} trouvés par cette campagne)",
                   (f"Recherche : {duree} min, jusqu'à {r.heure_fin_recherche}" if self.fin_recherche
                    else f"Recherche : {duree} min / {r.duree_max_min} min") + ("" if s.duree_min is None else ", finie")]
         if s.en_cours and s.duree_min is None:
@@ -704,7 +709,7 @@ class Campagne:
         with self._verrou_etat:
             deja, engages = self._engages()
         reste = config.PLAFOND_ENVOIS_JOUR - deja - engages
-        maximum = min(self.reglages.cible, max(0, reste), config.LIMITE_ENVOIS_PAR_LANCEMENT)
+        maximum = min(self.reglages.cible_de(mode), max(0, reste), config.LIMITE_ENVOIS_PAR_LANCEMENT)
         if maximum == 0:
             self._noter(mode, plafond=True)
             self._finir_suivi(mode, "plafond de mails du jour atteint, rien n'est envoyé")
@@ -718,7 +723,7 @@ class Campagne:
             self._finir_suivi(mode, "aucune entreprise prête, rien à envoyer")
             self.notifier(f"ℹ️ {mode} : aucune entreprise prête, rien à envoyer.")
             return
-        if maximum < self.reglages.cible:
+        if maximum < self.reglages.cible_de(mode):
             self.log(f"{mode} : {maximum} mails possibles aujourd'hui (plafond de {config.PLAFOND_ENVOIS_JOUR})")
         if self.horloge.maintenant() >= self.limite:
             self._noter(mode, validation="heure limite passée")
@@ -744,8 +749,9 @@ class Campagne:
         try:
             arret = _ArretRecherche(self, *self._echeance(mode, debut))
             recherche_emails.reinitialiser_recherche()
-            while (pretes := len(envoi.pretes(self.user_id, mode, self.reglages.cible))) < self.reglages.cible:
-                suivi.pretes, suivi.trouves, suivi.examinees = pretes, max(0, pretes - min(avant, self.reglages.cible)), examinees
+            cible = self.reglages.cible_de(mode)
+            while (pretes := len(envoi.pretes(self.user_id, mode, cible))) < cible:
+                suivi.pretes, suivi.trouves, suivi.examinees = pretes, max(0, pretes - min(avant, cible)), examinees
                 self.reseau.attendre("recherche")        # tout de suite si la connexion est là
                 if raison_arret := arret.raison():
                     raison = raison_arret

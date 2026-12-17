@@ -57,8 +57,9 @@ services:
   planificateur:
     <<: *chasseur
     command: ["planificateur"]
-    # Relevé horaire des comptes, l'un après l'autre ; campagne désactivée
-    # sauf PLANIFICATEUR_CAMPAGNE=HH:MM. Attend que l'app ait migré la base.
+    # Un tour par minute (D274) : relevé horaire des comptes, l'un après
+    # l'autre ; recherche de la nuit et envoi programmé selon Paramètres.
+    # Attend que l'app ait migré la base.
     depends_on:
       app:
         condition: service_healthy

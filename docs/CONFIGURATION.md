@@ -9,6 +9,9 @@ Toutes les variables se règlent dans le fichier `.env`, copié depuis `.env.exa
 | `SECRET_KEY` | Clé de signature des cookies de session, 32 caractères au moins. Obligatoire : sans elle, l'application refuse de démarrer. Générer : `venv/bin/python -c "import secrets; print(secrets.token_urlsafe(48))"` | aucun |
 | `CHASSEUR_DEV` | `true` : mode développement, la documentation de l'API (`/docs`, `/openapi.json`) est servie aux utilisateurs connectés ; sinon ces adresses répondent 404 (D266). | `false` |
 | `COOKIE_SECURE` | `true` pour n'envoyer le cookie de session qu'en HTTPS (production), `false` en local. Le conteneur le met à `true` (compose.yaml), l'essai du portable à `false`. | `false` |
+| `APP_URL` | Adresse de l'application vue de l'extérieur, en HTTPS : `https://<machine>.<tailnet>.ts.net` (`tailscale serve`). Sert de contact des notifications (VAPID) si `VAPID_SUJET` est vide. | vide |
+| `VAPID_CLE_PRIVEE`, `VAPID_CLE_PUBLIQUE` | Clés des notifications push, données par `scripts/generer_cles_vapid.py`. Absentes : notifications coupées (Paramètres le dit). Les changer désabonne tous les appareils. | vide |
+| `VAPID_SUJET` | Contact exigé par Apple dans chaque envoi : `mailto:...` ou `https://...`. | `APP_URL` |
 | `PROXY_DE_CONFIANCE` | IP ou réseaux (séparés par des virgules) du seul proxy dont `X-Forwarded-For` et `X-Forwarded-Proto` sont crus. Vide : aucun en-tête de proxy n'est cru. Le conteneur y met la passerelle de son réseau (`CHASSEUR_PASSERELLE`, défaut `172.31.250.1`). | vide |
 | `CODE_INVITATION` | Premier compte seulement : code de `/register` tant que la base n'a aucun compte ; ce compte devient administratrice. Ensuite, codes à usage unique créés dans Paramètres (sept jours), et celui-ci n'est plus jamais accepté. | vide |
 | `FUSEAU_AFFICHAGE` | Fuseau d'affichage des dates (elles sont stockées en UTC). | `Europe/Paris` |
@@ -93,10 +96,8 @@ Voir [CAMPAGNE.md](CAMPAGNE.md). Une valeur illisible empêche la campagne de d�
 
 ## Planificateur du conteneur
 
-Service `planificateur` de `compose.yaml` (D272, `docs/HEBERGEMENT.md`) : il remplace les minuteurs systemd. Relevé de la boîte toutes les heures pleines, 24 h sur 24, pour chaque compte qui a un compte d'envoi configuré, l'un après l'autre.
+Planificateur unique (D274) : service `planificateur` de `compose.yaml`, ou `chasseur-planificateur.service` sur le portable (`docs/HEBERGEMENT.md`). Un tour par minute : relevé de la boîte toutes les heures pleines pour chaque compte qui a un compte d'envoi configuré ; recherche de la nuit et envoi programmé réglés **dans Paramètres, pour chaque mode** (plus de variable). `PLANIFICATEUR_CAMPAGNE`, `PLANIFICATEUR_CAMPAGNE_MODES` et `PLANIFICATEUR_CAMPAGNE_CIBLE` n'existent plus : renseignées, le planificateur refuse de démarrer (code 1) et dit de les retirer.
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `PLANIFICATEUR_CAMPAGNE` | Heure de la campagne automatique, `HH:MM`, du lundi au vendredi (`FUSEAU_AFFICHAGE`), compte par compte. Vide ou invalide : jamais lancée. | vide |
-| `PLANIFICATEUR_CAMPAGNE_MODES` | Modes de la campagne planifiée, dans l'ordre, séparés par des virgules. | `stage,job` |
-| `PLANIFICATEUR_CAMPAGNE_CIBLE` | Entreprises prêtes par mode, pour la campagne planifiée. | `30` |
+| `PROGRAMMATION_ACTIVE` | `non` : relevés seulement, ni recherche de la nuit ni envoi programmé (imposé par l'essai du conteneur sur le portable). | `oui` |

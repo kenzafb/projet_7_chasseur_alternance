@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 
 from database.connexion import SessionLocal, engine
 from database.dedup_db import lire_emails_contactes
-from database.models import (Base, PropositionExterne, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
+from database.models import (AbonnementPush, Base, JourneeEnvoi, PropositionExterne, Campagne, Candidature, CompteEnvoi, CompteurEnvoi, EmailContacte, Entreprise,
                              DomaineMx, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut, LibelleGmail, OffreVue, Profil, Trajet,
                              Relance, ReponseMail)
 from scripts import remettre_a_zero
@@ -19,7 +19,7 @@ from shared import config
 
 MODES = ("alternance", "job", "stage")
 EFFACEES = ("campagnes", "candidatures", "entreprises", "entreprises_modes", "offres_vues", "envois", "reponses",
-            "historique_statuts", "relances", "propositions_externes")
+            "historique_statuts", "relances", "propositions_externes", "journees_envoi")
 
 
 def remplir(user_id: int):
@@ -34,6 +34,7 @@ def remplir(user_id: int):
             p = presents.get(mode) or Profil(user_id=user_id, mode=mode)
             p.formation, p.lettre_type = f"Formation {mode}", "Ma lettre {paragraphe}"
             p.competences, p.reglages = ["Python"], {"limite": 3}
+            p.programmation = {"actif": True, "objectif": 12}
             p.recherche = {"permis": ["B"], "certifications": ["SSIAP 1"]}
             p.pieces_jointes = [{"nom": "CV", "fichier": f"user_{user_id}/cv.pdf"}]
             e = Entreprise(user_id=user_id, siren="123456789", emails_trouves=["rh@acme.fr"],
@@ -70,7 +71,12 @@ def remplir(user_id: int):
                                  archive=True),
                     DomaineMx(domaine=f"acme{user_id}.fr", etat="valide", verifie_le=instant),
                     Trajet(user_id=user_id, depart="48.8566,2.3522", arrivee="48.8912,2.2385", minutes=35,
-                           correspondances=1, jour=date(2026, 12, 8), calcule_le=instant)])
+                           correspondances=1, jour=date(2026, 12, 8), calcule_le=instant),
+                    JourneeEnvoi(user_id=user_id, mode="stage", jour=date(2026, 12, 18), etat="validee",
+                                 liste=[{"id": e.id, "adresses": ["rh@acme.fr"]}]),
+                    # Appareil abonné aux notifications (automatisation) : réglage du compte, gardé
+                    AbonnementPush(user_id=user_id, endpoint=f"https://web.push.apple.com/{user_id}",
+                                   p256dh="p", auth="a", cree_le=instant)])
         db.commit()
 
 

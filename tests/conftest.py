@@ -33,7 +33,7 @@ for _var in ("UPLOADS_DIR", "LETTRES_PDF_DIR"):
     os.environ.pop(_var, None)
 os.environ["SECRET_KEY"] = "cle-de-test-" + "x" * 40
 os.environ["COOKIE_SECURE"] = "false"
-for _var in ("CODE_INVITATION", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "LBA_API_KEY", "JOOBLE_API_KEY",
+for _var in ("CODE_INVITATION", "VAPID_CLE_PRIVEE", "VAPID_CLE_PUBLIQUE", "VAPID_SUJET", "APP_URL", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "LBA_API_KEY", "JOOBLE_API_KEY",
              "JOOBLE_URL", "JOOBLE_PLAFOND_JOUR", "JOOBLE_LIEUX", "GEOCODAGE_URL",
              "INSEE_API_KEY", "CLE_CHIFFREMENT", "PLAFOND_ENVOIS_JOUR", "ANALYSE_IA",
              "IA_BASE_URL", "IA_API_KEY", "IA_MODELE_ANALYSE", "IA_MODELE_LETTRE", "IA_MODELE_EXTRACTION",
@@ -41,7 +41,7 @@ for _var in ("CODE_INVITATION", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "LBA_API_KEY
              "IA_DELAI_S", "IA_LONGUEUR_DESCRIPTION", "IA_REFLEXION", "IA_API", "IA_NUM_CTX",
              "IA_KEEP_ALIVE", "BOITE_BROUILLONS_GMAIL", "PRIM_API_KEY", "PRIM_URL", "PRIM_PLAFOND_JOUR",
              "SAUVEGARDES_DIR", "PLANIFICATEUR_CAMPAGNE", "PLANIFICATEUR_CAMPAGNE_MODES",
-             "PLANIFICATEUR_CAMPAGNE_CIBLE"):
+             "PLANIFICATEUR_CAMPAGNE_CIBLE", "PROGRAMMATION_ACTIVE"):
     os.environ.pop(_var, None)
 # Les tests de l'analyse simulent la réponse en un appel du prompt v1 ; v2
 # (D170, défaut de l'application) a ses propres tests (test_analyse_v2.py)

@@ -103,7 +103,6 @@ def test_reglage_heure_fin_recherche(monkeypatch):
         C.reglages_env()
 
 
-def test_minuteur_a_01_00():
-    texte = Path("deploy/systemd/chasseur-campagne.timer").read_text(encoding="utf-8")
-    assert "\nOnCalendar=Mon..Fri *-*-* 01:00:00\n" in texte
-    assert "\nPersistent=true\n" in texte and "\nWakeSystem=true\n" in texte
+def test_plus_de_minuteur_de_campagne():
+    """D274 : la recherche de la nuit est lancée par le planificateur (envoi programmé)."""
+    assert not Path("deploy/systemd/chasseur-campagne.timer").exists()

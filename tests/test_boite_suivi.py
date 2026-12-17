@@ -625,9 +625,9 @@ def test_a_trier_demande_une_action(suivi):
     assert a_faire(uid)["Gamma"] == ("à trier à la main", ["choisir la candidature ou la catégorie"])
 
 
-def test_minuteur_toutes_les_heures_tous_les_jours():
-    """D267 : 24 h sur 24, 7 jours sur 7 ; pas de rattrapage."""
+def test_plus_de_minuteur_le_planificateur_releve():
+    """D274 : plus de chasseur-boite.timer ; le planificateur relève toutes les heures (D267)."""
     from pathlib import Path
-    timer = (Path(config.BASE_DIR) / "deploy/systemd/chasseur-boite.timer").read_text()
-    calendriers = [l for l in timer.splitlines() if l.startswith("OnCalendar=")]
-    assert calendriers == ["OnCalendar=hourly"] and "Persistent=false" in timer
+    systemd = Path(config.BASE_DIR) / "deploy/systemd"
+    assert not list(systemd.glob("*.timer"))
+    assert "scripts/planificateur.py" in (systemd / "chasseur-planificateur.service").read_text()

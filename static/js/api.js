@@ -194,6 +194,11 @@ export const api = {
   changerMotDePasse: (ancien, nouveau, confirmation) => post("/api/compte/mot_de_passe", { ancien, nouveau, confirmation }),
   changerEmail:      (email, mot_de_passe) => post("/api/compte/email", { email, mot_de_passe }),
   invitations:       ()      => get("/api/invitations"),
+  notifications:     ()      => get("/api/notifications"),
+  abonnerAppareil:   abonnement => post("/api/notifications/abonnement", abonnement),
+  retirerAppareil:   id      => post(`/api/notifications/appareils/${encodeURIComponent(id)}/retirer`),
+  notificationEssai: ()      => post("/api/notifications/essai"),
+  typesNotifications: actifs => post("/api/notifications/types", { actifs }),
   creerInvitation:   ()      => post("/api/invitations"),
   supprimerInvitation: id    => post(`/api/invitations/${encodeURIComponent(id)}/supprimer`),
 
@@ -232,6 +237,11 @@ export const api = {
   spEnvoyer:  (ids)    => post("/api/spontanees/envoyer", { ids }),
   spCampagne: ()       => get("/api/spontanees/campagne"),
   spCampagneLancer:  (modes, cible) => post("/api/spontanees/campagne/lancer", { modes, cible }),
+  // Envoi programmé du mode (D274)
+  programmation:        ()        => get("/api/programmation"),
+  enregistrerProgrammation: (r)   => post("/api/programmation", r),
+  validerProgrammation: (ids)     => post("/api/programmation/valider", ids && ids.length ? { ids } : {}),
+  annulerProgrammation: ()        => post("/api/programmation/annuler", {}),
   spCampagneArreter: ()             => post("/api/spontanees/campagne/arreter"),
   spStop:     ()       => post("/api/spontanees/stop"),
   spAValider:  ()      => get("/api/spontanees/a_valider"),

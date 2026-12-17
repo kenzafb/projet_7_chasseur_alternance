@@ -3,11 +3,11 @@
 # - le service ollama lit les modèles déjà téléchargés par l'Ollama de
 #   l'hôte, en lecture seule, au lieu de les retélécharger (9 Go) ;
 # - la boîte n'est que lue : ni brouillons ni libellés Gmail, quel que soit
-#   le fichier d'environnement ; jamais de campagne planifiée.
+#   le fichier d'environnement ; jamais d'envoi programmé (PROGRAMMATION_ACTIVE=non).
 x-essai: &essai
   BOITE_BROUILLONS_GMAIL: "false"
   BOITE_LIBELLES_GMAIL: "false"
-  PLANIFICATEUR_CAMPAGNE: ""
+  PROGRAMMATION_ACTIVE: "non"
   CAMPAGNE_VALIDATION: interface
   # http://127.0.0.1:5012 sans HTTPS ; COOKIE_SECURE=true dans le shell pour
   # l'essai par tailscale serve

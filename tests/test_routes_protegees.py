@@ -10,7 +10,8 @@ from fastapi.routing import APIRoute
 import main
 
 # /mot-de-passe-temporaire vérifie elle-même la session (D123) ; /mot-de-passe-oublie n'affiche qu'un texte
-ROUTES_PUBLIQUES = {"/login", "/register", "/logout", "/mot-de-passe-temporaire", "/mot-de-passe-oublie"}
+ROUTES_PUBLIQUES = {"/login", "/register", "/logout", "/mot-de-passe-temporaire", "/mot-de-passe-oublie",
+                    "/sw.js", "/manifest.webmanifest"}   # application installable (automatisation)
 
 
 def _toutes_les_routes(routes):
@@ -117,7 +118,9 @@ def test_inventaire_des_routes_du_mode():
                     "/api/compte_envoi", "/api/compte_envoi/supprimer", "/api/compte_envoi/tester",
                     "/api/compte_envoi/mode_test", "/api/compte_envoi/mail_test",
                     "/api/compte", "/api/compte/mot_de_passe", "/api/compte/email",   # Paramètres (D122)
-                    "/api/invitations", "/api/invitations/1/supprimer"}               # administratrice (securite)
+                    "/api/invitations", "/api/invitations/1/supprimer",               # administratrice (securite)
+                    "/api/notifications", "/api/notifications/abonnement", "/api/notifications/essai",
+                    "/api/notifications/types", "/api/notifications/appareils/1/retirer"}   # (automatisation)
 
 
 @pytest.mark.parametrize("methode,chemin", ROUTES_DU_MODE)

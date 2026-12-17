@@ -71,6 +71,13 @@
       <h2 class="etape__titre">Envoyer ta candidature</h2>
       <p class="etape__etat" data-sp-etat="envoyer">—</p>
       <p class="etape__aide">Coche les entreprises dans « Prêtes à envoyer ». Le mail part depuis ton compte d'envoi (Paramètres), avec ta lettre et tes pièces jointes.</p>
+      <div class="prog-jour" data-prog-jour hidden>
+        <p class="prog-jour__texte" data-prog-jour-texte></p>
+        <div class="etape__actions">
+          <button type="button" class="btn btn--primary" data-prog-valider hidden>Valider la liste du jour</button>
+          <button type="button" class="btn btn--ghost" data-prog-annuler hidden>Ne rien envoyer aujourd'hui</button>
+        </div>
+      </div>
       <p class="etape__msg" data-step-msg aria-live="polite"></p>
       <div class="pipe__progress" data-step-progress>
         <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>

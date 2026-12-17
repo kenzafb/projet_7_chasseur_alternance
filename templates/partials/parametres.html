@@ -133,11 +133,33 @@
     </div>
   </div>
 
+  <!-- ─── Notifications sur les appareils (automatisation) ─── -->
+  <div class="card profil-card" data-notifs>
+    <div class="profil-card__head">
+      <span class="profil-card__num">04</span>
+      <div>
+        <h3 class="profil-card__title">Notifications</h3>
+        <p class="profil-card__sub">Sur ton téléphone ou ton ordinateur : liste prête, envoi terminé, réponse
+          à traiter... Le texte reste court et ne montre jamais le contenu d'un mail.</p>
+      </div>
+    </div>
+    <p class="profil-aide" data-notifs-aide hidden></p>
+    <div class="parametres-actions">
+      <button class="btn btn--signal" type="button" data-notifs-activer>Activer les notifications sur cet appareil</button>
+      <button class="btn" type="button" data-notifs-essai>Envoyer une notification d'essai</button>
+      <span class="ce-message" data-notifs-message role="status"></span>
+    </div>
+    <ul class="invitations-liste" data-notifs-appareils></ul>
+    <fieldset class="notifs-types" data-notifs-types>
+      <legend class="field__label">Me prévenir pour</legend>
+    </fieldset>
+  </div>
+
   {% if administrateur %}
   <!-- ─── Invitations (administratrice seulement, securite) ─── -->
   <div class="card profil-card" data-invitations>
     <div class="profil-card__head">
-      <span class="profil-card__num">04</span>
+      <span class="profil-card__num">05</span>
       <div>
         <h3 class="profil-card__title">Invitations</h3>
         <p class="profil-card__sub">Un code par personne : il ne sert qu'une fois et expire au bout de
@@ -154,6 +176,51 @@
   </div>
   {% endif %}
 
+
+  <!-- ─── Envoi programmé du mode (D274) : enregistré sur le serveur ─── -->
+  <section class="card profil-card prog" aria-labelledby="prog-titre" data-prog-reglages>
+    <div class="profil-card__head">
+      <div>
+        <h2 class="profil-card__title" id="prog-titre">Envoi programmé <span class="reglages__mode">(mode {{ mode }})</span></h2>
+        <p class="profil-card__sub" data-prog-resume>Chargement…</p>
+      </div>
+    </div>
+    <label class="case">
+      <input type="checkbox" data-prog="actif">
+      <span><strong>Envoi programmé</strong> : la nuit, recherche des entreprises ; le jour, envoi étalé sur la plage.</span>
+    </label>
+    <div class="reglages__grille prog__grille" data-prog-detail>
+      <label class="field">
+        <span class="field__label">Mails par jour</span>
+        <input class="field__input" type="number" data-prog="objectif" min="1" inputmode="numeric">
+      </label>
+      <div class="field">
+        <span class="field__label">Plage d'envoi</span>
+        <span class="prog__plage">
+          <input class="field__input" type="time" data-prog="debut" aria-label="Début de la plage" step="300">
+          <span>à</span>
+          <input class="field__input" type="time" data-prog="fin" aria-label="Fin de la plage" step="300">
+        </span>
+      </div>
+      <fieldset class="field prog__jours">
+        <legend class="field__label">Jours d'envoi</legend>
+        {% for j in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}
+        <label class="prog__jour"><input type="checkbox" data-prog-jour="{{ loop.index0 }}"><span>{{ j }}</span></label>
+        {% endfor %}
+      </fieldset>
+    </div>
+    <div class="reglages__cases" data-prog-detail>
+      <label class="case">
+        <input type="checkbox" data-prog="prevenir">
+        <span><strong>Me prévenir avant l'envoi</strong> <span data-prog-prevenir-aide></span></span>
+      </label>
+    </div>
+    <label class="field prog__seuil">
+      <span class="field__label">Offres à signaler par une notification</span>
+      <select class="field__input" data-prog="seuil_offres"></select>
+    </label>
+    <p class="ce-message" data-prog-message role="status"></p>
+  </section>
 
   <!-- ─── Réglages avancés du mode (D145) : enregistrés sur le serveur ─── -->
   <section class="card profil-card reglages" aria-labelledby="reglages-titre" data-reglages>

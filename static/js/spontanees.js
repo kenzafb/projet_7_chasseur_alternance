@@ -453,6 +453,39 @@ async function arreterCampagne() {
   rendreCampagne();
 }
 
+/* Envoi programmé (D274) : la liste du jour, à valider (la sélection cochée,
+   sinon les premières jusqu'à l'objectif) ou à annuler ; l'envoi en cours */
+let jourBranche = false;
+async function rendreJourProgramme() {
+  const bloc = document.querySelector("[data-prog-jour]");
+  if (!bloc) return;
+  let d;
+  try { d = await api.programmation(); } catch (_) { bloc.hidden = true; return; }
+  const visible = d.reglages.actif && (d.a_valider || d.en_cours || d.etat === "prete" || d.etat === "recherche");
+  bloc.hidden = !visible;
+  if (!visible) return;
+  bloc.querySelector("[data-prog-jour-texte]").textContent = `Envoi programmé : ${d.texte}`;
+  bloc.querySelector("[data-prog-valider]").hidden = !d.a_valider;
+  bloc.querySelector("[data-prog-annuler]").hidden = !(d.a_valider || d.en_cours || d.etat === "prete");
+  if (jourBranche) return;
+  jourBranche = true;
+  bloc.addEventListener("click", async e => {
+    const valider = e.target.closest("[data-prog-valider]");
+    const annuler = e.target.closest("[data-prog-annuler]");
+    if (!valider && !annuler) return;
+    const ids = [...selection];
+    if (valider && !confirm(ids.length
+      ? `Programmer l'envoi aux ${ids.length} entreprise(s) cochée(s), étalé sur la plage du jour ?`
+      : "Valider la liste du jour ? Les mails partiront un par un, étalés sur la plage d'envoi.")) return;
+    if (annuler && !confirm("Ne rien envoyer aujourd'hui ? Les entreprises restent prêtes pour le prochain jour d'envoi.")) return;
+    try {
+      if (valider) { await api.validerProgrammation(ids); selection.clear(); rendreSelection(); }
+      else await api.annulerProgrammation();
+    } catch (err) { alert(err.message); }
+    rendreJourProgramme();
+  });
+}
+
 /* « Envoyer la sélection » : seulement les entreprises cochées, à l'adresse montrée */
 async function envoyerSelection() {
   const ids = [...selection];
@@ -522,6 +555,7 @@ export const Spontanees = {
       this._brancheEssai = true;
     }
     rendreCampagne();
+    rendreJourProgramme();
     if (!this._brancheSelection) {
       const liste = document.querySelector('[data-list="spontanees"]');
       liste?.addEventListener("change", e => {

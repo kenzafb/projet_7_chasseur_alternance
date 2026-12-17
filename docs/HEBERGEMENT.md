@@ -9,7 +9,7 @@ le réseau local.
 | Service | Rôle |
 |---|---|
 | `app` | L'application web : `uvicorn main:app`, **un seul processus**, sans rechargement. Au démarrage, migre la base si besoin, après une sauvegarde protégée. Port publié sur `127.0.0.1:5002` seulement. |
-| `planificateur` | Relevé de la boîte toutes les heures pleines, 24 h sur 24, pour chaque compte qui a un compte d'envoi configuré, **l'un après l'autre, jamais en parallèle**. Campagne désactivée par défaut (`PLANIFICATEUR_CAMPAGNE`, docs/CONFIGURATION.md). Remplace les minuteurs systemd. |
+| `planificateur` | Un tour par minute (D274) : relevé de la boîte toutes les heures pleines, 24 h sur 24, pour chaque compte qui a un compte d'envoi configuré ; recherche de la nuit et envoi programmé réglés dans Paramètres ; notifications. Traitements de l'IA **l'un après l'autre, jamais en parallèle**. Le même programme tourne sur le portable (`chasseur-planificateur.service`). |
 | `ollama` | L'IA, partagée par tous les comptes : un modèle chargé et une requête à la fois (`OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`). Aucun port publié. |
 
 | Volume | Contenu |
@@ -142,7 +142,7 @@ de vivre seule). La copie passe par l'API de sauvegarde de SQLite, puis en
 lecture seule.
 
 ```bash
-systemctl --user disable --now chasseur-boite.timer chasseur-campagne.timer
+systemctl --user disable --now chasseur-planificateur.service
 mkdir -m 700 -p ~/transfert_chasseur
 venv/bin/python -c "import sqlite3; s = sqlite3.connect('data/chasseur_v2.db'); d = sqlite3.connect('$HOME/transfert_chasseur/chasseur_v2.db'); s.backup(d); d.execute('PRAGMA journal_mode=DELETE'); d.close(); s.close()"
 tar -C data -czf ~/transfert_chasseur/fichiers.tgz uploads lettres_pdf quotas \
@@ -322,21 +322,22 @@ Avant la tour, tout s'essaie sur le portable, à côté de l'installation
 habituelle : autre nom de projet (`chasseur-essai`), autres volumes, port
 5012. `compose.portable.yaml` fait lire au service ollama les modèles déjà
 téléchargés par l'Ollama du portable (lecture seule), et impose une boîte
-lue seulement (ni brouillons ni libellés Gmail) et aucune campagne.
+lue seulement (ni brouillons ni libellés Gmail) et aucun envoi programmé
+(`PROGRAMMATION_ACTIVE=non`).
 
-Pendant l'essai, `chasseur-boite.timer` du portable est arrêté : jamais deux
+Pendant l'essai, `chasseur-planificateur.service` du portable est arrêté : jamais deux
 traitements de l'IA en même temps, jamais deux relevés de la même boîte.
 
 > ⚠️ **Toujours finir l'essai par `dc down -v`** (« Fin de l'essai »
 > ci-dessous). Une pile seulement arrêtée, ou laissée en marche, **redémarre
 > seule au prochain démarrage du PC** (`restart: unless-stopped`), et
-> `chasseur-boite.timer`, lui aussi relancé au démarrage, **double alors les
+> `chasseur-planificateur.service`, lui aussi relancé au démarrage, **double alors les
 > relevés** des mêmes boîtes. Vérifier après coup : `docker ps -a` ne doit
 > plus montrer aucun `chasseur-essai-…`.
 
 ```bash
 cd ~/Bureau/workspace/chasseur-conteneur
-systemctl --user stop chasseur-boite.timer
+systemctl --user stop chasseur-planificateur.service
 export COMPOSE_PROJECT_NAME=chasseur-essai CHASSEUR_PORT=5012 CHASSEUR_ENV=../chasseur/.env
 alias dc='docker compose -f compose.yaml -f compose.portable.yaml'
 
@@ -387,5 +388,45 @@ par le proxy. Fin : `sudo tailscale serve reset`.
 dc down -v                     # conteneurs et volumes d'essai : sinon la pile revient au démarrage du PC
 docker ps -a | grep chasseur-essai || echo "pile d'essai supprimée"
 rm -r ~/transfert_chasseur
-systemctl --user start chasseur-boite.timer
+systemctl --user start chasseur-planificateur.service
 ```
+
+## Portable : planificateur en service utilisateur (D274)
+
+Le même planificateur que le conteneur, à la place de `chasseur-boite.timer`
+et `chasseur-campagne.timer` : relevé de chaque compte toutes les heures,
+recherche de la nuit et envoi programmé (Paramètres), notifications. Il
+tourne tant que la session est ouverte et le PC allumé (une mise en veille
+suspend la recherche de la nuit et l'envoi ; rien n'est rattrapé hors de la
+plage). Jamais en même temps que la pile de la tour sur la même base.
+
+```bash
+cd ~/Bureau/workspace/chasseur
+systemctl --user disable --now chasseur-boite.timer chasseur-campagne.timer
+rm -f ~/.config/systemd/user/chasseur-boite.{service,timer} ~/.config/systemd/user/chasseur-campagne.{service,timer}
+cp deploy/systemd/chasseur-planificateur.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now chasseur-planificateur.service
+journalctl --user -u chasseur-planificateur -f     # « démarré : un tour par minute… »
+```
+
+Code de sortie 1 au démarrage : d'anciennes variables `PLANIFICATEUR_CAMPAGNE*`
+sont encore dans le `.env` ; les retirer, puis `systemctl --user restart
+chasseur-planificateur.service`.
+
+## Notifications sur le téléphone (D274)
+
+Application installable (manifeste, service worker sans cache) et
+notifications Web Push, iPhone d'abord (iOS 17 et plus). Il faut :
+
+- les clés VAPID dans `.env` (`venv/bin/python scripts/generer_cles_vapid.py`,
+  une fois ; les changer désabonne tous les appareils) ;
+- l'adresse HTTPS de l'application dans `APP_URL` :
+  `https://<machine>.<tailnet>.ts.net` ;
+- l'application servie en HTTPS par `tailscale serve` (portable :
+  `sudo tailscale serve --bg 5002` ; tour : le port publié de `app`).
+
+Sur l'iPhone : ouvrir l'adresse dans Safari, Partager, « Sur l'écran
+d'accueil », ouvrir le Chasseur **depuis son icône**, Paramètres,
+« Activer les notifications sur cet appareil », puis « Envoyer une
+notification d'essai ».

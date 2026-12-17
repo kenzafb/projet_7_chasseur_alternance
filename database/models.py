@@ -70,6 +70,8 @@ class User(Base):
     # Administratrice (securite) : crée les codes d'invitation dans Paramètres.
     # Le premier compte, à la migration 0031 ou à la première inscription
     administrateur = Column(Boolean, nullable=False, default=False, server_default=false())
+    # Notifications (automatisation) : types coupés par la personne ; absent : actif
+    notifications_coupees = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))
 
     # Liens vers les données de l'utilisateur (un profil par mode)
     profils          = _relation_depuis_user("Profil")
@@ -88,6 +90,8 @@ class User(Base):
     etats_adresses   = _relation_depuis_user("EtatAdresse")
     relances         = _relation_depuis_user("Relance")
     propositions_externes = _relation_depuis_user("PropositionExterne")
+    abonnements_push = _relation_depuis_user("AbonnementPush")
+    journees_envoi = _relation_depuis_user("JourneeEnvoi")
 
 
 # ─── Profil (un par utilisateur et par mode) ──────────────────────────────────
@@ -137,6 +141,9 @@ class Profil(Base):
     # Réglages avancés du mode (Paramètres, D145) : plafonds de lancement,
     # toute la file d'analyse. Vide : défauts de config.LIMITES_LANCEMENT
     reglages          = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
+    # Envoi programmé du mode (D274, shared/programmation.py) : activé, objectif
+    # de mails par jour, plage et jours d'envoi, validation, seuil des offres
+    programmation     = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
 
     lettre_type      = Column(Text, default="")   # trame de lettre de motivation (l'IA ne fait que le paragraphe entreprise)
     email_objet      = Column(String(300), default="")   # objet du mail de candidature spontanée
@@ -616,3 +623,50 @@ class Invitation(Base):
     expire_le    = Column(DateTime(timezone=True), nullable=False)
     utilisee_le  = Column(DateTime(timezone=True), nullable=True)
     utilisee_par = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+# ─── Notifications push (automatisation) ──────────────────────────────────────
+# Un abonnement par appareil (navigateur ou application installée) : plusieurs
+# par compte. Supprimé quand le service de push répond qu'il a expiré (404, 410).
+class AbonnementPush(Base):
+    __tablename__ = "abonnements_push"
+    __table_args__ = (Index("ix_abonnements_push_user_id", "user_id"),)
+
+    id         = Column(Integer, primary_key=True)
+    user_id    = _user_id()
+    endpoint   = Column(Text, nullable=False, unique=True)   # adresse chez Apple, Google, Mozilla
+    p256dh     = Column(String(200), nullable=False)
+    auth       = Column(String(100), nullable=False)
+    appareil   = Column(String(100), nullable=False, default="", server_default="")   # « iPhone, Safari »
+    cree_le    = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+    utilise_le = Column(DateTime(timezone=True), nullable=True)   # dernier envoi accepté
+    dernier_code = Column(Integer, nullable=True)                  # dernière réponse du service
+
+    user = _relation_vers_user("abonnements_push")
+
+
+# ─── Envoi programmé (D274) ───────────────────────────────────────────────────
+# Une journée d'envoi par compte, mode et jour : liste du jour (validée ou non),
+# entreprises déjà traitées, prochain envoi ; tenue par le planificateur.
+class JourneeEnvoi(Base):
+    __tablename__ = "journees_envoi"
+    __table_args__ = (UniqueConstraint("user_id", "mode", "jour"),)
+
+    id         = Column(Integer, primary_key=True)
+    user_id    = _user_id()
+    mode       = Column(String(20), nullable=False)
+    jour       = Column(Date, nullable=False)               # jour d'envoi, heure de FUSEAU_AFFICHAGE
+    # recherche | a_valider | validee | terminee | vide | expiree | annulee
+    etat       = Column(String(20), nullable=False, default="recherche", server_default="recherche")
+    liste      = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))   # [{"id", "adresses"}]
+    faits      = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))   # ids déjà traités
+    pretes     = Column(Integer, nullable=False, default=0, server_default="0")   # prêtes à la fin de la recherche
+    envoyes    = Column(Integer, nullable=False, default=0, server_default="0")
+    echecs     = Column(Integer, nullable=False, default=0, server_default="0")
+    prochain_le = Column(DateTime(timezone=True), nullable=True)
+    valide_le  = Column(DateTime(timezone=True), nullable=True)
+    notifiees  = Column(JSON, nullable=False, default=list, server_default=text("'[]'"))   # types déjà envoyés
+    note       = Column(Text, nullable=False, default="", server_default="")
+    cree_le    = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+
+    user = _relation_vers_user("journees_envoi")
