@@ -19,36 +19,12 @@ heures) et le début de chaque campagne.
      bloquant ; puis libellé « À rattacher » retiré des mails traités.
 """
 
-import sqlite3
-from datetime import datetime
-from pathlib import Path
-
 from shared import config
 from shared.erreurs import ErreurUtilisateur
+# Sauvegarde et rotation (D272) : réexportées pour les scripts qui les prennent ici
+from shared.sauvegardes import chemin_sqlite, sauvegarder_base  # noqa: F401
 
 VERROU_BOITE = "boite_{}"
-
-
-def chemin_sqlite() -> Path | None:
-    url = config.DATABASE_URL
-    return Path(url.removeprefix("sqlite:///")) if url.startswith("sqlite:///") else None
-
-
-def sauvegarder_base(dossier: Path | None = None, etiquette: str = "boite") -> Path:
-    """Copie cohérente de la base SQLite (API de sauvegarde de SQLite)."""
-    source = chemin_sqlite()
-    if source is None:
-        raise ErreurUtilisateur("Sauvegarde prévue pour SQLite seulement : --appliquer refusé.")
-    dossier = dossier or config.DATA_DIR / "sauvegardes"
-    dossier.mkdir(parents=True, exist_ok=True)
-    cible = dossier / f"{source.stem}_avant_{etiquette}_{datetime.now():%Y%m%d-%H%M%S}.db"
-    src, dst = sqlite3.connect(source), sqlite3.connect(cible)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
-    return cible
 
 
 def relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia: bool = True,

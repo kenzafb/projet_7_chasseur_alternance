@@ -1,0 +1,521 @@
+"""
+Conteneur (D272) : sauvegardes et rotation, démarrage (droits, migration
+avec sauvegarde, uvicorn sans rechargement), planificateur (comptes l'un
+après l'autre, campagne désactivée par défaut), restauration, fichiers
+Docker (port sur 127.0.0.1, aucun secret dans l'image).
+"""
+
+import os
+import sqlite3
+import stat
+import threading
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from database.connexion import SessionLocal
+from database.models import CompteEnvoi, User
+from database.schema import config_alembic, migrer, revision_courante, revision_tete
+from scripts import demarrer, restaurer_base
+from shared import config, planificateur, sauvegardes
+from shared.verrous import Verrou
+
+RACINE = Path(__file__).resolve().parent.parent
+PARIS = ZoneInfo("Europe/Paris")
+
+
+def _base_sqlite(chemin: Path, valeur: str = "a") -> Path:
+    con = sqlite3.connect(chemin)
+    con.execute("CREATE TABLE t (v TEXT)")
+    con.execute("INSERT INTO t VALUES (?)", (valeur,))
+    con.commit()
+    con.close()
+    return chemin
+
+
+def _valeur(chemin: Path) -> str:
+    con = sqlite3.connect(chemin)
+    try:
+        return con.execute("SELECT v FROM t").fetchone()[0]
+    finally:
+        con.close()
+
+
+@pytest.fixture
+def base_a_part(monkeypatch, tmp_path):
+    """Base SQLite du test, à la place de DATABASE_URL."""
+    chemin = tmp_path / "chasseur_v2.db"
+    monkeypatch.setattr(config, "DATABASE_URL", f"sqlite:///{chemin}")
+    return chemin
+
+
+# ─── Sauvegardes et rotation ──────────────────────────────────────────────────
+def test_dossier_sauvegardes_par_defaut_puis_reglable(monkeypatch, tmp_path):
+    assert config.dossier_sauvegardes() == config.DATA_DIR / "sauvegardes"
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "ailleurs"))
+    assert config.dossier_sauvegardes() == tmp_path / "ailleurs"
+
+
+def test_sauvegarde_lisible_par_son_seul_proprietaire(base_a_part, monkeypatch, tmp_path):
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    _base_sqlite(base_a_part, "contenu")
+    cible = sauvegardes.sauvegarder_base()
+    assert cible.parent == tmp_path / "sauv"
+    assert stat.S_IMODE(cible.stat().st_mode) == 0o600
+    assert _valeur(cible) == "contenu"
+
+
+def test_deux_sauvegardes_dans_la_meme_seconde_ne_s_ecrasent_pas(base_a_part, monkeypatch, tmp_path):
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    _base_sqlite(base_a_part)
+
+    class Fige(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 14, 14, 0, 0)
+    monkeypatch.setattr(sauvegardes, "datetime", Fige)
+    a, b = sauvegardes.sauvegarder_base(), sauvegardes.sauvegarder_base()
+    assert a != b and a.exists() and b.exists()
+
+
+def _fichiers(dossier: Path, etiquette: str, n: int, debut: datetime) -> list[Path]:
+    dossier.mkdir(parents=True, exist_ok=True)
+    out = []
+    for i in range(n):
+        f = dossier / f"chasseur_v2_avant_{etiquette}_{debut + timedelta(hours=i):%Y%m%d-%H%M%S}.db"
+        f.write_bytes(b"x")
+        out.append(f)
+    return out
+
+
+def test_rotation_garde_les_14_dernieres_et_jamais_celles_d_avant_migration(tmp_path):
+    dossier = tmp_path / "sauv"
+    releves = _fichiers(dossier, "boite", 20, datetime(2026, 12, 1))
+    migrations = _fichiers(dossier, "migration_0029", 2, datetime(2026, 11, 1))
+    restauration = _fichiers(dossier, "restauration", 1, datetime(2026, 11, 2))
+    autre = dossier / "copie_a_la_main.db"
+    autre.write_bytes(b"x")
+    supprimees = sauvegardes.tourner(dossier)
+    assert sorted(supprimees) == sorted(releves[:6])
+    restantes = set(dossier.iterdir())
+    assert set(releves[6:]) <= restantes
+    assert set(migrations + restauration) <= restantes
+    assert autre in restantes
+
+
+def test_rotation_apres_chaque_sauvegarde_du_dossier_par_defaut(base_a_part, monkeypatch, tmp_path):
+    dossier = tmp_path / "sauv"
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(dossier))
+    _base_sqlite(base_a_part)
+    anciennes = _fichiers(dossier, "boite", config.SAUVEGARDES_GARDEES, datetime(2026, 1, 1))
+    nouvelle = sauvegardes.sauvegarder_base()
+    assert nouvelle.exists() and not anciennes[0].exists()
+    assert len(list(dossier.glob("*.db"))) == config.SAUVEGARDES_GARDEES
+
+
+def test_sauvegarde_dans_un_autre_dossier_sans_rotation(base_a_part, tmp_path):
+    _base_sqlite(base_a_part)
+    dossier = tmp_path / "manuel"
+    anciennes = _fichiers(dossier, "boite", 20, datetime(2026, 1, 1))
+    sauvegardes.sauvegarder_base(dossier)
+    assert all(f.exists() for f in anciennes)
+
+
+def test_protegee():
+    assert sauvegardes.protegee("chasseur_v2_avant_migration_0029_20261214-010000.db")
+    assert sauvegardes.protegee("chasseur_v2_avant_migration_aucune_20261214-010000-1.db")
+    assert sauvegardes.protegee("chasseur_v2_avant_restauration_20261214-010000.db")
+    assert not sauvegardes.protegee("chasseur_v2_avant_boite_20261214-010000.db")
+    assert not sauvegardes.protegee("chasseur_v2_avant_migrations_20261214-010000.db")
+
+
+# ─── Démarrage ────────────────────────────────────────────────────────────────
+def test_preparer_dossier_droits_700(tmp_path):
+    dossier = tmp_path / "donnees"
+    dossier.mkdir(mode=0o755)
+    demarrer.preparer_dossier(dossier)
+    assert stat.S_IMODE(dossier.stat().st_mode) == 0o700
+
+
+def test_preparer_dossier_refuse_un_dossier_d_un_autre(monkeypatch, tmp_path):
+    monkeypatch.setattr(demarrer.os, "geteuid", lambda: os.getuid() + 1)
+    with pytest.raises(demarrer.DossierInutilisable, match="HEBERGEMENT"):
+        demarrer.preparer_dossier(tmp_path)
+
+
+def test_migration_base_neuve_sans_sauvegarde(base_a_part, monkeypatch, tmp_path):
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    assert demarrer.migrer_avec_sauvegarde(journal=lambda _: None) is None
+    assert revision_courante(config.DATABASE_URL) == revision_tete()
+    assert not (tmp_path / "sauv").exists()
+
+
+def test_base_sans_compte_signalee_au_demarrage(base_a_part, monkeypatch, tmp_path):
+    """Restauration ratée : l'application démarre sur une base vide, mais le
+    journal le dit en clair, à chaque démarrage tant qu'aucun compte n'existe."""
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    lignes = []
+    demarrer.migrer_avec_sauvegarde(journal=lignes.append)
+    assert "Base absente : création d'une base VIDE." in lignes
+    assert demarrer.AVERTISSEMENT_BASE_VIDE in lignes
+    lignes.clear()
+    demarrer.migrer_avec_sauvegarde(journal=lignes.append)
+    assert demarrer.AVERTISSEMENT_BASE_VIDE in lignes
+    con = sqlite3.connect(base_a_part)
+    con.execute("INSERT INTO users (email, mot_de_passe_hash, mot_de_passe_temporaire) VALUES ('a@b.fr', 'x', 0)")
+    con.commit()
+    con.close()
+    lignes.clear()
+    demarrer.migrer_avec_sauvegarde(journal=lignes.append)
+    assert "Base : 1 compte(s)." in lignes and demarrer.AVERTISSEMENT_BASE_VIDE not in lignes
+
+
+def test_migration_en_retard_sauvegarde_protegee_avant(base_a_part, monkeypatch, tmp_path):
+    from alembic import command
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    command.upgrade(config_alembic(config.DATABASE_URL), "0029")
+    sauvegarde = demarrer.migrer_avec_sauvegarde(journal=lambda _: None)
+    assert sauvegarde is not None and "_avant_migration_0029_" in sauvegarde.name
+    assert sauvegardes.protegee(sauvegarde.name)
+    assert revision_courante(f"sqlite:///{sauvegarde}") == "0029"
+    assert revision_courante(config.DATABASE_URL) == revision_tete()
+    # Déjà à jour : ni migration ni sauvegarde
+    assert demarrer.migrer_avec_sauvegarde(journal=lambda _: None) is None
+    assert len(list((tmp_path / "sauv").glob("*.db"))) == 1
+
+
+def test_main_app_migre_puis_uvicorn_un_processus_sans_rechargement(base_a_part, monkeypatch, tmp_path):
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    lance = []
+    monkeypatch.setattr(demarrer.os, "chdir", lambda _: None)
+    monkeypatch.setattr(demarrer.os, "umask", lambda m: lance.append(("umask", m)))
+    assert demarrer.main(["app"], executer=lambda prog, cmd: lance.append(cmd)) == 0
+    assert ("umask", 0o077) in lance
+    cmd = lance[-1]
+    assert cmd[1:4] == ["-m", "uvicorn", "main:app"]
+    assert "--reload" not in cmd and cmd[cmd.index("--workers") + 1] == "1"
+    assert revision_courante(config.DATABASE_URL) == revision_tete()
+    for dossier in (config.DATA_DIR, tmp_path / "sauv"):
+        assert stat.S_IMODE(dossier.stat().st_mode) == 0o700
+
+
+def test_main_planificateur_ne_migre_jamais(base_a_part, monkeypatch, tmp_path):
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    monkeypatch.setattr(demarrer.os, "chdir", lambda _: None)
+    monkeypatch.setattr(demarrer.os, "umask", lambda m: None)
+    monkeypatch.setattr(demarrer, "migrer_avec_sauvegarde", lambda: pytest.fail("migration lancée"))
+    lance = []
+    assert demarrer.main(["planificateur"], executer=lambda prog, cmd: lance.append(cmd)) == 0
+    assert lance[-1][-1].endswith("scripts/planificateur.py")
+    assert not base_a_part.exists()
+
+
+def test_main_role_inconnu(capsys):
+    assert demarrer.main(["autre"], executer=lambda *a: pytest.fail("lancé")) == 1
+
+
+def test_main_dossier_inutilisable(monkeypatch, capsys):
+    monkeypatch.setattr(demarrer.os, "umask", lambda m: None)
+    monkeypatch.setattr(demarrer.os, "geteuid", lambda: os.getuid() + 1)
+    assert demarrer.main(["app"], executer=lambda *a: pytest.fail("lancé")) == 1
+    assert "HEBERGEMENT" in capsys.readouterr().err
+
+
+# ─── Planificateur : horaires ─────────────────────────────────────────────────
+def test_campagne_desactivee_par_defaut(monkeypatch):
+    assert planificateur.heure_campagne() is None
+    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE", "pas une heure")
+    assert planificateur.heure_campagne() is None
+    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE", "01:00")
+    assert planificateur.heure_campagne() == time(1, 0)
+    assert planificateur.modes_campagne() == "stage,job" and planificateur.cible_campagne() == 30
+
+
+def test_prochaine_heure_pleine():
+    m = datetime(2026, 12, 14, 13, 59, 59, tzinfo=UTC)
+    assert planificateur.prochaine_heure_pleine(m) == datetime(2026, 12, 14, 14, tzinfo=UTC)
+    assert planificateur.prochaine_heure_pleine(datetime(2026, 12, 14, 14, tzinfo=UTC)) == \
+        datetime(2026, 12, 14, 15, tzinfo=UTC)
+
+
+def test_prochaine_campagne_lundi_a_vendredi_heure_de_paris():
+    vendredi_2h = datetime(2026, 12, 18, 2, 0, tzinfo=PARIS)
+    assert planificateur.prochaine_campagne(vendredi_2h, time(1, 0)) == datetime(2026, 12, 21, 1, 0, tzinfo=PARIS)
+    lundi_0h = datetime(2026, 12, 21, 0, 30, tzinfo=PARIS)
+    assert planificateur.prochaine_campagne(lundi_0h, time(1, 0)) == datetime(2026, 12, 21, 1, 0, tzinfo=PARIS)
+    # Heure d'été : 01:00 de Paris reste 01:00 de Paris
+    ete = planificateur.prochaine_campagne(datetime(2027, 6, 1, 12, tzinfo=PARIS), time(1, 0))
+    assert ete.astimezone(PARIS) == datetime(2027, 6, 2, 1, 0, tzinfo=PARIS) and ete.hour == 23
+
+
+# ─── Planificateur : comptes ──────────────────────────────────────────────────
+def _compte(email: str, avec_envoi: bool) -> int:
+    db = SessionLocal()
+    try:
+        u = User(email=email, mot_de_passe_hash="x")
+        db.add(u)
+        db.flush()
+        if avec_envoi:
+            db.add(CompteEnvoi(user_id=u.id, adresse=email, preset="gmail", serveur="smtp.gmail.com", port=465,
+                               chiffrement="ssl", identifiant=email, mot_de_passe_chiffre="x"))
+        db.commit()
+        return u.id
+    finally:
+        db.close()
+
+
+def test_comptes_configures_seulement_ceux_qui_ont_un_compte_d_envoi():
+    a = _compte("a@test.fr", True)
+    _compte("b@test.fr", False)
+    c = _compte("c@test.fr", True)
+    assert planificateur.comptes_configures() == [a, c]
+
+
+class Lanceur:
+    """Faux lancement : note les commandes, vérifie qu'aucune ne chevauche une autre."""
+
+    def __init__(self, codes=None):
+        self.cmds, self.codes, self.en_cours = [], dict(codes or {}), 0
+        self.verrou = threading.Lock()
+
+    def __call__(self, cmd, delai_s):
+        assert self.verrou.acquire(blocking=False), "deux traitements en parallèle"
+        try:
+            self.cmds.append((cmd, delai_s))
+            uid = int(cmd[cmd.index("--utilisateur") + 1])
+            code = self.codes.get(uid, 0)
+            if isinstance(code, Exception):
+                raise code
+            return code
+        finally:
+            self.verrou.release()
+
+
+def _planif(lanceur, comptes=(1, 2, 3), horloge=None, **k):
+    journal = []
+    p = planificateur.Planificateur(lancer=lanceur, comptes=lambda: list(comptes), base_prete=lambda: True,
+                                    journal=journal.append, horloge=horloge or (lambda: datetime.now(UTC)), **k)
+    return p, journal
+
+
+def test_releve_de_chaque_compte_l_un_apres_l_autre_une_erreur_n_arrete_pas_les_autres():
+    lanceur = Lanceur({1: 1, 2: OSError("plus de mémoire"), 3: 0, 4: 3})
+    p, journal = _planif(lanceur, comptes=(1, 2, 3, 4))
+    bilan = p.relever_tous()
+    assert bilan == {"faits": [3], "occupes": [4], "erreurs": [1, 2]}
+    uids = [c[c.index("--utilisateur") + 1] for c, _ in lanceur.cmds]
+    assert uids == ["1", "2", "3", "4"]
+    cmd, delai = lanceur.cmds[0]
+    assert cmd[1].endswith("scripts/boite.py") and "--appliquer" in cmd and delai == 30 * 60
+    assert any("compte 2 : non lancé" in x for x in journal)
+
+
+def test_rien_tant_que_la_base_n_est_pas_migree():
+    lanceur = Lanceur()
+    p, journal = _planif(lanceur)
+    p.base_prete = lambda: False
+    p.relever_tous()
+    assert lanceur.cmds == [] and "migration" in journal[0]
+
+
+def test_aucun_compte():
+    lanceur = Lanceur()
+    p, journal = _planif(lanceur, comptes=())
+    p.relever_tous()
+    assert lanceur.cmds == [] and "aucun compte" in journal[0]
+
+
+class Horloge:
+    """Horloge simulée : attendre(s) la fait avancer."""
+
+    def __init__(self, debut):
+        self.t = debut
+
+    def __call__(self):
+        return self.t
+
+    def attendre(self, secondes):
+        self.t += timedelta(seconds=secondes)
+        return False
+
+
+def test_boucle_sans_campagne_releve_toutes_les_heures():
+    h = Horloge(datetime(2026, 12, 18, 0, 20, tzinfo=UTC))
+    lanceur = Lanceur()
+    p, _ = _planif(lanceur, comptes=(1,), horloge=h, attendre=h.attendre)
+    p.boucle(tours=3)
+    assert [c[1].rsplit("/", 1)[-1] for c, _ in lanceur.cmds] == ["boite.py"] * 3
+    assert h.t == datetime(2026, 12, 18, 3, tzinfo=UTC)
+
+
+def test_boucle_avec_campagne_programmee(monkeypatch):
+    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE", "01:00")
+    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE_MODES", "job")
+    # 23:20 UTC le jeudi 17 = 00:20 à Paris le vendredi 18 ; campagne à 01:00 de Paris = 00:00 UTC
+    h = Horloge(datetime(2026, 12, 17, 23, 20, tzinfo=UTC))
+    lanceur = Lanceur()
+    p, _ = _planif(lanceur, comptes=(1, 2), horloge=h, attendre=h.attendre)
+    p.boucle(tours=2)
+    noms = [c[1].rsplit("/", 1)[-1] for c, _ in lanceur.cmds]
+    assert noms == ["campagne.py", "campagne.py", "boite.py", "boite.py"]
+    cmd, delai = lanceur.cmds[0]
+    assert cmd[cmd.index("--modes") + 1] == "job" and cmd[cmd.index("--cible") + 1] == "30" and delai is None
+
+
+def test_heures_manquees_pendant_un_traitement_pas_rattrapees():
+    h = Horloge(datetime(2026, 12, 18, 9, 50, tzinfo=UTC))
+    vus = []
+
+    def lent(cmd, delai):
+        vus.append(h.t)
+        h.t += timedelta(hours=2, minutes=10)   # un relevé très long
+        return 0
+    p, _ = _planif(lent, comptes=(1,), horloge=h, attendre=h.attendre)
+    p.boucle(tours=2)
+    assert vus == [datetime(2026, 12, 18, 10, tzinfo=UTC), datetime(2026, 12, 18, 13, tzinfo=UTC)]
+
+
+def test_arret_pendant_l_attente():
+    p, journal = _planif(Lanceur(), comptes=(1,))
+    minuteur = threading.Timer(0.1, p.arreter)
+    minuteur.start()
+    p.boucle()
+    assert p.arrete and journal[-1] == "arrêté."
+
+
+def test_vrai_processus_et_delai_depasse(monkeypatch):
+    import sys
+    p = planificateur.Planificateur(journal=lambda _: None)
+    assert p.lancer([sys.executable, "-c", "raise SystemExit(3)"], 10) == 3
+    monkeypatch.setattr(planificateur, "ATTENTE_ARRET_S", 5)
+    assert p.lancer([sys.executable, "-c", "import time; time.sleep(30)"], 0.5) != 0
+
+
+# ─── Restauration ─────────────────────────────────────────────────────────────
+def test_restauration_lecture_seule_puis_appliquee(base_a_part, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    _base_sqlite(base_a_part, "actuelle")
+    ancienne = _base_sqlite(tmp_path / "ancienne.db", "ancienne")
+    assert restaurer_base.main([str(ancienne)]) == 0
+    assert _valeur(base_a_part) == "actuelle"
+    assert restaurer_base.main([str(ancienne), "--appliquer"]) == 0
+    assert _valeur(base_a_part) == "ancienne"
+    (avant,) = (tmp_path / "sauv").glob("*.db")
+    assert sauvegardes.protegee(avant.name) and _valeur(avant) == "actuelle"
+
+
+def test_restauration_refusee(base_a_part, tmp_path, capsys):
+    _base_sqlite(base_a_part, "actuelle")
+    faux = tmp_path / "faux.db"
+    faux.write_bytes(b"pas une base" * 100)
+    assert restaurer_base.main([str(faux), "--appliquer"]) == 1
+    assert restaurer_base.main([str(tmp_path / "absent.db"), "--appliquer"]) == 1
+    assert restaurer_base.main([str(base_a_part), "--appliquer"]) == 1
+    ancienne = _base_sqlite(tmp_path / "ancienne.db", "ancienne")
+    verrou = Verrou("boite_1")
+    assert verrou.prendre()
+    try:
+        assert restaurer_base.main([str(ancienne), "--appliquer"]) == 1
+    finally:
+        verrou.liberer()
+    assert _valeur(base_a_part) == "actuelle"
+    assert "Traitement en cours" in capsys.readouterr().err
+
+
+def _copie_wal(source: Path, copie: Path) -> Path:
+    """Copie par l'API de sauvegarde d'une base en WAL : la copie garde le
+    mode WAL dans son en-tête (cas de l'essai du 14/12/2026)."""
+    con = sqlite3.connect(source)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.close()
+    s, d = sqlite3.connect(source), sqlite3.connect(copie)
+    s.backup(d)
+    d.close()
+    s.close()
+    assert copie.read_bytes()[18:20] == b"\x02\x02"
+    return copie
+
+
+def test_restauration_d_une_base_wal_sur_un_montage_en_lecture_seule(base_a_part, monkeypatch, tmp_path, capsys):
+    """Montage :ro : SQLite ne peut créer ni -shm ni -wal à côté de la copie."""
+    monkeypatch.setenv("SAUVEGARDES_DIR", str(tmp_path / "sauv"))
+    import_ = tmp_path / "import"
+    import_.mkdir()
+    copie = _copie_wal(_base_sqlite(tmp_path / "portable.db", "portable"), import_ / "chasseur_v2.db")
+    copie.chmod(0o400)
+    import_.chmod(0o500)
+    try:
+        con = sqlite3.connect(copie.as_uri() + "?mode=ro", uri=True)
+        with pytest.raises(sqlite3.OperationalError):
+            con.execute("SELECT v FROM t").fetchone()
+        con.close()
+        assert restaurer_base.main([str(copie), "--appliquer"]) == 0
+    finally:
+        import_.chmod(0o700)
+    assert _valeur(base_a_part) == "portable"
+    assert sorted(p.name for p in import_.iterdir()) == ["chasseur_v2.db"]
+    assert base_a_part.stat().st_mode & 0o777 == 0o600
+    assert "Base remplacée" in capsys.readouterr().out
+
+
+def test_restauration_refusee_si_un_journal_wal_non_vide_est_a_cote(base_a_part, tmp_path, capsys):
+    """Le mode immuable ignorerait le -wal : des écritures récentes manqueraient."""
+    source = tmp_path / "vivante.db"
+    con = sqlite3.connect(source)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA wal_autocheckpoint=0")
+    con.execute("CREATE TABLE t (v TEXT)")
+    con.execute("INSERT INTO t VALUES ('recente')")
+    con.commit()
+    try:
+        assert restaurer_base.main([str(source), "--appliquer"]) == 1
+    finally:
+        con.close()
+    assert "non vidé" in capsys.readouterr().err
+    assert not base_a_part.exists()
+
+
+def test_restauration_dit_le_nombre_de_comptes(base_a_part, tmp_path, capsys):
+    migrer(f"sqlite:///{tmp_path / 'deux.db'}")
+    con = sqlite3.connect(tmp_path / "deux.db")
+    con.executemany("INSERT INTO users (email, mot_de_passe_hash, mot_de_passe_temporaire) VALUES (?, 'x', 0)",
+                    [("a@b.fr",), ("c@d.fr",)])
+    con.commit()
+    con.close()
+    assert restaurer_base.main([str(tmp_path / "deux.db")]) == 0
+    assert "2 compte(s)" in capsys.readouterr().out
+
+
+def test_restauration_d_une_sauvegarde_migree(base_a_part, tmp_path):
+    migrer(f"sqlite:///{tmp_path / 'migree.db'}")
+    assert restaurer_base.verifier(tmp_path / "migree.db") == revision_tete()
+
+
+# ─── Fichiers Docker ──────────────────────────────────────────────────────────
+def test_compose_heure_de_paris_pour_les_trois_services():
+    texte = (RACINE / "compose.yaml").read_text()
+    assert texte.count("TZ: Europe/Paris") == 1          # ancre commune à app et planificateur
+    assert "TZ: CET-1CEST,M3.5.0,M10.5.0/3" in texte     # ollama, sans tzdata
+    assert "tzdata" in (RACINE / "Dockerfile").read_text()
+
+
+def test_compose_port_sur_127_0_0_1_et_volumes_separes():
+    texte = (RACINE / "compose.yaml").read_text()
+    assert '"127.0.0.1:${CHASSEUR_PORT:-5002}:5002"' in texte
+    assert "0.0.0.0:" not in texte
+    assert "- donnees:/donnees" in texte and "- sauvegardes:/sauvegardes" in texte
+    assert "IA_BASE_URL: http://ollama:11434" in texte
+    assert "--reload" not in texte and "replicas" not in texte
+
+
+def test_image_sans_secret_ni_donnees_et_non_root():
+    ignore = (RACINE / ".dockerignore").read_text().splitlines()
+    for motif in (".env", "data/", "venv/", ".git/", "*.db"):
+        assert motif in ignore
+    dockerfile = (RACINE / "Dockerfile").read_text()
+    assert "USER chasseur" in dockerfile
+    assert "install -d -o chasseur -g chasseur -m 700 /donnees /sauvegardes" in dockerfile
+    for paquet in ("libpango-1.0-0", "poppler-utils", "fonts-crosextra-carlito"):
+        assert paquet in dockerfile

@@ -92,8 +92,9 @@ def test_archive_piegee_refusee():
 
 @pytest.mark.parametrize("url, locale", [
     ("http://localhost:11434", True), ("http://127.0.0.1:11434/v1", True), ("http://[::1]:11434", True),
-    ("http://192.168.1.20:11434", True), ("http://pc.local:11434", True),
+    ("http://192.168.1.20:11434", True), ("http://pc.local:11434", True), ("http://ollama:11434", True),
     ("https://api.openai.com/v1", False), ("http://8.8.8.8:11434", False), ("https://ollama.example.fr", False),
+    ("http://ollama.:11434", False), ("http://[2001:4860::8888]:11434", False),
 ])
 def test_ia_locale(url, locale):
     assert import_cv.ia_locale(url) is locale

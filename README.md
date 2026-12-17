@@ -119,12 +119,13 @@ docs/         décisions, sources, maquettes, configuration
 - [docs/maquettes/DESIGN.md](docs/maquettes/DESIGN.md) : principes de l'interface.
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md) : toutes les variables du fichier `.env`.
 - [docs/CAMPAGNE.md](docs/CAMPAGNE.md) : campagne (« Lancer une recherche », ou en ligne de commande).
+- [docs/HEBERGEMENT.md](docs/HEBERGEMENT.md) : hébergement dans Docker, accès par Tailscale, mise à jour, sauvegardes et restauration.
 
 ## Limites et suite
 
-- L'application tourne en local, sur une machine : elle n'est pas hébergée.
+- L'application tourne sur une machine, en local ou dans Docker (docs/HEBERGEMENT.md), joignable par Tailscale seulement.
 - Début janvier 2027, vérifier la recherche Sirene après la bascule automatique vers la nomenclature NAF 2025 (`scripts/verifier_sirene.py`).
-- Pistes : un hébergement pour un petit groupe, des notifications (nouvelles offres bien notées, candidatures à relancer).
+- Pistes : des notifications (nouvelles offres bien notées, candidatures à relancer).
 
 ## Autrice
 
