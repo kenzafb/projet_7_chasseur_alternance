@@ -272,6 +272,22 @@ image, ou UID changé), le remettre à l'utilisateur du conteneur :
 docker compose run --rm --no-deps --user root --entrypoint chown app -R "$(id -u):$(id -g)" /donnees /sauvegardes
 ```
 
+## Mot de passe oublié
+
+Choisi au clavier (saisi deux fois, sans écho, jamais en argument) ; la
+base est d'abord sauvegardée dans `~/sauvegardes_chasseur` sur la tour :
+
+```bash
+cd ~/chasseur
+mkdir -m 700 -p ~/sauvegardes_chasseur
+docker compose run --rm --no-deps -v ~/sauvegardes_chasseur:/sortie:z --entrypoint python app \
+    scripts/changer_mot_de_passe.py prenom@exemple.fr --dossier-sauvegarde /sortie
+docker compose restart app     # remet à zéro le compteur d'échecs de connexion (en mémoire)
+```
+
+Pour un mot de passe temporaire tiré au hasard, à transmettre à quelqu'un :
+`scripts/reinitialiser_mot_de_passe.py` de la même façon (sans le `-v`).
+
 ## Inviter quelqu'un
 
 1. Mettre un `CODE_INVITATION` dans `.env`, puis `docker compose up -d app`.
@@ -294,6 +310,13 @@ lue seulement (ni brouillons ni libellés Gmail) et aucune campagne.
 
 Pendant l'essai, `chasseur-boite.timer` du portable est arrêté : jamais deux
 traitements de l'IA en même temps, jamais deux relevés de la même boîte.
+
+> ⚠️ **Toujours finir l'essai par `dc down -v`** (« Fin de l'essai »
+> ci-dessous). Une pile seulement arrêtée, ou laissée en marche, **redémarre
+> seule au prochain démarrage du PC** (`restart: unless-stopped`), et
+> `chasseur-boite.timer`, lui aussi relancé au démarrage, **double alors les
+> relevés** des mêmes boîtes. Vérifier après coup : `docker ps -a` ne doit
+> plus montrer aucun `chasseur-essai-…`.
 
 ```bash
 cd ~/Bureau/workspace/chasseur-conteneur
@@ -339,10 +362,11 @@ un enregistrement du profil, l'import du CV. Un refus « Requête refusée :
 elle vient d'une autre page » voudrait dire que l'en-tête Host est réécrit
 par le proxy. Fin : `sudo tailscale serve reset`.
 
-### Fin de l'essai
+### Fin de l'essai (obligatoire)
 
 ```bash
-dc down -v                     # conteneurs et volumes d'essai
+dc down -v                     # conteneurs et volumes d'essai : sinon la pile revient au démarrage du PC
+docker ps -a | grep chasseur-essai || echo "pile d'essai supprimée"
 rm -r ~/transfert_chasseur
 systemctl --user start chasseur-boite.timer
 ```

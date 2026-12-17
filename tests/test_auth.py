@@ -60,7 +60,7 @@ def test_inscription_refusee_mauvais_code(client, code_invitation):
 def test_inscription_refusee_mot_de_passe_court(client, code_invitation):
     r = _inscription(client, code_invitation=CODE, mot_de_passe="123456789")
     assert r.status_code == 400
-    assert "10 caractères" in r.text
+    assert "12 caractères" in r.text
     assert _nb_users() == 0
 
 
