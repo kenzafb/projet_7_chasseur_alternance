@@ -133,6 +133,27 @@
     </div>
   </div>
 
+  {% if administrateur %}
+  <!-- ─── Invitations (administratrice seulement, securite) ─── -->
+  <div class="card profil-card" data-invitations>
+    <div class="profil-card__head">
+      <span class="profil-card__num">04</span>
+      <div>
+        <h3 class="profil-card__title">Invitations</h3>
+        <p class="profil-card__sub">Un code par personne : il ne sert qu'une fois et expire au bout de
+          <span data-invitations-jours>7</span> jours. Il n'est affiché qu'à sa création : copie-le et
+          envoie-le avec l'adresse du Chasseur.</p>
+      </div>
+    </div>
+    <div class="parametres-actions">
+      <button class="btn btn--signal" type="button" data-invitation-creer>Créer un code d'invitation</button>
+      <span class="ce-message" data-invitations-message role="status"></span>
+    </div>
+    <p class="invitation-code" data-invitation-code hidden></p>
+    <ul class="invitations-liste" data-invitations-liste></ul>
+  </div>
+  {% endif %}
+
 
   <!-- ─── Réglages avancés du mode (D145) : enregistrés sur le serveur ─── -->
   <section class="card profil-card reglages" aria-labelledby="reglages-titre" data-reglages>

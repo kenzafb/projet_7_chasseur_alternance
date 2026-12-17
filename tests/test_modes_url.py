@@ -43,7 +43,7 @@ def test_initiales_du_rond_mon_compte(utilisateur):
 
 def test_anciennes_url_redirigees(client, code_invitation):
     r = client.post("/register", data={"email": "n@test.fr", "mot_de_passe": MOT_DE_PASSE,
-                                       "code_invitation": CODE}, follow_redirects=False)
+                                       "code_invitation": CODE, "compris": "oui"}, follow_redirects=False)
     assert r.headers["location"] == "/alternance?bienvenue=1"
     r = client.get("/?bienvenue=1", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/alternance?bienvenue=1"

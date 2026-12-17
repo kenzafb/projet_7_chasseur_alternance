@@ -8,8 +8,9 @@ Toutes les variables se règlent dans le fichier `.env`, copié depuis `.env.exa
 |---|---|---|
 | `SECRET_KEY` | Clé de signature des cookies de session, 32 caractères au moins. Obligatoire : sans elle, l'application refuse de démarrer. Générer : `venv/bin/python -c "import secrets; print(secrets.token_urlsafe(48))"` | aucun |
 | `CHASSEUR_DEV` | `true` : mode développement, la documentation de l'API (`/docs`, `/openapi.json`) est servie aux utilisateurs connectés ; sinon ces adresses répondent 404 (D266). | `false` |
-| `COOKIE_SECURE` | `true` pour n'envoyer le cookie de session qu'en HTTPS (production), `false` en local. | `false` |
-| `CODE_INVITATION` | Code à saisir pour créer un compte sur `/register`. Vide : inscriptions fermées. | vide |
+| `COOKIE_SECURE` | `true` pour n'envoyer le cookie de session qu'en HTTPS (production), `false` en local. Le conteneur le met à `true` (compose.yaml), l'essai du portable à `false`. | `false` |
+| `PROXY_DE_CONFIANCE` | IP ou réseaux (séparés par des virgules) du seul proxy dont `X-Forwarded-For` et `X-Forwarded-Proto` sont crus. Vide : aucun en-tête de proxy n'est cru. Le conteneur y met la passerelle de son réseau (`CHASSEUR_PASSERELLE`, défaut `172.31.250.1`). | vide |
+| `CODE_INVITATION` | Premier compte seulement : code de `/register` tant que la base n'a aucun compte ; ce compte devient administratrice. Ensuite, codes à usage unique créés dans Paramètres (sept jours), et celui-ci n'est plus jamais accepté. | vide |
 | `FUSEAU_AFFICHAGE` | Fuseau d'affichage des dates (elles sont stockées en UTC). | `Europe/Paris` |
 
 ## Base et fichiers

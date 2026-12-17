@@ -146,6 +146,12 @@ async def api_profil_upload(request: Request,
     contenu = await fichier.read(TAILLE_MAX_PJ + 1)
     if len(contenu) > TAILLE_MAX_PJ:
         return JSONResponse({"erreur": "Fichier trop volumineux (max 5 Mo)"}, status_code=400)
+    # Contenu réel, pas seulement l'extension (securite) : pdfinfo hors de la boucle
+    from starlette.concurrency import run_in_threadpool
+
+    from shared.fichiers_pdf import erreur_pdf
+    if erreur := await run_in_threadpool(erreur_pdf, contenu):
+        return JSONResponse({"erreur": erreur}, status_code=400)
     # Stockage dans le dossier de l'utilisateur ; en base, chemin relatif à UPLOADS_DIR
     relatif = _ecrire_piece_jointe(user.id, fichier.filename, contenu)
     remplacees = ajouter_piece_jointe(user.id, nom, relatif, mode=mode)

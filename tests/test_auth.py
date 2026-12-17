@@ -9,7 +9,7 @@ import pytest
 
 from database.connexion import SessionLocal
 from database.models import User
-from tests.conftest import CODE, MOT_DE_PASSE
+from tests.conftest import CODE, MOT_DE_PASSE, code_pour_inscription
 
 RACINE = Path(__file__).resolve().parent.parent
 
@@ -23,7 +23,7 @@ def _nb_users():
 
 
 def _inscription(client, **champs):
-    data = {"email": "nouveau@test.fr", "mot_de_passe": MOT_DE_PASSE, **champs}
+    data = {"email": "nouveau@test.fr", "mot_de_passe": MOT_DE_PASSE, "compris": "oui", **champs}
     return client.post("/register", data=data, follow_redirects=False)
 
 
@@ -60,7 +60,7 @@ def test_inscription_refusee_mauvais_code(client, code_invitation):
 def test_inscription_refusee_mot_de_passe_court(client, code_invitation):
     r = _inscription(client, code_invitation=CODE, mot_de_passe="123456789")
     assert r.status_code == 400
-    assert "10 caractères" in r.text
+    assert "12 caractères" in r.text
     assert _nb_users() == 0
 
 
@@ -77,8 +77,11 @@ def test_inscription_acceptee_bon_code(client, code_invitation):
 def test_inscription_email_deja_pris(client, code_invitation):
     _inscription(client, code_invitation=CODE)
     client.cookies.clear()
-    assert _inscription(client, code_invitation=CODE).status_code == 400
+    code = code_pour_inscription()
+    assert _inscription(client, code_invitation=code).status_code == 400
     assert _nb_users() == 1
+    # Le code n'a pas été consommé par l'essai refusé
+    assert _inscription(client, code_invitation=code, email="autre@test.fr").status_code == 303
 
 
 # ─── Connexion / déconnexion ──────────────────────────────────────────────────

@@ -5,8 +5,9 @@ import pytest
 
 from database.profil_db import ajouter_piece_jointe, lire_profil
 from shared import config
+from tests.conftest import pdf_reel
 
-PDF = b"%PDF-1.4 contenu de test"
+PDF = pdf_reel("contenu de test")
 
 
 def _envoyer(client, nom_fichier, contenu=PDF, nom=""):
@@ -55,11 +56,11 @@ def test_nom_nettoye(ada, nom_origine, debut):
 
 def test_deux_fichiers_de_meme_nom_ne_s_ecrasent_pas(ada):
     client, user_id = ada
-    _envoyer(client, "CV.pdf", b"%PDF version 1", nom="CV long")
-    _envoyer(client, "CV.pdf", b"%PDF version 2", nom="CV court")
+    _envoyer(client, "CV.pdf", pdf_reel("version 1"), nom="CV long")
+    _envoyer(client, "CV.pdf", pdf_reel("version 2"), nom="CV court")
     assert len(_fichiers(user_id)) == 2
-    assert client.get("/api/profil/piece", params={"nom": "CV long"}).content == b"%PDF version 1"
-    assert client.get("/api/profil/piece", params={"nom": "CV court"}).content == b"%PDF version 2"
+    assert client.get("/api/profil/piece", params={"nom": "CV long"}).content == pdf_reel("version 1")
+    assert client.get("/api/profil/piece", params={"nom": "CV court"}).content == pdf_reel("version 2")
 
 
 def test_suppression_garde_le_fichier_utilise_par_l_autre_mode(ada):
@@ -80,7 +81,7 @@ def test_suppression_garde_le_fichier_utilise_par_l_autre_mode(ada):
 
 def test_remplacer_une_piece_supprime_l_ancien_fichier(ada):
     client, user_id = ada
-    _envoyer(client, "CV.pdf", b"%PDF v1", nom="CV")
-    _envoyer(client, "CV.pdf", b"%PDF v2", nom="CV")
+    _envoyer(client, "CV.pdf", pdf_reel("v1"), nom="CV")
+    _envoyer(client, "CV.pdf", pdf_reel("v2"), nom="CV")
     assert len(_fichiers(user_id)) == 1
-    assert client.get("/api/profil/piece", params={"nom": "CV"}).content == b"%PDF v2"
+    assert client.get("/api/profil/piece", params={"nom": "CV"}).content == pdf_reel("v2")

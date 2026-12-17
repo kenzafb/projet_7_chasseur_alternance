@@ -2,10 +2,10 @@
 {% block titre %}Créer un compte{% endblock %}
 {% block contenu %}
 <h1>Créer un compte</h1>
-<p class="auth__sous">Il te faut le code d'invitation qu'on t'a donné.</p>
+<p class="auth__sous">Il te faut le code d'invitation qu'on t'a donné. Il ne sert qu'une fois.</p>
 
 {% if not ouverte %}
-<p class="auth__erreur" role="alert">Les inscriptions sont fermées pour le moment.</p>
+<p class="auth__erreur" role="alert">Les inscriptions sont fermées pour le moment : demande un code d'invitation à l'administratrice.</p>
 {% else %}
 {% if erreur %}<p class="auth__erreur" role="alert">{{ erreur }}</p>{% endif %}
 
@@ -23,8 +23,12 @@
     <input type="email" name="email" required autocomplete="email">
   </label>
   <label class="auth__champ">
-    <span>Mot de passe <span class="auth__aide">({{ longueur_min }} caractères au moins)</span></span>
+    <span>Mot de passe <span class="auth__aide">({{ longueur_min }} caractères au moins, pas un mot de passe courant)</span></span>
     <input type="password" name="mot_de_passe" required minlength="{{ longueur_min }}" autocomplete="new-password">
+  </label>
+  <label class="auth__case">
+    <input type="checkbox" name="compris" value="oui" required>
+    <span>J'ai lu <a href="/register">l'avertissement</a> sur le chiffrement et le mot de passe d'application.</span>
   </label>
   <button type="submit" class="auth__bouton">Créer mon compte</button>
 </form>

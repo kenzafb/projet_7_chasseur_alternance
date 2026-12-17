@@ -2,12 +2,13 @@
 routes/parametres.py
 ====================
 Page Paramètres, commune aux trois modes (D122) : compte de connexion
-(email, mot de passe) et compte d'envoi SMTP de l'utilisateur.
+(email, mot de passe) et compte d'envoi SMTP de l'utilisateur ; pour
+l'administratrice seulement, les codes d'invitation (securite).
 """
 
 from typing import Literal
 
-from fastapi import Body, Depends, Request
+from fastapi import Body, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from auth.securite import utilisateur_requis
@@ -48,7 +49,51 @@ class MailTest(BaseModel):
 # Communs aux trois modes : aucun paramètre « mode » n'est lu.
 @router.get("/api/compte")
 def api_compte(user: User = Depends(utilisateur_requis)):
-    return {"email": user.email}
+    return {"email": user.email, "administrateur": bool(user.administrateur)}
+
+
+# ─── Invitations (administratrice seulement, securite) ────────────────────────
+def administrateur_requis(user: User = Depends(utilisateur_requis)) -> User:
+    if not user.administrateur:
+        raise HTTPException(status_code=403, detail="Réservé à l'administratrice.")
+    return user
+
+
+@router.get("/api/invitations")
+def api_invitations(user: User = Depends(administrateur_requis)):
+    from auth import invitations
+    from database.connexion import SessionLocal
+    db = SessionLocal()
+    try:
+        return {"invitations": invitations.lister(db), "jours": invitations.INVITATION_JOURS}
+    finally:
+        db.close()
+
+
+@router.post("/api/invitations")
+def api_invitation_creer(user: User = Depends(administrateur_requis)):
+    """Le code n'est renvoyé qu'ici, une fois : seule son empreinte est gardée."""
+    from auth import invitations
+    from database.connexion import SessionLocal
+    db = SessionLocal()
+    try:
+        code, invitation = invitations.creer(db, user.id)
+        return {"code": code, "id": invitation.id, "expire_le": invitations.lister(db)[0]["expire_le"]}
+    finally:
+        db.close()
+
+
+@router.post("/api/invitations/{invitation_id}/supprimer")
+def api_invitation_supprimer(invitation_id: int, user: User = Depends(administrateur_requis)):
+    from auth import invitations
+    from database.connexion import SessionLocal
+    db = SessionLocal()
+    try:
+        if not invitations.supprimer(db, invitation_id):
+            raise ErreurUtilisateur("Invitation introuvable ou déjà utilisée.")
+        return {"ok": True}
+    finally:
+        db.close()
 
 
 @router.post("/api/compte/mot_de_passe")

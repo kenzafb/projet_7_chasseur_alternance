@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+from auth.entetes import EntetesSecurite
 from auth.origine import ControleOrigine
 from auth.routes import router as auth_router
 from auth.securite import MotDePasseTemporaire, NonConnecte
@@ -52,6 +53,9 @@ app.add_middleware(
 )
 # Requêtes non sûres d'une autre origine refusées (D134)
 app.add_middleware(ControleOrigine)
+# En-têtes de sécurité (CSP avec nonce, nosniff...) : ajouté en dernier, donc
+# autour de tout le reste, refus d'origine compris
+app.add_middleware(EntetesSecurite)
 app.include_router(auth_router)   # /login, /logout, /register : publiques
 
 # Routeurs privés : chaque route exige une session (routes.commun.routeur_prive)
@@ -143,4 +147,7 @@ logging.getLogger("uvicorn.access").addFilter(FILTRE_STATUT)
 if __name__ == "__main__":
     import uvicorn
     journaliser("\n🚀 Chasseur Alternance (FastAPI) sur http://localhost:5002\n")
-    uvicorn.run("main:app", host="0.0.0.0", port=5002, reload=True)
+    from shared.config import proxy_de_confiance
+    # En-têtes de proxy crus seulement de PROXY_DE_CONFIANCE (sécurité)
+    uvicorn.run("main:app", host="0.0.0.0", port=5002, reload=True,
+                proxy_headers=bool(proxy_de_confiance()), forwarded_allow_ips=proxy_de_confiance() or None)

@@ -15,8 +15,10 @@ bcrypt acceptés) : les hashs déjà en base restent valides.
 import hashlib
 import hmac
 import math
+import re
 import threading
 import time
+from pathlib import Path
 
 from fastapi import Request
 from pwdlib import PasswordHash
@@ -31,8 +33,32 @@ from shared.config import secret_key
 # le premier hacheur sert aux nouveaux hashs, tous servent à la vérification
 _pwd = PasswordHash((Argon2Hasher(), BcryptHasher()))
 
-# Pour les nouveaux comptes seulement : les hashs existants restent valides
-LONGUEUR_MIN_MOT_DE_PASSE = 10
+# Pour les nouveaux mots de passe seulement : les hashs existants restent valides
+LONGUEUR_MIN_MOT_DE_PASSE = 12
+DISTINCTS_MIN = 5   # « aaaaaaaaaaaa », « 121212121212 » refusés
+FICHIER_COURANTS = Path(__file__).resolve().parent / "mots_de_passe_courants.txt"
+_courants: frozenset[str] | None = None
+
+
+def mots_de_passe_courants() -> frozenset[str]:
+    """Liste figée dans le dépôt (auth/mots_de_passe_courants.txt), lue une
+    fois ; jamais d'appel réseau."""
+    global _courants
+    if _courants is None:
+        lignes = FICHIER_COURANTS.read_text(encoding="utf-8").splitlines()
+        _courants = frozenset(l.strip().lower() for l in lignes if l.strip() and not l.startswith("#"))
+    return _courants
+
+
+def mot_de_passe_courant(mot_de_passe: str) -> bool:
+    """Courant tel quel, ou une fois retirés les chiffres et signes du début
+    et de la fin (« Azertyuiop2026! », « 1234Motdepasse »), ou presque sans
+    variété de caractères."""
+    minuscules = mot_de_passe.lower()
+    coeur = re.sub(r"^[\W\d_]+|[\W\d_]+$", "", minuscules)
+    courants = mots_de_passe_courants()
+    return (minuscules in courants or coeur in courants or minuscules.isdigit()
+            or len(set(minuscules)) < DISTINCTS_MIN)
 
 
 def verifier_mot_de_passe(mot_de_passe: str, hash_stocke: str) -> bool:
@@ -115,6 +141,9 @@ def verifier_nouveau_mot_de_passe(mot_de_passe: str) -> str | None:
     d'erreur, ou None s'il est accepté."""
     if len(mot_de_passe or "") < LONGUEUR_MIN_MOT_DE_PASSE:
         return f"Mot de passe trop court ({LONGUEUR_MIN_MOT_DE_PASSE} caractères minimum)."
+    if mot_de_passe_courant(mot_de_passe):
+        return ("Mot de passe trop courant ou trop simple : choisis plutôt une phrase de plusieurs "
+                "mots sans rapport entre eux.")
     return None
 
 

@@ -107,6 +107,13 @@ def code_invitation() -> str:
 # Cookie de session réservé à HTTPS : true en production, false en local (http)
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "oui", "yes")
 
+
+def proxy_de_confiance() -> str:
+    """Adresses (IP ou réseaux, séparés par des virgules) du seul proxy dont
+    l'application croit les en-têtes X-Forwarded-For et X-Forwarded-Proto
+    (sécurité). Vide : aucun en-tête de proxy n'est cru, d'où qu'il vienne."""
+    return ",".join(p.strip() for p in os.getenv("PROXY_DE_CONFIANCE", "").split(",") if p.strip())
+
 # ─── Pipelines ────────────────────────────────────────────────────────────────
 # Lignes de log gardées en mémoire par utilisateur (les plus anciennes sont jetées)
 LOGS_MAX_PAR_UTILISATEUR = 200

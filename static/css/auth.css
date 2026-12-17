@@ -47,7 +47,8 @@ a:hover { color: var(--accent-survol); }
   font: inherit; font-weight: 400; font-size: 15px; color: var(--texte); background: var(--surface);
 }
 .auth__champ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-doux); }
-.auth__deux { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.auth__deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.auth__deux input { width: 100%; min-width: 0; }   /* sans quoi « Nom » dépasse du formulaire */
 .auth__bouton {
   min-height: 48px; margin-top: 4px; padding: 12px; border: 0; border-radius: 10px; cursor: pointer;
   background: var(--accent); color: #FFFFFF; font: inherit; font-weight: 700; font-size: 15px;
@@ -78,3 +79,10 @@ a:hover { color: var(--accent-survol); }
   .auth__accroche p:not(.auth__phrase), .auth__invitation { display: none; }
   .auth__formulaire { flex-basis: 100%; padding: 28px 20px 40px; align-items: flex-start; }
 }
+
+/* Avertissement avant l'inscription (securite) */
+.auth__avertissement { display: flex; flex-direction: column; gap: 12px; padding-left: 18px; font-size: 15px; line-height: 1.45; }
+.auth__avertissement strong { color: var(--texte, inherit); }
+.auth__bouton--lien { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.auth__case { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.auth__case input { margin-top: 3px; }

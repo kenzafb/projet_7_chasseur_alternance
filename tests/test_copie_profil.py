@@ -7,8 +7,9 @@ import pytest
 from database.profil_db import ajouter_piece_jointe, lire_profil, sauvegarder_profil
 from shared import config
 from shared.copie_profil import MODES_DU_CHAMP, SECTIONS, sections_copiables
+from tests.conftest import pdf_reel
 
-PDF = b"%PDF-1.4 contenu de test"
+PDF = pdf_reel("contenu de test")
 
 
 def _cles(source, cible):
@@ -201,10 +202,10 @@ def test_piece_remplacee_dans_un_mode_ne_change_pas_l_autre(utilisateur):
     _client(client, "alternance").post("/api/profil/copie", json={"source": "stage", "sections": ["pieces_jointes"]})
     avant = lire_profil(uid, mode="stage")["pieces_jointes"]
     r = client.post("/api/profil/upload", data={"nom": "CV"},
-                    files={"fichier": ("CV.pdf", b"%PDF nouvelle version", "application/pdf")})
+                    files={"fichier": ("CV.pdf", pdf_reel("nouvelle version"), "application/pdf")})
     assert r.status_code == 200
     assert lire_profil(uid, mode="stage")["pieces_jointes"] == avant      # le stage garde l'ancien fichier
-    assert client.get("/api/profil/piece", params={"nom": "CV"}).content == b"%PDF nouvelle version"
+    assert client.get("/api/profil/piece", params={"nom": "CV"}).content == pdf_reel("nouvelle version")
     assert len(_fichiers(uid)) == 2
 
 

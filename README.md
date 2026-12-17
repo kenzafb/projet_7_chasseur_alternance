@@ -47,7 +47,7 @@ Python 3.13, FastAPI, SQLAlchemy, Alembic, SQLite, Jinja, JavaScript sans framew
    cp .env.example .env
    venv/bin/python -c "import secrets; print(secrets.token_urlsafe(48))"
    ```
-   Dans `.env`, renseigner `SECRET_KEY` avec la valeur affichée, choisir un `CODE_INVITATION`, et vider `DATABASE_URL` (la base ira dans `data/chasseur_v2.db`). Pour envoyer des mails, ajouter une `CLE_CHIFFREMENT` :
+   Dans `.env`, renseigner `SECRET_KEY` avec la valeur affichée, choisir un `CODE_INVITATION` (pour le premier compte seulement ; les suivants s'invitent depuis Paramètres), et vider `DATABASE_URL` (la base ira dans `data/chasseur_v2.db`). Pour envoyer des mails, ajouter une `CLE_CHIFFREMENT` :
    ```bash
    venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
