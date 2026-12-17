@@ -507,8 +507,8 @@ def test_script(monde, monkeypatch, capsys):
 # ─── Fichiers de déploiement ──────────────────────────────────────────────────
 def test_unites_sans_telegram_ni_extinction():
     deploy = config.BASE_DIR / "deploy"
-    service = (deploy / "systemd" / "chasseur-campagne.service").read_text(encoding="utf-8")
-    assert "scripts/campagne.py --utilisateur 1 --modes stage,job --cible 30" in service
+    service = (deploy / "systemd" / "chasseur-planificateur.service").read_text(encoding="utf-8")
+    assert "scripts/planificateur.py" in service and "MemoryMax=2G" in service   # D274 : plus de minuteur
     assert not (deploy / "polkit").exists()
     for f in (deploy / "systemd").iterdir():
         assert "telegram" not in f.read_text(encoding="utf-8").lower(), f.name

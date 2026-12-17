@@ -96,10 +96,8 @@ Voir [CAMPAGNE.md](CAMPAGNE.md). Une valeur illisible empêche la campagne de d�
 
 ## Planificateur du conteneur
 
-Service `planificateur` de `compose.yaml` (D272, `docs/HEBERGEMENT.md`) : il remplace les minuteurs systemd. Relevé de la boîte toutes les heures pleines, 24 h sur 24, pour chaque compte qui a un compte d'envoi configuré, l'un après l'autre.
+Planificateur unique (D274) : service `planificateur` de `compose.yaml`, ou `chasseur-planificateur.service` sur le portable (`docs/HEBERGEMENT.md`). Un tour par minute : relevé de la boîte toutes les heures pleines pour chaque compte qui a un compte d'envoi configuré ; recherche de la nuit et envoi programmé réglés **dans Paramètres, pour chaque mode** (plus de variable). `PLANIFICATEUR_CAMPAGNE`, `PLANIFICATEUR_CAMPAGNE_MODES` et `PLANIFICATEUR_CAMPAGNE_CIBLE` n'existent plus : renseignées, le planificateur refuse de démarrer (code 1) et dit de les retirer.
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `PLANIFICATEUR_CAMPAGNE` | Heure de la campagne automatique, `HH:MM`, du lundi au vendredi (`FUSEAU_AFFICHAGE`), compte par compte. Vide ou invalide : jamais lancée. | vide |
-| `PLANIFICATEUR_CAMPAGNE_MODES` | Modes de la campagne planifiée, dans l'ordre, séparés par des virgules. | `stage,job` |
-| `PLANIFICATEUR_CAMPAGNE_CIBLE` | Entreprises prêtes par mode, pour la campagne planifiée. | `30` |
+| `PROGRAMMATION_ACTIVE` | `non` : relevés seulement, ni recherche de la nuit ni envoi programmé (imposé par l'essai du conteneur sur le portable). | `oui` |

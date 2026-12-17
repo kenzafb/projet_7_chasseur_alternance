@@ -12,7 +12,7 @@ venv/bin/python scripts/campagne.py --utilisateur 1 --modes stage,job --cible 30
 
 Mêmes réglages (`CAMPAGNE_*` du `.env`, docs/CONFIGURATION.md). `CAMPAGNE_VALIDATION=interface` (défaut) : rien n'est envoyé, la liste reste dans « Prêtes ». `auto` : chaque mode préparé part tout de suite, jusqu'à `CAMPAGNE_HEURE_LIMITE`. `CAMPAGNE_VALIDATION=telegram` est refusé. Ctrl+C ou SIGTERM : arrêt propre, ce qui est fait est déjà en base. Codes de sortie : 0 fait, 1 refus (réglage, utilisateur), 3 une campagne tourne déjà.
 
-**Pas de lancement automatique** : le minuteur `chasseur-campagne.timer` est désactivé (10 décembre). Le planificateur du conteneur pourra lancer la campagne plus tard ; il sera désactivé par défaut.
+**Lancement automatique : l'envoi programmé** (D274, Paramètres, pour chaque mode). Le planificateur lance la campagne à minuit avant chaque jour d'envoi, en préparation seule (`--preparation` : rien n'est envoyé), avec l'objectif de chaque mode (`--cibles stage=30,job=20`) et la fin de recherche au début de la plage (`--fin-recherche HH:MM`). L'envoi est ensuite fait par le planificateur, mail par mail, étalé sur la plage (`shared/programmation.py`). Le minuteur `chasseur-campagne.timer` n'existe plus.
 
 ## Déroulé
 

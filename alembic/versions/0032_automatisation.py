@@ -1,5 +1,7 @@
-"""Automatisation : abonnements aux notifications push (un par appareil),
-types de notifications coupés par compte (users.notifications_coupees).
+"""Automatisation (D274) : abonnements aux notifications push (un par
+appareil), types de notifications coupés par compte
+(users.notifications_coupees), envoi programmé par mode
+(profils.programmation) et journées d'envoi (journees_envoi).
 
 Revision ID: 0032
 Revises: 0031
@@ -38,9 +40,32 @@ def upgrade() -> None:
     op.create_index('ix_abonnements_push_user_id', 'abonnements_push', ['user_id'])
     op.add_column('users', sa.Column('notifications_coupees', sa.JSON(), nullable=False,
                                      server_default=sa.text("'[]'")))
+    op.add_column('profils', sa.Column('programmation', sa.JSON(), nullable=False,
+                                       server_default=sa.text("'{}'")))
+    op.create_table(
+        'journees_envoi',
+        sa.Column('id', sa.Integer(), primary_key=True),
+        sa.Column('user_id', sa.Integer(), sa.ForeignKey('users.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('mode', sa.String(20), nullable=False),
+        sa.Column('jour', sa.Date(), nullable=False),
+        sa.Column('etat', sa.String(20), nullable=False, server_default='recherche'),
+        sa.Column('liste', sa.JSON(), nullable=False, server_default=sa.text("'[]'")),
+        sa.Column('faits', sa.JSON(), nullable=False, server_default=sa.text("'[]'")),
+        sa.Column('pretes', sa.Integer(), nullable=False, server_default='0'),
+        sa.Column('envoyes', sa.Integer(), nullable=False, server_default='0'),
+        sa.Column('echecs', sa.Integer(), nullable=False, server_default='0'),
+        sa.Column('prochain_le', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('valide_le', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('notifiees', sa.JSON(), nullable=False, server_default=sa.text("'[]'")),
+        sa.Column('note', sa.Text(), nullable=False, server_default=''),
+        sa.Column('cree_le', sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint('user_id', 'mode', 'jour'),
+    )
 
 
 def downgrade() -> None:
+    op.drop_table('journees_envoi')
+    op.drop_column('profils', 'programmation')
     op.drop_column('users', 'notifications_coupees')
     op.drop_index('ix_abonnements_push_user_id', 'abonnements_push')
     op.drop_table('abonnements_push')

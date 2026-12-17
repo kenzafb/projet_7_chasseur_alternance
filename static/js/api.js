@@ -237,6 +237,11 @@ export const api = {
   spEnvoyer:  (ids)    => post("/api/spontanees/envoyer", { ids }),
   spCampagne: ()       => get("/api/spontanees/campagne"),
   spCampagneLancer:  (modes, cible) => post("/api/spontanees/campagne/lancer", { modes, cible }),
+  // Envoi programmé du mode (D274)
+  programmation:        ()        => get("/api/programmation"),
+  enregistrerProgrammation: (r)   => post("/api/programmation", r),
+  validerProgrammation: (ids)     => post("/api/programmation/valider", ids && ids.length ? { ids } : {}),
+  annulerProgrammation: ()        => post("/api/programmation/annuler", {}),
   spCampagneArreter: ()             => post("/api/spontanees/campagne/arreter"),
   spStop:     ()       => post("/api/spontanees/stop"),
   spAValider:  ()      => get("/api/spontanees/a_valider"),

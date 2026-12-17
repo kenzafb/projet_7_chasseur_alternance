@@ -1,66 +1,63 @@
 """
 shared/planificateur.py
 =======================
-Planificateur interne du conteneur (D272), à la place des minuteurs systemd
-(chasseur-boite.timer, chasseur-campagne.timer) : un processus à part
-(service « planificateur » de compose, scripts/planificateur.py).
+Planificateur unique (D272, D274) : un seul processus, le même dans le
+conteneur (service « planificateur » de compose) et sur le portable
+(service utilisateur chasseur-planificateur.service), à la place des
+minuteurs systemd chasseur-boite.timer et chasseur-campagne.timer.
 
-- **Relevé de la boîte** toutes les heures pleines, 24 h sur 24, 7 jours sur 7
-  (D267), pour chaque compte qui a un compte d'envoi configuré, **l'un après
-  l'autre, jamais en parallèle** : l'IA est partagée et la mémoire limitée.
-  Chaque relevé est un processus à part (`scripts/boite.py --utilisateur N
-  --appliquer`), comme sous systemd : une erreur, un délai dépassé ou un
-  manque de mémoire n'arrête ni le planificateur ni les comptes suivants.
-- **Campagne** : désactivée par défaut. PLANIFICATEUR_CAMPAGNE=HH:MM la
-  lance du lundi au vendredi à cette heure (FUSEAU_AFFICHAGE), compte par
-  compte, avec PLANIFICATEUR_CAMPAGNE_MODES (défaut stage,job) et
-  PLANIFICATEUR_CAMPAGNE_CIBLE (défaut 30). Elle fait elle-même un relevé au
-  début (D240).
-- Un seul traitement à la fois : un relevé ou une campagne qui déborde
-  décale le suivant ; une heure manquée n'est pas rattrapée.
-- Rien ne tourne tant que la base n'est pas à la dernière migration (le
-  service app migre au démarrage).
+Un tour par minute :
+
+- **Traitements longs**, qui se servent de l'IA : relevé de la boîte de
+  chaque compte qui a un compte d'envoi (toutes les heures pleines, 24 h sur
+  24) et recherche de la nuit de l'envoi programmé (shared/programmation.py).
+  **Un seul à la fois, jamais en parallèle**, chacun dans un processus à
+  part (scripts/boite.py, scripts/campagne.py --preparation), en file : la
+  recherche passe avant les relevés. Un relevé déjà en file n'est pas
+  doublé ; une heure manquée n'est pas rattrapée.
+- **Envoi programmé** : à chaque tour, pendant qu'un traitement long tourne
+  ou non (l'envoi n'utilise pas l'IA) : liste prête, validation automatique,
+  un mail quand son heure est venue, fin de plage, notifications.
+- **Notifications** de la base (shared/evenements.py) après chaque
+  traitement long : réponses qui demandent une action, offres au-dessus du
+  seuil.
+
+Rien ne tourne tant que la base n'est pas à la dernière migration (le
+service app migre au démarrage). PROGRAMMATION_ACTIVE=non (essai du
+conteneur sur le portable) : relevés seulement, ni recherche ni envoi.
 """
 
 import os
 import subprocess
 import sys
 import threading
-from datetime import UTC, datetime, time, timedelta
+from collections import deque
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from shared import config
 
 RACINE = Path(__file__).resolve().parent.parent
-DELAI_RELEVE_S = 30 * 60          # comme TimeoutStartSec=30min de chasseur-boite.service
+DELAI_RELEVE_S = 30 * 60          # comme TimeoutStartSec=30min de l'ancien chasseur-boite.service
+MARGE_RECHERCHE_S = 15 * 60       # après la fin prévue de la recherche, avant de l'arrêter
 ATTENTE_ARRET_S = 60              # après SIGTERM, avant SIGKILL
-JOURS_CAMPAGNE = range(0, 5)      # lundi à vendredi
 CODE_OCCUPE = 3                   # scripts/boite.py et campagne.py : verrou occupé, pas un échec
+ANCIENNES_VARIABLES = ("PLANIFICATEUR_CAMPAGNE", "PLANIFICATEUR_CAMPAGNE_MODES", "PLANIFICATEUR_CAMPAGNE_CIBLE")
 
 
 def _maintenant() -> datetime:
     return datetime.now(UTC)
 
 
-def heure_campagne() -> time | None:
-    """PLANIFICATEUR_CAMPAGNE (HH:MM) ; vide ou invalide : campagne désactivée."""
-    valeur = os.getenv("PLANIFICATEUR_CAMPAGNE", "").strip()
-    try:
-        return time.fromisoformat(valeur) if valeur else None
-    except ValueError:
-        return None
+def variables_refusees() -> list[str]:
+    """Anciennes variables encore renseignées (remplacées par l'envoi programmé, D274)."""
+    return [v for v in ANCIENNES_VARIABLES if os.getenv(v, "").strip()]
 
 
-def modes_campagne() -> str:
-    return os.getenv("PLANIFICATEUR_CAMPAGNE_MODES", "").strip() or "stage,job"
-
-
-def cible_campagne() -> int:
-    try:
-        return max(1, int(os.getenv("PLANIFICATEUR_CAMPAGNE_CIBLE", "").strip() or 30))
-    except ValueError:
-        return 30
+def programmation_active() -> bool:
+    return os.getenv("PROGRAMMATION_ACTIVE", "").strip().lower() not in ("non", "false", "0", "no")
 
 
 def prochaine_heure_pleine(maintenant: datetime) -> datetime:
@@ -70,17 +67,8 @@ def prochaine_heure_pleine(maintenant: datetime) -> datetime:
     return m + timedelta(hours=1)
 
 
-def prochaine_campagne(maintenant: datetime, heure: time) -> datetime:
-    """Prochain lundi à vendredi à `heure` (FUSEAU_AFFICHAGE), strictement après `maintenant`."""
-    fuseau = ZoneInfo(config.FUSEAU_AFFICHAGE)
-    local = maintenant.astimezone(fuseau)
-    jour = local.date()
-    for _ in range(8):
-        quand = datetime.combine(jour, heure, tzinfo=fuseau)
-        if quand.weekday() in JOURS_CAMPAGNE and quand > local:
-            return quand.astimezone(UTC)
-        jour += timedelta(days=1)
-    raise AssertionError("aucun jour de semaine en 8 jours")
+def prochaine_minute(maintenant: datetime) -> datetime:
+    return maintenant.replace(second=0, microsecond=0) + timedelta(minutes=1)
 
 
 def comptes_configures() -> list[int]:
@@ -99,128 +87,207 @@ def base_a_jour() -> bool:
     return revision_courante() == revision_tete()
 
 
-class Planificateur:
-    """Boucle du planificateur. lancer(cmd, delai_s) -> code de sortie ;
-    horloge() -> datetime UTC ; journal(texte) ; attendre(secondes) -> vrai
-    si l'arrêt est demandé pendant l'attente. arreter() depuis un signal."""
+@dataclass
+class Traitement:
+    """Traitement long en file ou en cours : « releve » ou « recherche »."""
+    quoi: str
+    user_id: int
+    cmd: list
+    delai_s: float | None = None
+    recherche: object = None          # programmation.Recherche
+    processus: object = None
+    limite: datetime | None = None
+    arret_demande: datetime | None = None
 
-    def __init__(self, *, lancer=None, horloge=_maintenant, journal=None, comptes=comptes_configures,
-                 base_prete=base_a_jour, attendre=None):
-        self.lancer = lancer or self._lancer_processus
+
+def _evenements(user_id: int, journal):
+    from shared import evenements
+    for nom, f in (("réponses", evenements.reponses), ("offres", evenements.offres)):
+        try:
+            f(user_id)
+        except Exception as e:   # une notification ratée n'arrête jamais le planificateur
+            journal(f"Notifications ({nom}), compte {user_id} : {type(e).__name__} : {e}")
+
+
+class Planificateur:
+    """Boucle du planificateur. Remplaçables pour les tests : demarrer(cmd)
+    -> processus (poll, terminate, kill, wait) ; horloge() -> datetime UTC ;
+    journal(texte) ; attendre(secondes) -> vrai si l'arrêt est demandé ;
+    comptes() ; base_prete() ; programmation (shared.programmation.Programmation) ;
+    evenements(user_id, journal). arreter() depuis un signal."""
+
+    def __init__(self, *, demarrer=None, horloge=_maintenant, journal=None, comptes=comptes_configures,
+                 base_prete=base_a_jour, attendre=None, programmation=None, evenements=_evenements):
+        self.demarrer = demarrer or self._demarrer_processus
         self.horloge = horloge
         self.journal = journal or self._journal
         self.comptes = comptes
         self.base_prete = base_prete
         self._arret = threading.Event()
         self.attendre = attendre or self._arret.wait
-        self._processus = None
+        if programmation is None:
+            from shared.programmation import Programmation
+            programmation = Programmation(journal=self.journal)
+        self.programmation = programmation
+        self.evenements = evenements
+        self.file: deque[Traitement] = deque()
+        self.en_cours: Traitement | None = None
+        self.prochain_releve: datetime | None = None
+        self._base_signalee = False
+        self.programmes = programmation_active()
 
     # ─── Journal et processus ────────────────────────────────────────────────
     def _journal(self, texte: str):
         heure = datetime.now(ZoneInfo(config.FUSEAU_AFFICHAGE)).strftime("%Y-%m-%d %H:%M:%S")
         print(f"[planificateur {heure}] {texte}", flush=True)
 
-    def _lancer_processus(self, cmd: list[str], delai_s: float | None) -> int:
-        """Processus enfant, priorité basse (comme Nice=10). Délai dépassé ou
-        arrêt demandé : SIGTERM, puis SIGKILL après ATTENTE_ARRET_S."""
-        self._processus = p = subprocess.Popen(cmd, cwd=RACINE, preexec_fn=lambda: os.nice(10))
-        try:
-            return p.wait(timeout=delai_s)
-        except subprocess.TimeoutExpired:
-            self.journal(f"délai de {int(delai_s // 60)} min dépassé : arrêt du processus")
-            p.terminate()
-            try:
-                return p.wait(timeout=ATTENTE_ARRET_S)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                return p.wait()
-        finally:
-            self._processus = None
+    @staticmethod
+    def _demarrer_processus(cmd: list[str]):
+        """Processus enfant, priorité basse (comme Nice=10)."""
+        return subprocess.Popen(cmd, cwd=RACINE, preexec_fn=lambda: os.nice(10))
 
     def arreter(self):
         self._arret.set()
-        p = self._processus
-        if p is not None and p.poll() is None:
-            p.terminate()
+        t = self.en_cours
+        if t is not None and t.processus is not None and t.processus.poll() is None:
+            t.processus.terminate()
 
     @property
     def arrete(self) -> bool:
         return self._arret.is_set()
 
-    # ─── Traitements ─────────────────────────────────────────────────────────
-    def _pour_chaque_compte(self, nom: str, cmd_compte, delai_s) -> dict:
-        bilan = {"faits": [], "occupes": [], "erreurs": []}
-        if not self.base_prete():
-            self.journal(f"{nom} : base pas à la dernière migration (le service app la migre au démarrage) ; "
-                         "rien n'est lancé.")
-            return bilan
-        comptes = self.comptes()
-        if not comptes:
-            self.journal(f"{nom} : aucun compte d'envoi configuré.")
-            return bilan
-        for uid in comptes:   # l'un après l'autre, jamais en parallèle
-            if self.arrete:
-                break
+    # ─── Traitements longs ───────────────────────────────────────────────────
+    def _releve(self, uid: int) -> Traitement:
+        return Traitement("releve", uid, [sys.executable, str(RACINE / "scripts" / "boite.py"),
+                                          "--utilisateur", str(uid), "--appliquer"], DELAI_RELEVE_S)
+
+    def _recherche(self, rech, maintenant: datetime, autres: int) -> Traitement:
+        """Recherche de la nuit d'un compte ; la nuit est partagée avec les
+        autres comptes qui attendent la leur."""
+        fin = maintenant + (rech.fin - maintenant) / (1 + autres)
+        fin_locale = fin.astimezone(ZoneInfo(config.FUSEAU_AFFICHAGE))
+        cmd = [sys.executable, str(RACINE / "scripts" / "campagne.py"), "--utilisateur", str(rech.user_id),
+               "--modes", ",".join(rech.modes), "--cibles", ",".join(f"{m}={n}" for m, n in rech.cibles),
+               "--fin-recherche", fin_locale.strftime("%H:%M"), "--preparation"]
+        return Traitement("recherche", rech.user_id, cmd,
+                          (fin - maintenant).total_seconds() + MARGE_RECHERCHE_S, recherche=rech)
+
+    def _tous(self) -> list[Traitement]:
+        return [*self.file, *([self.en_cours] if self.en_cours else [])]
+
+    def _lancer_suivant(self, maintenant: datetime):
+        if self.en_cours is not None or not self.file or self.arrete:
+            return
+        t = self.file.popleft()
+        if t.quoi == "recherche" and t.recherche.fin <= maintenant:
+            self.journal(f"Recherche de la nuit, compte {t.user_id} : plus le temps (début de la plage), passée.")
+            return
+        if t.quoi == "recherche":
+            autres = sum(1 for x in self.file if x.quoi == "recherche")
+            t = self._recherche(t.recherche, maintenant, autres)
+            self.programmation.ouvrir_recherche(t.recherche, maintenant)
+            self.journal(f"Recherche de la nuit, compte {t.user_id} : {', '.join(t.recherche.modes)}, "
+                         f"jusqu'à {t.cmd[t.cmd.index('--fin-recherche') + 1]}.")
+        try:
+            t.processus = self.demarrer(t.cmd)
+        except Exception as e:   # processus impossible à lancer : la suite passe quand même
+            self.journal(f"{t.quoi}, compte {t.user_id} : non lancé ({type(e).__name__} : {e})")
+            self._fini(t, None, maintenant)
+            return
+        t.limite = maintenant + timedelta(seconds=t.delai_s) if t.delai_s else None
+        self.en_cours = t
+
+    def _suivre(self, maintenant: datetime):
+        t = self.en_cours
+        if t is None:
+            return
+        code = t.processus.poll()
+        if code is None:
+            if t.arret_demande is not None:
+                if maintenant - t.arret_demande >= timedelta(seconds=ATTENTE_ARRET_S):
+                    t.processus.kill()
+            elif t.limite is not None and maintenant >= t.limite:
+                self.journal(f"{t.quoi}, compte {t.user_id} : délai de {int(t.delai_s // 60)} min dépassé : arrêt.")
+                t.processus.terminate()
+                t.arret_demande = maintenant
+            return
+        self.en_cours = None
+        self._fini(t, code, maintenant)
+
+    def _fini(self, t: Traitement, code: int | None, maintenant: datetime):
+        nom = {"releve": "Relevé", "recherche": "Recherche de la nuit"}[t.quoi]
+        if code == CODE_OCCUPE:
+            self.journal(f"{nom}, compte {t.user_id} : déjà en cours ailleurs.")
+        elif code == 0:
+            self.journal(f"{nom}, compte {t.user_id} : fait.")
+        elif code is not None:
+            self.journal(f"{nom}, compte {t.user_id} : échec (code {code}).")
+        if t.quoi == "recherche":
             try:
-                code = self.lancer(cmd_compte(uid), delai_s)
-            except Exception as e:   # processus impossible à lancer : les autres comptes passent quand même
-                self.journal(f"{nom}, compte {uid} : non lancé ({type(e).__name__} : {e})")
-                bilan["erreurs"].append(uid)
-                continue
-            if code == 0:
-                bilan["faits"].append(uid)
-            elif code == CODE_OCCUPE:
-                self.journal(f"{nom}, compte {uid} : déjà en cours ailleurs, à l'heure suivante.")
-                bilan["occupes"].append(uid)
-            else:
-                self.journal(f"{nom}, compte {uid} : échec (code {code}).")
-                bilan["erreurs"].append(uid)
-        self.journal(f"{nom} : {len(bilan['faits'])} fait(s), {len(bilan['occupes'])} occupé(s), "
-                     f"{len(bilan['erreurs'])} en erreur.")
-        return bilan
+                self.programmation.apres_recherche(t.user_id, maintenant)
+            except Exception as e:
+                self.journal(f"Envoi programmé, compte {t.user_id} : {type(e).__name__} : {e}")
+        self.evenements(t.user_id, self.journal)
 
-    def relever_tous(self) -> dict:
-        return self._pour_chaque_compte(
-            "Relevé", lambda uid: [sys.executable, str(RACINE / "scripts" / "boite.py"),
-                                   "--utilisateur", str(uid), "--appliquer"], DELAI_RELEVE_S)
-
-    def campagne_tous(self) -> dict:
-        modes, cible = modes_campagne(), cible_campagne()
-        return self._pour_chaque_compte(
-            "Campagne", lambda uid: [sys.executable, str(RACINE / "scripts" / "campagne.py"),
-                                     "--utilisateur", str(uid), "--modes", modes, "--cible", str(cible)], None)
-
-    # ─── Boucle ──────────────────────────────────────────────────────────────
-    def prochaine(self, maintenant: datetime, prochain_releve: datetime,
-                  prochaine_camp: datetime | None) -> tuple[datetime, str]:
-        """(quand, "campagne" ou "releve") : la plus proche ; la campagne passe
-        d'abord à égalité (elle relève la boîte au début)."""
-        if prochaine_camp is not None and prochaine_camp <= prochain_releve:
-            return prochaine_camp, "campagne"
-        return prochain_releve, "releve"
+    # ─── Un tour ─────────────────────────────────────────────────────────────
+    def tour(self):
+        maintenant = self.horloge()
+        if not self.base_prete():
+            if not self._base_signalee:
+                self.journal("base pas à la dernière migration (le service app la migre au démarrage) ; "
+                             "rien n'est lancé.")
+                self._base_signalee = True
+            return
+        self._base_signalee = False
+        self._suivre(maintenant)
+        if self.prochain_releve is None:
+            self.prochain_releve = prochaine_heure_pleine(maintenant)
+        if maintenant >= self.prochain_releve:
+            deja = {t.user_id for t in self._tous() if t.quoi == "releve"}
+            self.file.extend(self._releve(uid) for uid in self.comptes() if uid not in deja)
+            self.prochain_releve = prochaine_heure_pleine(maintenant)
+        occupes = {t.user_id for t in self._tous() if t.quoi == "recherche"}
+        if self.programmes:
+            try:
+                for rech in self.programmation.recherches_dues(maintenant):
+                    if rech.user_id not in occupes:      # devant les relevés, après les autres recherches
+                        n = sum(1 for t in self.file if t.quoi == "recherche")
+                        self.file.insert(n, Traitement("recherche", rech.user_id, [], recherche=rech))
+                        occupes.add(rech.user_id)
+            except Exception as e:
+                self.journal(f"Envoi programmé (recherches) : {type(e).__name__} : {e}")
+        self._lancer_suivant(maintenant)
+        if self.programmes:
+            self.programmation.avancer(maintenant, frozenset(occupes))
 
     def boucle(self, tours: int | None = None):
-        """Tourne jusqu'à arreter() (ou `tours` traitements, pour les tests)."""
-        heure = heure_campagne()
-        maintenant = self.horloge()
-        prochain_releve = prochaine_heure_pleine(maintenant)
-        prochaine_camp = prochaine_campagne(maintenant, heure) if heure else None
-        self.journal("démarré : relevé toutes les heures, l'un après l'autre ; campagne "
-                     + (f"à {heure:%H:%M}, du lundi au vendredi" if heure else "désactivée (PLANIFICATEUR_CAMPAGNE vide)")
-                     + ".")
+        """Un tour par minute jusqu'à arreter() (ou `tours` tours, pour les tests)."""
+        self.journal("démarré : un tour par minute ; relevé de chaque compte toutes les heures, l'un après "
+                     "l'autre ; " + ("envoi programmé selon Paramètres." if self.programmes
+                                    else "envoi programmé coupé (PROGRAMMATION_ACTIVE=non)."))
         faits = 0
-        while not self.arrete and (tours is None or faits < tours):
-            quand, quoi = self.prochaine(maintenant, prochain_releve, prochaine_camp)
-            attente = (quand - self.horloge()).total_seconds()
-            if attente > 0 and self.attendre(attente):
-                break
-            if quoi == "campagne":
-                self.campagne_tous()
-                prochaine_camp = prochaine_campagne(self.horloge(), heure)
-            else:
-                self.relever_tous()
+        while not self.arrete:
+            try:
+                self.tour()
+            except Exception as e:   # jamais d'arrêt du planificateur sur l'erreur d'un tour
+                self.journal(f"tour en erreur : {type(e).__name__} : {e}")
             faits += 1
+            if tours is not None and faits >= tours:
+                break
             maintenant = self.horloge()
-            # Heures manquées pendant un traitement : pas de rattrapage
-            prochain_releve = prochaine_heure_pleine(maintenant)
+            if self.attendre(max(1.0, (prochaine_minute(maintenant) - maintenant).total_seconds())):
+                break
+        self._attendre_fin()
         self.journal("arrêté.")
+
+    def _attendre_fin(self):
+        """Arrêt demandé : le traitement en cours a reçu SIGTERM (arrêt propre
+        de la campagne) ; SIGKILL après ATTENTE_ARRET_S."""
+        t = self.en_cours
+        if t is None or t.processus is None or not self.arrete:
+            return
+        try:
+            t.processus.wait(timeout=ATTENTE_ARRET_S)
+        except subprocess.TimeoutExpired:
+            t.processus.kill()
+            t.processus.wait()

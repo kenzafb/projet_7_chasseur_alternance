@@ -108,11 +108,17 @@ def api_accueil(user: User = Depends(utilisateur_requis), mode: str = Depends(mo
     offres = lire_candidatures(user.id, mode=mode)
     suivi = lire_suivi(user.id, mode)
     a_faire = [x for x in (_offres_bien_notees(offres), _relances(suivi), _a_noter(user.id, mode)) if x]
+    # Envoi programmé (D274) : une ligne par mode où il est activé, le mode de la page d'abord
+    from shared import programmation
+    modes_prog = sorted({m for uid, m, _ in programmation.actifs() if uid == user.id}, key=lambda m: m != mode)
+    prog = [{"mode": m, "texte": (r := programmation.resume(user.id, m))["texte"], "a_valider": r["a_valider"]}
+            for m in modes_prog]
     return {
         "salutation": salutation(maintenant_affichage().hour),
         "prenom": (profil.get("prenom") or "").strip(),
         "phrase": phrase_du_mode(profil, mode),
         "a_faire": a_faire,
+        "programmation": prog,
         "en_bref": {"offres_a_regarder": sum(o.get("statut") in STATUTS_A_VOIR for o in offres),
                     "candidatures_envoyees": len(suivi),
                     "reponses_recues": sum(c.get("statut") in STATUTS_REPONSE for c in suivi)},

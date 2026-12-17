@@ -1,7 +1,7 @@
 """
 Conteneur (D272) : sauvegardes et rotation, démarrage (droits, migration
-avec sauvegarde, uvicorn sans rechargement), planificateur (comptes l'un
-après l'autre, campagne désactivée par défaut), restauration, fichiers
+avec sauvegarde, uvicorn sans rechargement), planificateur (un tour par minute,
+traitements longs l'un après l'autre, D274), restauration, fichiers
 Docker (port sur 127.0.0.1, aucun secret dans l'image).
 """
 
@@ -9,7 +9,8 @@ import os
 import sqlite3
 import stat
 import threading
-from datetime import UTC, datetime, time, timedelta
+from collections import deque
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -223,34 +224,32 @@ def test_main_dossier_inutilisable(monkeypatch, capsys):
     assert "HEBERGEMENT" in capsys.readouterr().err
 
 
-# ─── Planificateur : horaires ─────────────────────────────────────────────────
-def test_campagne_desactivee_par_defaut(monkeypatch):
-    assert planificateur.heure_campagne() is None
-    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE", "pas une heure")
-    assert planificateur.heure_campagne() is None
-    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE", "01:00")
-    assert planificateur.heure_campagne() == time(1, 0)
-    assert planificateur.modes_campagne() == "stage,job" and planificateur.cible_campagne() == 30
+# ─── Planificateur (D274) : un tour par minute ────────────────────────────────
+def test_anciennes_variables_refusees(monkeypatch, capsys):
+    from scripts import planificateur as script
+    assert planificateur.variables_refusees() == []
+    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE", "")
+    assert planificateur.variables_refusees() == []
+    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE_MODES", "stage,job")
+    assert planificateur.variables_refusees() == ["PLANIFICATEUR_CAMPAGNE_MODES"]
+    assert script.main() == 1
+    assert "Paramètres" in capsys.readouterr().err
 
 
-def test_prochaine_heure_pleine():
+def test_programmation_coupee_par_l_essai(monkeypatch):
+    assert planificateur.programmation_active()
+    monkeypatch.setenv("PROGRAMMATION_ACTIVE", "non")
+    assert not planificateur.programmation_active()
+
+
+def test_prochaine_heure_pleine_et_minute():
     m = datetime(2026, 12, 14, 13, 59, 59, tzinfo=UTC)
     assert planificateur.prochaine_heure_pleine(m) == datetime(2026, 12, 14, 14, tzinfo=UTC)
     assert planificateur.prochaine_heure_pleine(datetime(2026, 12, 14, 14, tzinfo=UTC)) == \
         datetime(2026, 12, 14, 15, tzinfo=UTC)
+    assert planificateur.prochaine_minute(m) == datetime(2026, 12, 14, 14, tzinfo=UTC)
 
 
-def test_prochaine_campagne_lundi_a_vendredi_heure_de_paris():
-    vendredi_2h = datetime(2026, 12, 18, 2, 0, tzinfo=PARIS)
-    assert planificateur.prochaine_campagne(vendredi_2h, time(1, 0)) == datetime(2026, 12, 21, 1, 0, tzinfo=PARIS)
-    lundi_0h = datetime(2026, 12, 21, 0, 30, tzinfo=PARIS)
-    assert planificateur.prochaine_campagne(lundi_0h, time(1, 0)) == datetime(2026, 12, 21, 1, 0, tzinfo=PARIS)
-    # Heure d'été : 01:00 de Paris reste 01:00 de Paris
-    ete = planificateur.prochaine_campagne(datetime(2027, 6, 1, 12, tzinfo=PARIS), time(1, 0))
-    assert ete.astimezone(PARIS) == datetime(2027, 6, 2, 1, 0, tzinfo=PARIS) and ete.hour == 23
-
-
-# ─── Planificateur : comptes ──────────────────────────────────────────────────
 def _compte(email: str, avec_envoi: bool) -> int:
     db = SessionLocal()
     try:
@@ -273,58 +272,67 @@ def test_comptes_configures_seulement_ceux_qui_ont_un_compte_d_envoi():
     assert planificateur.comptes_configures() == [a, c]
 
 
+class Processus:
+    """Faux processus : `tours` sondages « en cours », puis `code`."""
+
+    def __init__(self, code=0, tours=0):
+        self.code, self.reste, self.signaux = code, tours, []
+
+    def poll(self):
+        if "kill" in self.signaux:
+            return -9
+        if self.reste > 0:
+            self.reste -= 1
+            return None
+        return self.code
+
+    def terminate(self):
+        self.signaux.append("term")
+
+    def kill(self):
+        self.signaux.append("kill")
+
+    def wait(self, timeout=None):
+        return self.poll()
+
+
 class Lanceur:
-    """Faux lancement : note les commandes, vérifie qu'aucune ne chevauche une autre."""
+    """Faux lancement : note les commandes ; jamais deux traitements à la fois."""
 
-    def __init__(self, codes=None):
-        self.cmds, self.codes, self.en_cours = [], dict(codes or {}), 0
-        self.verrou = threading.Lock()
+    def __init__(self, codes=None, tours=0):
+        self.cmds, self.codes, self.tours, self.actif = [], dict(codes or {}), tours, None
 
-    def __call__(self, cmd, delai_s):
-        assert self.verrou.acquire(blocking=False), "deux traitements en parallèle"
-        try:
-            self.cmds.append((cmd, delai_s))
-            uid = int(cmd[cmd.index("--utilisateur") + 1])
-            code = self.codes.get(uid, 0)
-            if isinstance(code, Exception):
-                raise code
-            return code
-        finally:
-            self.verrou.release()
+    def __call__(self, cmd):
+        assert self.actif is None or self.actif.poll() is not None, "deux traitements en parallèle"
+        self.cmds.append(cmd)
+        uid = int(cmd[cmd.index("--utilisateur") + 1])
+        code = self.codes.get(uid, 0)
+        if isinstance(code, Exception):
+            raise code
+        self.actif = Processus(code, self.tours)
+        return self.actif
 
-
-def _planif(lanceur, comptes=(1, 2, 3), horloge=None, **k):
-    journal = []
-    p = planificateur.Planificateur(lancer=lanceur, comptes=lambda: list(comptes), base_prete=lambda: True,
-                                    journal=journal.append, horloge=horloge or (lambda: datetime.now(UTC)), **k)
-    return p, journal
+    def noms(self):
+        return [(c[1].rsplit("/", 1)[-1], int(c[c.index("--utilisateur") + 1])) for c in self.cmds]
 
 
-def test_releve_de_chaque_compte_l_un_apres_l_autre_une_erreur_n_arrete_pas_les_autres():
-    lanceur = Lanceur({1: 1, 2: OSError("plus de mémoire"), 3: 0, 4: 3})
-    p, journal = _planif(lanceur, comptes=(1, 2, 3, 4))
-    bilan = p.relever_tous()
-    assert bilan == {"faits": [3], "occupes": [4], "erreurs": [1, 2]}
-    uids = [c[c.index("--utilisateur") + 1] for c, _ in lanceur.cmds]
-    assert uids == ["1", "2", "3", "4"]
-    cmd, delai = lanceur.cmds[0]
-    assert cmd[1].endswith("scripts/boite.py") and "--appliquer" in cmd and delai == 30 * 60
-    assert any("compte 2 : non lancé" in x for x in journal)
+class FausseProgrammation:
+    def __init__(self, recherches=None):
+        self.recherches = list(recherches or [])
+        self.ouvertes, self.apres, self.avances = [], [], []
 
+    def recherches_dues(self, maintenant):
+        ouvertes = {r.user_id for r in self.ouvertes}
+        return [r for r in self.recherches if r.user_id not in ouvertes and maintenant < r.fin]
 
-def test_rien_tant_que_la_base_n_est_pas_migree():
-    lanceur = Lanceur()
-    p, journal = _planif(lanceur)
-    p.base_prete = lambda: False
-    p.relever_tous()
-    assert lanceur.cmds == [] and "migration" in journal[0]
+    def ouvrir_recherche(self, rech, maintenant):
+        self.ouvertes.append(rech)
 
+    def apres_recherche(self, user_id, maintenant):
+        self.apres.append(user_id)
 
-def test_aucun_compte():
-    lanceur = Lanceur()
-    p, journal = _planif(lanceur, comptes=())
-    p.relever_tous()
-    assert lanceur.cmds == [] and "aucun compte" in journal[0]
+    def avancer(self, maintenant, occupes):
+        self.avances.append(set(occupes))
 
 
 class Horloge:
@@ -341,56 +349,116 @@ class Horloge:
         return False
 
 
-def test_boucle_sans_campagne_releve_toutes_les_heures():
-    h = Horloge(datetime(2026, 12, 18, 0, 20, tzinfo=UTC))
+def _planif(lanceur, comptes=(1, 2, 3), debut=datetime(2026, 12, 18, 9, 59, tzinfo=UTC), recherches=(), **k):
+    journal, evenements, h = [], [], Horloge(debut)
+    prog = FausseProgrammation(recherches)
+    p = planificateur.Planificateur(demarrer=lanceur, comptes=lambda: list(comptes), base_prete=lambda: True,
+                                    journal=journal.append, horloge=h, attendre=h.attendre, programmation=prog,
+                                    evenements=lambda uid, _j: evenements.append(uid), **k)
+    return p, journal, h, prog, evenements
+
+
+def test_releve_de_chaque_compte_l_un_apres_l_autre_une_erreur_n_arrete_pas_les_autres():
+    lanceur = Lanceur({1: 1, 2: OSError("plus de mémoire"), 3: 0, 4: 3})
+    p, journal, h, _, evenements = _planif(lanceur, comptes=(1, 2, 3, 4))
+    p.boucle(tours=6)                         # 10:59 UTC -> 10:00 : relevés, un par minute
+    assert lanceur.noms() == [("boite.py", 1), ("boite.py", 2), ("boite.py", 3), ("boite.py", 4)]
+    cmd = lanceur.cmds[0]
+    assert "--appliquer" in cmd and p.file == deque() and p.en_cours is None
+    assert any("compte 1 : échec (code 1)" in x for x in journal)
+    assert any("compte 2 : non lancé" in x for x in journal)
+    assert any("compte 4 : déjà en cours ailleurs" in x for x in journal)
+    assert evenements == [1, 2, 3, 4]         # notifications de la base après chaque relevé
+
+
+def test_releve_toutes_les_heures_pas_de_doublon_ni_de_rattrapage(monkeypatch):
+    monkeypatch.setattr(planificateur, "DELAI_RELEVE_S", 4 * 3600)
+    lanceur = Lanceur(tours=150)               # un relevé de deux heures et demie
+    p, journal, h, _, _ = _planif(lanceur, comptes=(1,))
+    p.boucle(tours=200)
+    assert lanceur.noms() == [("boite.py", 1), ("boite.py", 1)]   # celui en file n'est pas doublé
+    assert sum(1 for t in p.file if t.quoi == "releve") <= 1
+
+
+def test_rien_tant_que_la_base_n_est_pas_migree():
     lanceur = Lanceur()
-    p, _ = _planif(lanceur, comptes=(1,), horloge=h, attendre=h.attendre)
+    p, journal, h, prog, _ = _planif(lanceur)
+    p.base_prete = lambda: False
+    p.boucle(tours=5)
+    assert lanceur.cmds == [] and prog.avances == []
+    assert sum("migration" in x for x in journal) == 1
+
+
+def test_recherche_de_la_nuit_avant_les_releves_et_nuit_partagee():
+    from shared.programmation import Recherche
+    minuit = datetime(2026, 12, 18, 0, 0, tzinfo=PARIS)
+    fin = datetime(2026, 12, 18, 7, 58, tzinfo=PARIS)
+    lanceur = Lanceur(tours=3)
+    p, journal, h, prog, evenements = _planif(
+        lanceur, comptes=(1, 2), debut=minuit.astimezone(UTC),
+        recherches=[Recherche(1, [("stage", 30), ("job", 20)], fin), Recherche(2, [("stage", 10)], fin)])
+    p.boucle(tours=12)
+    assert lanceur.noms()[:2] == [("campagne.py", 1), ("campagne.py", 2)]
+    cmd = lanceur.cmds[0]
+    assert cmd[cmd.index("--modes") + 1] == "stage,job" and cmd[cmd.index("--cibles") + 1] == "stage=30,job=20"
+    assert "--preparation" in cmd
+    assert cmd[cmd.index("--fin-recherche") + 1] == "03:59"      # la moitié de la nuit : un autre compte attend
+    assert lanceur.cmds[1][lanceur.cmds[1].index("--fin-recherche") + 1] == "07:58"
+    assert prog.apres == [1, 2] and evenements[:2] == [1, 2]
+    assert prog.avances[0] == {1, 2} and {2} in prog.avances   # recherche en file ou en cours : pas d'envoi
+
+
+def test_recherche_trop_tardive_passee():
+    from shared.programmation import Recherche
+    lanceur = Lanceur(tours=10)
+    debut = datetime(2026, 12, 18, 6, 50, tzinfo=UTC)        # relevé de 10 min juste avant
+    p, journal, h, prog, _ = _planif(lanceur, comptes=(1,), debut=debut,
+                                     recherches=[Recherche(1, [("stage", 30)], debut + timedelta(minutes=12))])
     p.boucle(tours=3)
-    assert [c[1].rsplit("/", 1)[-1] for c, _ in lanceur.cmds] == ["boite.py"] * 3
-    assert h.t == datetime(2026, 12, 18, 3, tzinfo=UTC)
+    assert lanceur.noms() == [("campagne.py", 1)]
+    p2, journal2, _, _, _ = _planif(Lanceur(), comptes=(1,), debut=debut)
+    p2.file.append(planificateur.Traitement("recherche", 1, [], recherche=Recherche(1, [("stage", 30)], debut)))
+    p2.boucle(tours=1)
+    assert any("plus le temps" in x for x in journal2)
 
 
-def test_boucle_avec_campagne_programmee(monkeypatch):
-    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE", "01:00")
-    monkeypatch.setenv("PLANIFICATEUR_CAMPAGNE_MODES", "job")
-    # 23:20 UTC le jeudi 17 = 00:20 à Paris le vendredi 18 ; campagne à 01:00 de Paris = 00:00 UTC
-    h = Horloge(datetime(2026, 12, 17, 23, 20, tzinfo=UTC))
+def test_delai_depasse_terme_puis_kill(monkeypatch):
+    lanceur = Lanceur(tours=10_000)
+    monkeypatch.setattr(planificateur, "DELAI_RELEVE_S", 120)
+    p, journal, h, _, _ = _planif(lanceur, comptes=(1,))
+    p.boucle(tours=8)
+    assert lanceur.actif.signaux[:2] == ["term", "kill"]
+    assert any("délai de 2 min dépassé" in x for x in journal)
+
+
+def test_programmation_coupee_releves_seulement(monkeypatch):
+    from shared.programmation import Recherche
+    monkeypatch.setenv("PROGRAMMATION_ACTIVE", "non")
     lanceur = Lanceur()
-    p, _ = _planif(lanceur, comptes=(1, 2), horloge=h, attendre=h.attendre)
-    p.boucle(tours=2)
-    noms = [c[1].rsplit("/", 1)[-1] for c, _ in lanceur.cmds]
-    assert noms == ["campagne.py", "campagne.py", "boite.py", "boite.py"]
-    cmd, delai = lanceur.cmds[0]
-    assert cmd[cmd.index("--modes") + 1] == "job" and cmd[cmd.index("--cible") + 1] == "30" and delai is None
-
-
-def test_heures_manquees_pendant_un_traitement_pas_rattrapees():
-    h = Horloge(datetime(2026, 12, 18, 9, 50, tzinfo=UTC))
-    vus = []
-
-    def lent(cmd, delai):
-        vus.append(h.t)
-        h.t += timedelta(hours=2, minutes=10)   # un relevé très long
-        return 0
-    p, _ = _planif(lent, comptes=(1,), horloge=h, attendre=h.attendre)
-    p.boucle(tours=2)
-    assert vus == [datetime(2026, 12, 18, 10, tzinfo=UTC), datetime(2026, 12, 18, 13, tzinfo=UTC)]
+    p, journal, h, prog, _ = _planif(lanceur, comptes=(1,), recherches=[
+        Recherche(1, [("stage", 30)], datetime(2026, 12, 19, tzinfo=UTC))])
+    p.boucle(tours=3)
+    assert lanceur.noms() == [("boite.py", 1)] and prog.avances == [] and prog.ouvertes == []
+    assert "coupé" in journal[0]
 
 
 def test_arret_pendant_l_attente():
-    p, journal = _planif(Lanceur(), comptes=(1,))
+    p = planificateur.Planificateur(demarrer=Lanceur(), comptes=lambda: [], base_prete=lambda: True,
+                                    journal=(journal := []).append, programmation=FausseProgrammation())
     minuteur = threading.Timer(0.1, p.arreter)
     minuteur.start()
     p.boucle()
     assert p.arrete and journal[-1] == "arrêté."
 
 
-def test_vrai_processus_et_delai_depasse(monkeypatch):
+def test_vrai_processus():
     import sys
-    p = planificateur.Planificateur(journal=lambda _: None)
-    assert p.lancer([sys.executable, "-c", "raise SystemExit(3)"], 10) == 3
-    monkeypatch.setattr(planificateur, "ATTENTE_ARRET_S", 5)
-    assert p.lancer([sys.executable, "-c", "import time; time.sleep(30)"], 0.5) != 0
+    import time as _time
+    proc = planificateur.Planificateur._demarrer_processus([sys.executable, "-c", "raise SystemExit(3)"])
+    fin = _time.monotonic() + 20
+    while proc.poll() is None and _time.monotonic() < fin:
+        _time.sleep(0.05)
+    assert proc.poll() == 3
 
 
 # ─── Restauration ─────────────────────────────────────────────────────────────

@@ -41,7 +41,7 @@ for _var in ("CODE_INVITATION", "VAPID_CLE_PRIVEE", "VAPID_CLE_PUBLIQUE", "VAPID
              "IA_DELAI_S", "IA_LONGUEUR_DESCRIPTION", "IA_REFLEXION", "IA_API", "IA_NUM_CTX",
              "IA_KEEP_ALIVE", "BOITE_BROUILLONS_GMAIL", "PRIM_API_KEY", "PRIM_URL", "PRIM_PLAFOND_JOUR",
              "SAUVEGARDES_DIR", "PLANIFICATEUR_CAMPAGNE", "PLANIFICATEUR_CAMPAGNE_MODES",
-             "PLANIFICATEUR_CAMPAGNE_CIBLE"):
+             "PLANIFICATEUR_CAMPAGNE_CIBLE", "PROGRAMMATION_ACTIVE"):
     os.environ.pop(_var, None)
 # Les tests de l'analyse simulent la réponse en un appel du prompt v1 ; v2
 # (D170, défaut de l'application) a ses propres tests (test_analyse_v2.py)

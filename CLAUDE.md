@@ -36,8 +36,8 @@ par Tailscale seulement (docs/HEBERGEMENT.md).
 
 ```bash
 cd ~/Bureau/workspace/chasseur
-systemctl --user stop chasseur-boite.timer chasseur-campagne.timer
-pgrep -af "scripts/(campagne|boite).py|uvicorn"
+systemctl --user stop chasseur-planificateur.service
+pgrep -af "scripts/(campagne|boite|planificateur).py|uvicorn"
 git merge --no-ff <branche> -m "Merge branch '<branche>'"
 # s'il y a une migration : sauvegarde de la base dans ~/sauvegardes_chasseur
 # par l'API de sauvegarde de SQLite, avant la ligne suivante
@@ -45,11 +45,13 @@ venv/bin/alembic upgrade head && venv/bin/alembic check
 systemd-run --user --scope -q -p MemoryMax=2G venv/bin/python -m pytest -q -p no:cacheprovider && git push origin main; echo "code : $?"
 rm ../chasseur-<branche>/venv && git worktree remove ../chasseur-<branche>
 git branch -d <branche>
-systemctl --user start chasseur-boite.timer
+systemctl --user start chasseur-planificateur.service
 ```
 
-Le minuteur de campagne reste désactivé. Dire quand arrêter et relancer
-l'application.
+Depuis D274, un seul service utilisateur (`chasseur-planificateur.service`)
+remplace les minuteurs chasseur-boite et chasseur-campagne. L'envoi
+programmé se règle dans Paramètres (désactivé par défaut). Dire quand
+arrêter et relancer l'application.
 
 ## Pièges connus
 

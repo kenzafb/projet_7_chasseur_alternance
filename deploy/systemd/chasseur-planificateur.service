@@ -1,0 +1,30 @@
+[Unit]
+# Planificateur unique (D274), le même que le service « planificateur » de
+# compose.yaml : relevé de la boîte de chaque compte toutes les heures,
+# recherche de la nuit et envoi programmé (Paramètres), notifications.
+# Remplace chasseur-boite.timer et chasseur-campagne.timer. Jamais en même
+# temps que le conteneur sur la même base.
+Description=Chasseur : planificateur (relevé, envoi programmé, notifications)
+Documentation=file:%h/Bureau/workspace/chasseur/docs/HEBERGEMENT.md
+After=network-online.target
+# Installation sur le portable (une fois) :
+#   cp deploy/systemd/chasseur-planificateur.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now chasseur-planificateur.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Bureau/workspace/chasseur
+ExecStart=%h/Bureau/workspace/chasseur/venv/bin/python scripts/planificateur.py
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=60
+# 1 : anciennes variables PLANIFICATEUR_CAMPAGNE* dans le .env ; pas de relance en boucle
+RestartPreventExitStatus=1
+# Le traitement en cours (campagne, relevé) reçoit SIGTERM et s'arrête proprement
+KillMode=mixed
+TimeoutStopSec=120
+MemoryMax=2G
+Nice=10
+
+[Install]
+WantedBy=default.target

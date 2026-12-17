@@ -7,6 +7,7 @@
 import { api, esc } from "./api.js";
 import { CompteEnvoi } from "./compte_envoi.js";
 import { Notifications } from "./notifications.js";
+import { Programmation } from "./programmation.js";
 
 const $ = sel => document.querySelector(sel);
 
@@ -125,6 +126,7 @@ export const Parametres = {
     CompteEnvoi.charger();
     afficherInvitations();
     Notifications.afficher();
+    Programmation.afficher();
     if (this._charge) return;
     this._charge = true;
     document.querySelectorAll("[data-compte-form]").forEach(form => {

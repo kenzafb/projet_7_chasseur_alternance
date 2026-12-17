@@ -34,6 +34,15 @@ function rendre(d) {
     [d.phrase, d.a_faire.length ? "Voici ce qui t'attend aujourd'hui." : ""].filter(Boolean).join(" ")
     || "Rien d'urgent pour l'instant.";
 
+  /* Envoi programmé (D274) : une ligne par mode activé, vers sa page Spontanées */
+  const prog = document.querySelector("[data-accueil-prog]");
+  if (prog) {
+    prog.hidden = !(d.programmation || []).length;
+    prog.innerHTML = (d.programmation || []).map(l => `<li class="accueil__prog-ligne${l.a_valider ? " is-a-valider" : ""}">
+        <a href="/${esc(l.mode)}#spontanees"><strong>${esc(l.mode[0].toUpperCase() + l.mode.slice(1))}</strong>
+        ${esc(l.texte)}</a></li>`).join("");
+  }
+
   const liste = document.querySelector("[data-accueil-afaire]");
   liste.innerHTML = d.a_faire.length ? d.a_faire.map((t, i) => tache(t, i === 0)).join("")
     : `<li class="afaire__vide">Tout est à jour. Cherche de nouvelles offres quand tu veux.
