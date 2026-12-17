@@ -1,0 +1,46 @@
+"""Automatisation : abonnements aux notifications push (un par appareil),
+types de notifications coupés par compte (users.notifications_coupees).
+
+Revision ID: 0032
+Revises: 0031
+Create Date: 2026-12-17 23:00:00.000000
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+
+
+# revision identifiers, used by Alembic.
+revision: str = '0032'
+down_revision: Union[str, Sequence[str], None] = '0031'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+# Pas de batch_alter_table (voir 0015) : ADD COLUMN et DROP COLUMN en place.
+
+
+def upgrade() -> None:
+    op.create_table(
+        'abonnements_push',
+        sa.Column('id', sa.Integer(), primary_key=True),
+        sa.Column('user_id', sa.Integer(), sa.ForeignKey('users.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('endpoint', sa.Text(), nullable=False, unique=True),
+        sa.Column('p256dh', sa.String(200), nullable=False),
+        sa.Column('auth', sa.String(100), nullable=False),
+        sa.Column('appareil', sa.String(100), nullable=False, server_default=''),
+        sa.Column('cree_le', sa.DateTime(timezone=True), nullable=False),
+        sa.Column('utilise_le', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('dernier_code', sa.Integer(), nullable=True),
+    )
+    op.create_index('ix_abonnements_push_user_id', 'abonnements_push', ['user_id'])
+    op.add_column('users', sa.Column('notifications_coupees', sa.JSON(), nullable=False,
+                                     server_default=sa.text("'[]'")))
+
+
+def downgrade() -> None:
+    op.drop_column('users', 'notifications_coupees')
+    op.drop_index('ix_abonnements_push_user_id', 'abonnements_push')
+    op.drop_table('abonnements_push')

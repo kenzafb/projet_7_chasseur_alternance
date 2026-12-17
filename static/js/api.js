@@ -194,6 +194,11 @@ export const api = {
   changerMotDePasse: (ancien, nouveau, confirmation) => post("/api/compte/mot_de_passe", { ancien, nouveau, confirmation }),
   changerEmail:      (email, mot_de_passe) => post("/api/compte/email", { email, mot_de_passe }),
   invitations:       ()      => get("/api/invitations"),
+  notifications:     ()      => get("/api/notifications"),
+  abonnerAppareil:   abonnement => post("/api/notifications/abonnement", abonnement),
+  retirerAppareil:   id      => post(`/api/notifications/appareils/${encodeURIComponent(id)}/retirer`),
+  notificationEssai: ()      => post("/api/notifications/essai"),
+  typesNotifications: actifs => post("/api/notifications/types", { actifs }),
   creerInvitation:   ()      => post("/api/invitations"),
   supprimerInvitation: id    => post(`/api/invitations/${encodeURIComponent(id)}/supprimer`),
 

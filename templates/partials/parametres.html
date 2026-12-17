@@ -133,11 +133,33 @@
     </div>
   </div>
 
+  <!-- ─── Notifications sur les appareils (automatisation) ─── -->
+  <div class="card profil-card" data-notifs>
+    <div class="profil-card__head">
+      <span class="profil-card__num">04</span>
+      <div>
+        <h3 class="profil-card__title">Notifications</h3>
+        <p class="profil-card__sub">Sur ton téléphone ou ton ordinateur : liste prête, envoi terminé, réponse
+          à traiter... Le texte reste court et ne montre jamais le contenu d'un mail.</p>
+      </div>
+    </div>
+    <p class="profil-aide" data-notifs-aide hidden></p>
+    <div class="parametres-actions">
+      <button class="btn btn--signal" type="button" data-notifs-activer>Activer les notifications sur cet appareil</button>
+      <button class="btn" type="button" data-notifs-essai>Envoyer une notification d'essai</button>
+      <span class="ce-message" data-notifs-message role="status"></span>
+    </div>
+    <ul class="invitations-liste" data-notifs-appareils></ul>
+    <fieldset class="notifs-types" data-notifs-types>
+      <legend class="field__label">Me prévenir pour</legend>
+    </fieldset>
+  </div>
+
   {% if administrateur %}
   <!-- ─── Invitations (administratrice seulement, securite) ─── -->
   <div class="card profil-card" data-invitations>
     <div class="profil-card__head">
-      <span class="profil-card__num">04</span>
+      <span class="profil-card__num">05</span>
       <div>
         <h3 class="profil-card__title">Invitations</h3>
         <p class="profil-card__sub">Un code par personne : il ne sert qu'une fois et expire au bout de

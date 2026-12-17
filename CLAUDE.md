@@ -63,3 +63,12 @@ l'application.
   dans un conteneur, jamais sur un dossier système (`label=disable` alors).
 - Une copie par l'API de sauvegarde garde le mode WAL : la passer en
   `journal_mode=DELETE` avant de la monter en lecture seule.
+
+## Étapes
+
+- **En cours** : branche `automatisation` (D274) : notifications push
+  (application installable, iPhone d'abord), envoi programmé par mode dans
+  Paramètres, planificateur unique, service utilisateur sur le portable.
+- **Étape suivante, à ne pas commencer avant** : revue complète de
+  l'interface avant la tour, téléphone d'abord : pages trop chargées, textes
+  trop longs, une information principale par écran, détails repliés.

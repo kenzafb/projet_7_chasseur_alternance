@@ -764,3 +764,7 @@
 .invitation-code { margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--accent-doux); font-family: ui-monospace, monospace; font-size: 15px; user-select: all; }
 .invitations-liste { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
 .invitations-liste__ligne { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+
+/* Notifications (Paramètres, automatisation) */
+.notifs-types { border: 0; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.notifs-types legend { margin-bottom: 6px; }

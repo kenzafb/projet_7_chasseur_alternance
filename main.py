@@ -26,8 +26,8 @@ from auth.entetes import EntetesSecurite
 from auth.origine import ControleOrigine
 from auth.routes import router as auth_router
 from auth.securite import MotDePasseTemporaire, NonConnecte
-from routes import (accueil, analyse, candidatures, documentation, lettre, offres, pages, parametres, profil,
-                    reponses, spontanees)
+from routes import (accueil, analyse, candidatures, documentation, lettre, notifications, offres, pages, parametres,
+                    profil, pwa, reponses, spontanees)
 from routes.commun import mode_requis  # noqa: F401  (dépendance des routes du mode, citée par les tests)
 from shared.chiffrement import ChiffrementIndisponible, raison_indisponible
 from shared.config import COOKIE_SECURE, STATIC_DIR, secret_key
@@ -57,10 +57,12 @@ app.add_middleware(ControleOrigine)
 # autour de tout le reste, refus d'origine compris
 app.add_middleware(EntetesSecurite)
 app.include_router(auth_router)   # /login, /logout, /register : publiques
+app.include_router(pwa.router)    # /sw.js, /manifest.webmanifest : publics (automatisation)
 
 # Routeurs privés : chaque route exige une session (routes.commun.routeur_prive)
 ROUTEURS_PRIVES = [pages.router, accueil.router, offres.router, profil.router, parametres.router, analyse.router,
-                   lettre.router, candidatures.router, spontanees.router, documentation.router, reponses.router]
+                   lettre.router, candidatures.router, spontanees.router, documentation.router, reponses.router,
+                   notifications.router]
 for routeur in ROUTEURS_PRIVES:
     app.include_router(routeur)
 
