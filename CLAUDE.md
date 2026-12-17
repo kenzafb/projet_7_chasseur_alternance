@@ -36,7 +36,7 @@ par Tailscale seulement (docs/HEBERGEMENT.md).
 
 ```bash
 cd ~/Bureau/workspace/chasseur
-systemctl --user stop chasseur-planificateur.service
+systemctl --user stop chasseur-app.service chasseur-planificateur.service
 pgrep -af "scripts/(campagne|boite|planificateur).py|uvicorn"
 git merge --no-ff <branche> -m "Merge branch '<branche>'"
 # s'il y a une migration : sauvegarde de la base dans ~/sauvegardes_chasseur
@@ -45,20 +45,23 @@ venv/bin/alembic upgrade head && venv/bin/alembic check
 systemd-run --user --scope -q -p MemoryMax=2G venv/bin/python -m pytest -q -p no:cacheprovider && git push origin main; echo "code : $?"
 rm ../chasseur-<branche>/venv && git worktree remove ../chasseur-<branche>
 git branch -d <branche>
-systemctl --user start chasseur-planificateur.service
+systemctl --user start chasseur-app.service chasseur-planificateur.service
 ```
 
-Depuis D274, un seul service utilisateur (`chasseur-planificateur.service`)
-remplace les minuteurs chasseur-boite et chasseur-campagne. L'envoi
-programmé se règle dans Paramètres (désactivé par défaut). Dire quand
-arrêter et relancer l'application.
+Deux services utilisateur sur le portable, arrêtés avant `git merge` et
+relancés à la fin : `chasseur-app.service` (l'application, D275) et
+`chasseur-planificateur.service` (relevé, envoi programmé, notifications,
+D274 ; il remplace les anciens minuteurs). Plus de Ctrl+C ni de lancement à
+la main. L'envoi programmé se règle dans Paramètres (désactivé par défaut).
 
 ## Pièges connus
 
 - **Mémoire limitée** : un seul traitement IA à la fois (Ollama :
   `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`).
-- **Application lancée à la main** sur le portable (pas de
-  `chasseur.service`) : un seul processus uvicorn, jamais de `--workers`.
+- **Application en service utilisateur** sur le portable
+  (`chasseur-app.service`, D275, linger activé : elle démarre avec le PC) :
+  un seul processus uvicorn, jamais de `--workers` ni de `--reload`. Journal :
+  `journalctl --user -u chasseur-app`.
 - **Sauvegardes** de la base faites à la main : `~/sauvegardes_chasseur`,
   toujours par l'API de sauvegarde de SQLite (jamais `cp` d'une base en WAL).
 - **SELinux** (Fedora, Enforcing) : `:z` sur les dossiers de l'hôte montés

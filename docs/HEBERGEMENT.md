@@ -142,7 +142,7 @@ de vivre seule). La copie passe par l'API de sauvegarde de SQLite, puis en
 lecture seule.
 
 ```bash
-systemctl --user disable --now chasseur-planificateur.service
+systemctl --user disable --now chasseur-app.service chasseur-planificateur.service
 mkdir -m 700 -p ~/transfert_chasseur
 venv/bin/python -c "import sqlite3; s = sqlite3.connect('data/chasseur_v2.db'); d = sqlite3.connect('$HOME/transfert_chasseur/chasseur_v2.db'); s.backup(d); d.execute('PRAGMA journal_mode=DELETE'); d.close(); s.close()"
 tar -C data -czf ~/transfert_chasseur/fichiers.tgz uploads lettres_pdf quotas \
@@ -391,12 +391,31 @@ rm -r ~/transfert_chasseur
 systemctl --user start chasseur-planificateur.service
 ```
 
+## Portable : application en service utilisateur (D275)
+
+`chasseur-app.service` : uvicorn sur `127.0.0.1:5002`, un seul processus,
+sans rechargement, relancé s'il tombe, limité à 1 Go (pic mesuré : 197 Mo).
+Avec le linger (`loginctl enable-linger`), elle démarre avec le PC, sans
+session ouverte, comme le planificateur. `tailscale serve --bg 5002` la sert
+en HTTPS.
+
+```bash
+cd ~/Bureau/workspace/chasseur
+cp deploy/systemd/chasseur-app.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now chasseur-app.service
+journalctl --user -u chasseur-app -n 20
+```
+
+Après une mise à jour du code : `systemctl --user restart chasseur-app.service`.
+
 ## Portable : planificateur en service utilisateur (D274)
 
 Le même planificateur que le conteneur, à la place de `chasseur-boite.timer`
 et `chasseur-campagne.timer` : relevé de chaque compte toutes les heures,
 recherche de la nuit et envoi programmé (Paramètres), notifications. Il
-tourne tant que la session est ouverte et le PC allumé (une mise en veille
+tourne tant que le PC est allumé (avec le linger ; sans lui, tant que la
+session est ouverte) (une mise en veille
 suspend la recherche de la nuit et l'envoi ; rien n'est rattrapé hors de la
 plage). Jamais en même temps que la pile de la tour sur la même base.
 

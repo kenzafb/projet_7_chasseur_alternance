@@ -1,0 +1,27 @@
+[Unit]
+# Application web en service utilisateur (D275), comme chasseur-planificateur.service :
+# démarre avec la session (linger : dès le démarrage du PC), relancée si elle tombe.
+# Jamais en même temps que le service « app » du conteneur sur la même base.
+Description=Chasseur : application web (127.0.0.1:5002, HTTPS par tailscale serve)
+Documentation=file:%h/Bureau/workspace/chasseur/docs/HEBERGEMENT.md
+After=network-online.target
+# Installation (une fois) :
+#   cp deploy/systemd/chasseur-app.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now chasseur-app.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Bureau/workspace/chasseur
+# Un seul processus, sans rechargement. En-têtes X-Forwarded-* crus de 127.0.0.1
+# seulement : tailscale serve, sur la même machine (D273).
+ExecStart=%h/Bureau/workspace/chasseur/venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 5002 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+# Mesuré sur une base d'essai (D275) : 126 Mo au démarrage, pic de 197 Mo
+# (pages des trois modes, six lettres en PDF) ; l'IA tourne dans Ollama, à part
+MemoryMax=1G
+
+[Install]
+WantedBy=default.target
