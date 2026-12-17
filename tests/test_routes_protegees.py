@@ -116,7 +116,8 @@ def test_inventaire_des_routes_du_mode():
                     "/api/domaines", "/api/criteres_options",
                     "/api/compte_envoi", "/api/compte_envoi/supprimer", "/api/compte_envoi/tester",
                     "/api/compte_envoi/mode_test", "/api/compte_envoi/mail_test",
-                    "/api/compte", "/api/compte/mot_de_passe", "/api/compte/email"}   # Paramètres (D122)
+                    "/api/compte", "/api/compte/mot_de_passe", "/api/compte/email",   # Paramètres (D122)
+                    "/api/invitations", "/api/invitations/1/supprimer"}               # administratrice (securite)
 
 
 @pytest.mark.parametrize("methode,chemin", ROUTES_DU_MODE)

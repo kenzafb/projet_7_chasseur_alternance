@@ -67,6 +67,9 @@ class User(Base):
     # Candidatures externes (D269) : accusés proposés s'ils sont reçus à partir de
     # cette date (la migration 0030 par défaut, réglable dans Paramètres) ; vide : au premier relevé
     externes_depuis = Column(DateTime(timezone=True), nullable=True)
+    # Administratrice (securite) : crée les codes d'invitation dans Paramètres.
+    # Le premier compte, à la migration 0031 ou à la première inscription
+    administrateur = Column(Boolean, nullable=False, default=False, server_default=false())
 
     # Liens vers les données de l'utilisateur (un profil par mode)
     profils          = _relation_depuis_user("Profil")
@@ -597,3 +600,19 @@ class PropositionExterne(Base):
     libelle_retire_le = Column(DateTime(timezone=True), nullable=True)
 
     user = _relation_vers_user("propositions_externes")
+
+
+class Invitation(Base):
+    """Code d'invitation à usage unique (securite), créé par l'administratrice
+    dans Paramètres. Seule l'empreinte SHA-256 du code est gardée : le code
+    n'est affiché qu'une fois, à sa création. Valable INVITATION_JOURS jours,
+    consommé par la première inscription qui le donne."""
+    __tablename__ = "invitations"
+
+    id           = Column(Integer, primary_key=True)
+    empreinte    = Column(String(64), nullable=False, unique=True)
+    cree_par     = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    cree_le      = Column(DateTime(timezone=True), nullable=False, default=maintenant_utc)
+    expire_le    = Column(DateTime(timezone=True), nullable=False)
+    utilisee_le  = Column(DateTime(timezone=True), nullable=True)
+    utilisee_par = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

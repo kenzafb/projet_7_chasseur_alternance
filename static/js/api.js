@@ -193,6 +193,9 @@ export const api = {
   compte:            ()      => get("/api/compte"),
   changerMotDePasse: (ancien, nouveau, confirmation) => post("/api/compte/mot_de_passe", { ancien, nouveau, confirmation }),
   changerEmail:      (email, mot_de_passe) => post("/api/compte/email", { email, mot_de_passe }),
+  invitations:       ()      => get("/api/invitations"),
+  creerInvitation:   ()      => post("/api/invitations"),
+  supprimerInvitation: id    => post(`/api/invitations/${encodeURIComponent(id)}/supprimer`),
 
   // Compte d'envoi (le mot de passe part au serveur, il n'en revient jamais)
   compteEnvoi:          ()      => get("/api/compte_envoi"),

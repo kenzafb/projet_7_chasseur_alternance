@@ -5,23 +5,25 @@ Routes d'authentification : affichage des pages + traitement des formulaires.
   GET  /login     → page de connexion
   POST /login     → vérifie, ouvre la session, redirige vers l'accueil
   POST /logout    → ferme la session (POST seulement, D134)
-  GET  /register  → page d'inscription
+  GET  /register  → avertissement (chiffrement, mot de passe d'application),
+                    puis ?etape=formulaire : page d'inscription
   POST /register  → crée le compte + son profil vide, connecte, redirige
   GET/POST /mot-de-passe-temporaire → changement obligatoire du mot de passe
                     temporaire donné par l'administratrice (D123)
   GET  /mot-de-passe-oublie → contacter l'administratrice (version locale)
 
-Inscription sur invitation : le formulaire exige un code égal à la variable
-CODE_INVITATION. Si elle est absente ou vide, l'inscription est fermée.
+Inscription sur invitation (securite) : un code à usage unique, créé par
+l'administratrice dans Paramètres (auth/invitations.py). CODE_INVITATION ne
+sert plus que pour le premier compte d'une base vide. La case « j'ai lu
+l'avertissement » est exigée par le serveur, pas seulement par la page.
 """
-
-import hmac
 
 from fastapi import APIRouter, Request, Form
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from shared.config import TEMPLATES_DIR, code_invitation
+from auth import invitations
+from shared.config import TEMPLATES_DIR
 from database.connexion import SessionLocal
 from database.models import User, Profil
 from auth.securite import (attente_connexion, authentifier, effacer_echecs, hacher_mot_de_passe,
@@ -115,18 +117,37 @@ def logout(request: Request):
 
 
 # ─── Inscription ───────────────────────────────────────────────────────────────
-def _page_register(request, erreur=None, status_code=200):
+def _ouvertes() -> bool:
+    db = SessionLocal()
+    try:
+        return invitations.inscriptions_ouvertes(db)
+    finally:
+        db.close()
+
+
+def _page_register(request, erreur=None, status_code=200, ouverte=None):
     return templates.TemplateResponse(
         request, "register.html",
-        {"erreur": erreur, "ouverte": bool(code_invitation()),
+        {"erreur": erreur, "ouverte": _ouvertes() if ouverte is None else ouverte,
          "longueur_min": LONGUEUR_MIN_MOT_DE_PASSE},
         status_code=status_code,
     )
 
 
+def _page_avertissement(request, erreur=None, status_code=200):
+    return templates.TemplateResponse(
+        request, "register_avertissement.html",
+        {"erreur": erreur, "longueur_min": LONGUEUR_MIN_MOT_DE_PASSE}, status_code=status_code)
+
+
 @router.get("/register")
-def page_register(request: Request):
+def page_register(request: Request, etape: str = ""):
+    if etape != "formulaire" and _ouvertes():
+        return _page_avertissement(request)
     return _page_register(request)
+
+
+MESSAGE_CODE = "Code d'invitation invalide, déjà utilisé ou expiré."
 
 
 @router.post("/register")
@@ -135,13 +156,13 @@ def traiter_register(request: Request,
                      mot_de_passe: str = Form(...),
                      code_invitation_saisi: str = Form("", alias="code_invitation"),
                      prenom: str = Form(""),
-                     nom: str = Form("")):
-    code_attendu = code_invitation()
-    if not code_attendu:
-        return _page_register(request, status_code=403)
-    # Comparaison à temps constant (pas d'indice sur le code par le chronométrage)
-    if not hmac.compare_digest(code_invitation_saisi.strip().encode(), code_attendu.encode()):
-        return _page_register(request, "Code d'invitation invalide.", status_code=403)
+                     nom: str = Form(""),
+                     compris: str = Form("")):
+    if not _ouvertes():
+        return _page_register(request, status_code=403, ouverte=False)
+    if compris != "oui":
+        return _page_avertissement(request, "Lis cet avertissement, puis coche la case du formulaire.",
+                                   status_code=400)
     if erreur := verifier_nouveau_mot_de_passe(mot_de_passe):
         return _page_register(request, erreur, status_code=400)
     email = email.lower().strip()
@@ -149,9 +170,18 @@ def traiter_register(request: Request,
     try:
         if db.query(User).filter_by(email=email).first():
             return _page_register(request, "Un compte existe déjà avec cet email.", status_code=400)
-        # Crée l'utilisateur
+        premier = invitations.code_premier_compte(db, code_invitation_saisi)
+        # Crée l'utilisateur et consomme le code dans la même transaction :
+        # code refusé, rien n'est créé
         user = User(email=email, mot_de_passe_hash=hacher_mot_de_passe(mot_de_passe))
         db.add(user)
+        db.flush()
+        if not premier and not invitations.consommer(db, code_invitation_saisi, user.id):
+            db.rollback()
+            return _page_register(request, MESSAGE_CODE, status_code=403)
+        # Premier compte, ou aucune administratrice : celui-ci le devient
+        if not db.query(User.id).filter(User.administrateur.is_(True)).first():
+            user.administrateur = True
         db.commit()
         db.refresh(user)
         # Crée un profil vide rattaché (il sera rempli via l'onboarding plus tard)

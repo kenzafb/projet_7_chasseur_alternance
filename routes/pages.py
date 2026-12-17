@@ -52,7 +52,8 @@ def _page_du_mode(request: Request, mode: str, user: User):
                                                              "analyse_ia": config.analyse_ia_active(),
                                                              "modele_analyse": config.modele_ia("analyse"),
                                                              "exemple_lettre": lettre_par_defaut(mode),
-                                                             "longueur_min_mot_de_passe": LONGUEUR_MIN_MOT_DE_PASSE})
+                                                             "longueur_min_mot_de_passe": LONGUEUR_MIN_MOT_DE_PASSE,
+                                                             "administrateur": bool(user.administrateur)})
 
 @router.get("/alternance")
 def page_alternance(request: Request, user: User = Depends(utilisateur_requis)):

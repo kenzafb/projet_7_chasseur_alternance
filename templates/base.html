@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="{{ statique('css/components.css') }}">
   <link rel="stylesheet" href="{{ statique('css/pages.css') }}">
   <!-- Modules JS : chaque import pointe vers la version courante du fichier -->
-  <script type="importmap">
+  <script type="importmap" nonce="{{ request.state.csp_nonce|default('') }}">
 {{ importmap()|safe }}
   </script>
 </head>
@@ -145,7 +145,7 @@
 </div>
 
 <!-- Liens de mode : la page courante (#offres, #profil...) est gardée -->
-<script>
+<script nonce="{{ request.state.csp_nonce|default('') }}">
   (function () {
     const htmlMode = document.documentElement.getAttribute("data-mode") || "alternance";
     document.querySelectorAll("a[data-mode-btn]").forEach(lien => {

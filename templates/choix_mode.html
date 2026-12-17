@@ -1,7 +1,7 @@
 {% extends "auth_base.html" %}
 {% block titre %}Que cherches-tu ?{% endblock %}
 {% block tete %}
-  <script>
+  <script nonce="{{ request.state.csp_nonce|default('') }}">
     // Anciennes URL (« /#candidatures », du temps du mode en session) : la
     // page demandée est reprise dans le mode d'alors
     (function () {

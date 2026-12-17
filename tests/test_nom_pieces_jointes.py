@@ -6,6 +6,7 @@ import pytest
 from routes.profil import _base_nom_fichier, nom_sans_repetition
 from scripts.renommer_pieces_jointes import nom_propre
 from spontanees.envoi import charger_pieces_jointes
+from tests.conftest import pdf_reel
 
 
 @pytest.mark.parametrize("base, propre", [
@@ -32,7 +33,7 @@ def test_nom_propre_des_fichiers_herites():
 def test_televerse_puis_envoye_sans_repetition(utilisateur, tmp_path):
     client, uid = utilisateur("a@test.fr")
     r = client.post("/api/profil/upload?mode=alternance", data={"nom": "Programme BTS"},
-                    files={"fichier": ("Programme_BTS_SIO_Programme_BTS_SIO.pdf", b"%PDF-1.4", "application/pdf")})
+                    files={"fichier": ("Programme_BTS_SIO_Programme_BTS_SIO.pdf", pdf_reel("-1.4"), "application/pdf")})
     assert r.json()["ok"] is True
     assert r.json()["fichier"].startswith("Programme_BTS_SIO_") and "SIO_Programme" not in r.json()["fichier"]
     pj = client.get("/api/profil?mode=alternance").json()["pieces_jointes"]

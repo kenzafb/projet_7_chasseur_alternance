@@ -109,10 +109,23 @@ def migrer_avec_sauvegarde(journal=print) -> Path | None:
     return sauvegarde
 
 
+def options_proxy() -> list[str]:
+    """En-têtes X-Forwarded-* crus seulement s'ils viennent du proxy de
+    confiance (PROXY_DE_CONFIANCE) ; sinon jamais (uvicorn, par défaut,
+    croirait 127.0.0.1)."""
+    if proxy := config.proxy_de_confiance():
+        return ["--proxy-headers", "--forwarded-allow-ips", proxy]
+    return ["--no-proxy-headers"]
+
+
+AVERTISSEMENT_COOKIE = ("⚠️  COOKIE_SECURE=false : le cookie de session part aussi en HTTP. Derrière "
+                        "tailscale serve (HTTPS), mettre COOKIE_SECURE=true (docs/HEBERGEMENT.md).")
+
+
 def commande(role: str) -> list[str]:
     if role == "app":
         return [sys.executable, "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", PORT,
-                "--workers", "1"]
+                "--workers", "1", *options_proxy()]
     if role == "planificateur":
         return [sys.executable, str(RACINE / "scripts" / "planificateur.py")]
     raise ValueError(role)
@@ -133,6 +146,9 @@ def main(argv=None, executer=os.execv) -> int:
         return 1
     if role == "app":
         migrer_avec_sauvegarde()
+        if not config.COOKIE_SECURE:
+            print(AVERTISSEMENT_COOKIE)
+        print(f"En-têtes de proxy crus de : {config.proxy_de_confiance() or 'personne'}.")
     cmd = commande(role)
     os.chdir(RACINE)
     executer(cmd[0], cmd)

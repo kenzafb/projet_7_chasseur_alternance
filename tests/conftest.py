@@ -498,17 +498,48 @@ class ClientDeMode(TestClient):
         return super().request(method, url, params=params, **kwargs)
 
 
+def pdf_reel(marque: str = "") -> bytes:
+    """Petit PDF valide (lu par pdfinfo) ; `marque` en commentaire, pour
+    distinguer deux fichiers (securite : le contenu des PDF est vérifié)."""
+    objets = [b"<< /Type /Catalog /Pages 2 0 R >>",
+              b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+              b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>"]
+    sortie = b"%PDF-1.4\n%" + marque.encode() + b"\n"
+    positions = []
+    for i, corps in enumerate(objets, 1):
+        positions.append(len(sortie))
+        sortie += f"{i} 0 obj\n".encode() + corps + b"\nendobj\n"
+    xref = len(sortie)
+    sortie += f"xref\n0 {len(objets) + 1}\n0000000000 65535 f \n".encode()
+    sortie += b"".join(f"{p:010d} 00000 n \n".encode() for p in positions)
+    sortie += f"trailer\n<< /Size {len(objets) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return sortie
+
+
 @pytest.fixture
 def code_invitation(monkeypatch):
     monkeypatch.setenv("CODE_INVITATION", CODE)
     return CODE
 
 
+def code_pour_inscription() -> str:
+    """CODE (CODE_INVITATION) pour le premier compte d'une base vide, sinon
+    un code à usage unique tout neuf (securite)."""
+    from auth import invitations
+    db = SessionLocal()
+    try:
+        if db.query(User.id).first() is None:
+            return CODE
+        return invitations.creer(db, None)[0]
+    finally:
+        db.close()
+
+
 def inscrire(email, **profil):
     """Crée un compte via /register et renvoie (client connecté, user_id)."""
     c = ClientDeMode(main.app)
     r = c.post("/register", data={"email": email, "mot_de_passe": MOT_DE_PASSE,
-                                  "code_invitation": CODE, **profil},
+                                  "code_invitation": code_pour_inscription(), "compris": "oui", **profil},
                follow_redirects=False)
     assert r.status_code == 303, r.text
     db = SessionLocal()

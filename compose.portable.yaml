@@ -9,6 +9,9 @@ x-essai: &essai
   BOITE_LIBELLES_GMAIL: "false"
   PLANIFICATEUR_CAMPAGNE: ""
   CAMPAGNE_VALIDATION: interface
+  # http://127.0.0.1:5012 sans HTTPS ; COOKIE_SECURE=true dans le shell pour
+  # l'essai par tailscale serve
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
 
 services:
   app:

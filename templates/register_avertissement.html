@@ -1,0 +1,24 @@
+{% extends "auth_base.html" %}
+{% block titre %}Avant de créer ton compte{% endblock %}
+{% block contenu %}
+<h1>Avant de créer ton compte</h1>
+<p class="auth__sous">À lire une fois : ce que le Chasseur garde, et qui peut le voir.</p>
+{% if erreur %}<p class="auth__erreur" role="alert">{{ erreur }}</p>{% endif %}
+
+<ul class="auth__avertissement">
+  <li><strong>Tes données sont sur l'ordinateur de l'administratrice</strong>, la personne qui t'a
+    invité ou invitée : profil, CV, lettres, candidatures, et les mails de candidature relevés dans
+    ta boîte. Elle s'en occupe, et elle peut techniquement les lire.</li>
+  <li><strong>Le mot de passe de ta boîte mail est chiffré, mais avec une clé qu'elle détient.</strong>
+    Ne donne donc jamais ton vrai mot de passe : crée un <em>mot de passe d'application</em>
+    (Gmail : Compte Google, Sécurité, Mots de passe des applications). Tu peux le supprimer à tout
+    moment depuis ton compte Google, et le Chasseur n'a alors plus accès à ta boîte.</li>
+  <li><strong>Ton mot de passe du Chasseur, lui, est haché</strong> : personne ne peut le lire.
+    Choisis-en un que tu n'utilises nulle part ailleurs, de {{ longueur_min }} caractères au moins.</li>
+  <li><strong>Le Chasseur n'est pas ouvert sur Internet</strong> : on y accède seulement par
+    Tailscale, depuis les appareils autorisés.</li>
+</ul>
+
+<a class="auth__bouton auth__bouton--lien" href="/register?etape=formulaire">J'ai compris, créer mon compte</a>
+<p class="auth__alt">Déjà un compte ? <a href="/login">Se connecter</a></p>
+{% endblock %}

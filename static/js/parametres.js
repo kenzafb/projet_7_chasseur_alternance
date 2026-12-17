@@ -4,7 +4,7 @@
    ne sont jamais gardés : formulaires vidés après chaque envoi.
    ============================================================================ */
 
-import { api } from "./api.js";
+import { api, esc } from "./api.js";
 import { CompteEnvoi } from "./compte_envoi.js";
 
 const $ = sel => document.querySelector(sel);
@@ -64,12 +64,65 @@ function brancherReglages() {
 }
 brancherReglages();
 
+/* Invitations (administratrice seulement, securite) : la carte n'existe
+   que pour elle ; le code n'est montré qu'une fois, à sa création */
+const ETATS_INVITATION = { valable: "en attente", utilisee: "utilisée", expiree: "expirée" };
+const dateCourte = iso => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+
+async function afficherInvitations() {
+  const liste = $("[data-invitations-liste]");
+  if (!liste) return;
+  try {
+    const r = await api.invitations();
+    $("[data-invitations-jours]").textContent = r.jours;
+    liste.innerHTML = r.invitations.map(i => `
+      <li class="invitations-liste__ligne">
+        <span>Créée le ${esc(dateCourte(i.cree_le))}, ${esc(ETATS_INVITATION[i.etat] || i.etat)}
+          ${i.etat === "utilisee" ? `par ${esc(i.utilisee_par || "un compte supprimé")}` : ""}
+          ${i.etat === "valable" ? `jusqu'au ${esc(dateCourte(i.expire_le))}` : ""}</span>
+        ${i.etat !== "utilisee" ? `<button class="btn btn--ghost" type="button" data-invitation-supprimer="${esc(i.id)}">Retirer</button>` : ""}
+      </li>`).join("") || "<li>Aucune invitation pour l'instant.</li>";
+  } catch (err) {
+    message("invitations", err.message, false);
+  }
+}
+
+function brancherInvitations() {
+  const carte = $("[data-invitations]");
+  if (!carte) return;
+  carte.addEventListener("click", async e => {
+    const creer = e.target.closest("[data-invitation-creer]");
+    const retirer = e.target.closest("[data-invitation-supprimer]");
+    if (!creer && !retirer) return;
+    (creer || retirer).disabled = true;
+    message("invitations", "");
+    try {
+      if (creer) {
+        const r = await api.creerInvitation();
+        const code = $("[data-invitation-code]");
+        code.textContent = `Code : ${r.code} (valable jusqu'au ${dateCourte(r.expire_le)}, une seule fois)`;
+        code.hidden = false;
+      } else {
+        await api.supprimerInvitation(retirer.dataset.invitationSupprimer);
+        message("invitations", "Invitation retirée.", true);
+      }
+      await afficherInvitations();
+    } catch (err) {
+      message("invitations", err.message, false);
+    } finally {
+      (creer || retirer).disabled = false;
+    }
+  });
+}
+brancherInvitations();
+
 export const Parametres = {
   _charge: false,
 
   async charger() {
     await afficherCompte();
     CompteEnvoi.charger();
+    afficherInvitations();
     if (this._charge) return;
     this._charge = true;
     document.querySelectorAll("[data-compte-form]").forEach(form => {

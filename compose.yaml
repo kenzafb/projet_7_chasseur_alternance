@@ -23,6 +23,13 @@ x-chasseur: &chasseur
     LETTRES_PDF_DIR: ""
     IA_BASE_URL: http://ollama:11434
     CHASSEUR_DEV: "false"
+    # Accès par tailscale serve, donc en HTTPS : cookie de session réservé
+    # à HTTPS (COOKIE_SECURE=false seulement pour un essai en http)
+    COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    # Seul proxy cru (X-Forwarded-For, X-Forwarded-Proto) : la passerelle du
+    # réseau de compose, par où arrive tout ce qui passe par 127.0.0.1:5002
+    # de l'hôte, donc tailscale serve. Rien d'autre ne joint ce port.
+    PROXY_DE_CONFIANCE: ${CHASSEUR_PASSERELLE:-172.31.250.1}
     # Heure de Paris (noms des sauvegardes, journaux) ; l'image a tzdata
     TZ: Europe/Paris
   volumes:
@@ -88,3 +95,13 @@ volumes:
   donnees:
   sauvegardes:
   ollama:
+
+# Réseau à adresses fixes : la passerelle est le proxy de confiance (plus
+# haut). Autre plage si celle-ci est déjà prise sur la machine :
+# CHASSEUR_SOUS_RESEAU et CHASSEUR_PASSERELLE dans .env.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${CHASSEUR_SOUS_RESEAU:-172.31.250.0/24}
+          gateway: ${CHASSEUR_PASSERELLE:-172.31.250.1}

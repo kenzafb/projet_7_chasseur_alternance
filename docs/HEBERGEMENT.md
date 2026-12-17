@@ -88,11 +88,20 @@ Dans `.env` :
 - `SECRET_KEY` : une nouvelle (`python3 -c "import secrets; print(secrets.token_urlsafe(48))"`) ;
 - `CLE_CHIFFREMENT` : **la même que sur le portable** si la base en vient
   (sinon les mots de passe d'application enregistrés sont illisibles) ;
-- `CODE_INVITATION` : vide sauf pendant une inscription ;
-- `COOKIE_SECURE=true` (l'accès passe par HTTPS) ;
+- `CODE_INVITATION` : seulement pour une installation sans base à
+  reprendre (premier compte, qui devient administratrice) ; sinon vide ;
+- `COOKIE_SECURE` : inutile, `compose.yaml` le met à `true` (l'accès passe
+  par HTTPS) ;
 - les clés des sources (France Travail, La Bonne Alternance, Sirene...) ;
 - `DATA_DIR`, `DATABASE_URL`, `UPLOADS_DIR`, `LETTRES_PDF_DIR`,
-  `SAUVEGARDES_DIR`, `IA_BASE_URL` : inutiles, `compose.yaml` les impose.
+  `SAUVEGARDES_DIR`, `IA_BASE_URL`, `PROXY_DE_CONFIANCE` : inutiles,
+  `compose.yaml` les impose ;
+- `CHASSEUR_SOUS_RESEAU` et `CHASSEUR_PASSERELLE` : seulement si la plage
+  `172.31.250.0/24` est déjà prise sur la tour (`docker network ls`,
+  `ip route`). La passerelle est le seul proxy cru par l'application : tout
+  ce qui joint `127.0.0.1:5002` sur la tour, donc `tailscale serve`, arrive
+  par elle, avec l'adresse Tailscale de l'appareil dans `X-Forwarded-For`
+  (compteur d'échecs de connexion par appareil).
 
 Le `.env` n'entre jamais dans l'image (`.dockerignore`) : compose le passe
 aux conteneurs au démarrage.
@@ -290,12 +299,19 @@ Pour un mot de passe temporaire tiré au hasard, à transmettre à quelqu'un :
 
 ## Inviter quelqu'un
 
-1. Mettre un `CODE_INVITATION` dans `.env`, puis `docker compose up -d app`.
+1. Dans **Paramètres, Invitations** (visible de l'administratrice seule,
+   le premier compte) : « Créer un code d'invitation ». Le code n'est
+   affiché qu'une fois : le copier. Il sert **une seule fois** et expire au
+   bout de **sept jours** ; « Retirer » l'annule tant qu'il n'a pas servi.
 2. Lui donner l'adresse Tailscale (la machine doit être partagée avec son
    compte Tailscale) et le code.
-3. Après son inscription, vider `CODE_INVITATION` et refaire
-   `docker compose up -d app` : sinon le code reste valable pour d'autres
-   comptes.
+3. À l'inscription, une page l'avertit d'abord : ses données sont sur la
+   tour, le mot de passe de sa boîte est chiffré avec une clé que
+   l'administratrice détient, donc un mot de passe d'application seulement.
+   La case « j'ai lu » est exigée par le serveur.
+
+`CODE_INVITATION` du `.env` ne sert que pour le premier compte d'une base
+vide ; dès qu'un compte existe, il n'est plus accepté.
 
 Le relevé de son compte commence tout seul, à l'heure pleine qui suit la
 configuration de son compte d'envoi dans Paramètres.
@@ -356,6 +372,9 @@ sudo tailscale up
 sudo tailscale serve --bg 5012
 tailscale serve status        # donne l'adresse https://<portable>.<tailnet>.ts.net
 ```
+
+Pour cette partie, relancer l'application avec le cookie réservé à HTTPS,
+comme sur la tour : `COOKIE_SECURE=true dc up -d app`.
 
 Depuis cette adresse (le téléphone sur le tailnet, par exemple) : connexion,
 un enregistrement du profil, l'import du CV. Un refus « Requête refusée :

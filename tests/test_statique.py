@@ -43,7 +43,7 @@ def test_import_map_couvre_chaque_module(utilisateur):
     donne à tous leur URL versionnée."""
     client, _ = utilisateur("a@test.fr", prenom="Alice")
     page = _page(client)
-    bloc = re.search(r'<script type="importmap">(.*?)</script>', page, re.S)
+    bloc = re.search(r'<script type="importmap" nonce="[^"]+">(.*?)</script>', page, re.S)
     assert bloc and page.index('type="importmap"') < page.index('type="module"')
     carte = json.loads(bloc.group(1))["imports"]
     modules = sorted(p.name for p in (config.STATIC_DIR / "js").glob("*.js"))
