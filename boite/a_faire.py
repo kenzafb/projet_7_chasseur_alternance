@@ -1,8 +1,8 @@
 """
 boite/a_faire.py
 ================
-Actions à faire (D280) : l'application dit quoi faire, Kenza agit dans
-Gmail, l'application constate. Kenza ne confirme rien dans l'application.
+Actions à faire (D280) : l'application dit quoi faire, la personne agit dans
+Gmail, l'application constate. La personne ne confirme rien dans l'application.
 
 Une réponse rattachée porte au plus UNE action, d'un seul type :
   - répondre : brouillon prêt dans Gmail, dans le fil ;
@@ -18,11 +18,11 @@ Les listes d'avant D280 (liens, adresses, site cité, « faite » cochée)
 sont converties au relevé suivant.
 
 Fermeture constatée à chaque relevé, jamais par un clic :
-  - Kenza a répondu dans le fil après le mail reçu (« Envoyés » :
+  - La personne a répondu dans le fil après le mail reçu (« Envoyés » :
     In-Reply-To ou References qui le cite), ou écrit à l'adresse indiquée
     (« Envoyés » : TO cette adresse, depuis l'ouverture) ;
   - postuler : un accusé de réception de l'entreprise arrive après ;
-  - Kenza a archivé le mail dans Gmail (boite/libelles.py : le mail « À
+  - La personne a archivé le mail dans Gmail (boite/libelles.py : le mail « À
     faire » vu dans la boîte de réception n'y est plus, et ce n'est pas
     l'application qui l'en a sorti).
 Un nouveau mail de l'entreprise qui n'apporte pas sa propre action (et

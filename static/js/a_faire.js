@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    static/js/a_faire.js
    Liste « À faire » (D280) : une ligne par action, un bouton « Ouvrir dans
-   Gmail ». Kenza agit dans Gmail ; le relevé constate et ferme l'action.
+   Gmail ». La personne agit dans Gmail ; le relevé constate et ferme l'action.
    Rien à confirmer ici. Ordinateur : lien vers la conversation. iPhone : le
    même lien (le plus sûr), et l'appli Gmail par googlegmail://, à essayer.
    ═══════════════════════════════════════════════════════════════════════════ */

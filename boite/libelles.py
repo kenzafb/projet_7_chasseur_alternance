@@ -72,7 +72,7 @@ def categorie_reponse(r) -> str:
 
 
 A_FAIRE_LIBELLE = f"{RACINE_LIBELLES}/À faire"
-A_RATTACHER_LIBELLE = f"{RACINE_LIBELLES}/À rattacher"     # posé par Kenza (D269) : jamais retiré ici
+A_RATTACHER_LIBELLE = f"{RACINE_LIBELLES}/À rattacher"     # posé par la personne (D269) : jamais retiré ici
 VU_EN_RECEPTION, HORS_RECEPTION = "a_faire", "a_faire_hors"
 
 
@@ -151,7 +151,7 @@ def noter(user_id: int, lignes: list[dict]):
         for x in lignes:
             ligne = existants.get(x["message_id"]) or LibelleGmail(user_id=user_id, message_id=x["message_id"])
             ligne.libelle, ligne.etat, ligne.range_le = x["libelle"], x["etat"], maintenant_utc()
-            # \\Inbox remis par l'application : plus « archivé par nous », un archivage suivant sera celui de Kenza
+            # \\Inbox remis par l'application : plus « archivé par nous », un archivage suivant sera celui de la personne
             ligne.archive = False if x.get("remis") else bool(ligne.archive) or bool(x.get("archive"))
             db.add(ligne)
         db.commit()
@@ -219,7 +219,7 @@ def planifier(user_id: int, *, compte: dict | None = None, fabrique=None, seulem
     réception), exclu (raison de ne rien faire)."""
     from shared.compte_envoi import _compte_complet
     mails = mails_rattaches(user_id)
-    if seulement_a_faire:      # « À faire » relu à chaque relevé : archivé par Kenza ? (D280)
+    if seulement_a_faire:      # « À faire » relu à chaque relevé : archivé par la personne ? (D280)
         mails = [m for m in mails if not m["deja"] or m["deja"]["libelle"] != m["libelle"]
                  or m["libelle"] == A_FAIRE_LIBELLE]
     plan = {"mails": mails, "dossier": None, "uidvalidity": None, "commandes": []}
@@ -271,13 +271,13 @@ def changement(m: dict, infos: dict) -> dict:
     """{ajouter, retirer, archive, garde, etat, fermer, remettre} pour ce
     mail, d'après ses libellés actuels (D280).
     « À faire » : il reste dans la boîte de réception. Vu dedans par
-    l'application, puis absent sans qu'elle l'en ait sorti : Kenza l'a
+    l'application, puis absent sans qu'elle l'en ait sorti : la personne l'a
     archivé, l'action est fermée (fermer) et il prend le libellé du mode.
     Sorti par l'application avant D280 : remis dans la boîte de réception
-    (remettre). Jamais vu dedans (filtre de Kenza, archivé avant le
+    (remettre). Jamais vu dedans (filtre de la personne, archivé avant le
     relevé) : laissé où il est, l'action reste ouverte.
     Libellé du mode : sorti de la boîte de réception, sauf étoilé,
-    important, libellé personnel ou remis dedans par Kenza après un
+    important, libellé personnel ou remis dedans par la personne après un
     premier rangement."""
     actuels = list(infos.get("libelles") or [])
     deja = m.get("deja") or {}
@@ -286,7 +286,7 @@ def changement(m: dict, infos: dict) -> dict:
     dans_reception = BOITE_DE_RECEPTION in actuels
     if vise == A_FAIRE_LIBELLE and not dans_reception:
         if deja.get("etat") == VU_EN_RECEPTION and not deja.get("archive") and m.get("reponse_id"):
-            vise = libelle_vise(m["mode"], False)               # archivé par Kenza : c'est fait
+            vise = libelle_vise(m["mode"], False)               # archivé par la personne : c'est fait
             sortie["fermer"] = True
         elif deja.get("archive"):
             sortie.update(remettre=True, etat=VU_EN_RECEPTION)
@@ -359,7 +359,7 @@ def appliquer(user_id: int, plan: dict, *, compte: dict | None = None, fabrique=
                 a_noter.append({"message_id": par_uid[u]["message_id"], "libelle": par_uid[u]["libelle"],
                                 "etat": par_uid[u].get("etat", "range"), "archive": False})
     sortie["gardes"] = sum(1 for m in par_uid.values() if m["garde"])
-    # Archivé par Kenza (D280) : l'action est faite ; conversation notée pour « Ouvrir dans Gmail »
+    # Archivé par la personne (D280) : l'action est faite ; conversation notée pour « Ouvrir dans Gmail »
     from boite import a_faire
     from database import boite_db
     from database.dates import maintenant_utc
