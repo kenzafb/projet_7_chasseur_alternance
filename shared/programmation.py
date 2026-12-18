@@ -459,6 +459,7 @@ class Programmation:
         for uid, modes in comptes.items():
             try:
                 self._envoyer_compte(uid, modes, quand)
+                self.fin_de_journee(uid, quand)
             except Exception as e:
                 self.journal(f"Envoi programmé, compte {uid} : {type(e).__name__} : {e}")
 
@@ -546,7 +547,8 @@ class Programmation:
                     maj(j.id, notifiees=j.notifiees + ["auto"])
                     self._valider(journee(uid, mode, jour), r, quand)
             elif quand >= debut + (fin - debut) / 2 and "rappel" not in j.notifiees:
-                self._notifier_une_fois(j, "rappel", "Chasseur", f"La liste de {nom_mode(mode)} attend ta validation "
+                self._notifier_une_fois(j, "rappel", "Liste en attente" + self._essai_titre(uid),
+                                        f"La liste de {nom_mode(mode)} attend ta validation "
                                         f"(envoi jusqu'à {heure_lisible(fin)}).", f"/{mode}#spontanees", quand)
             return
         if j.etat == "validee" and not r["prevenir"] and debut <= quand < fin and "auto" not in j.notifiees:
@@ -576,7 +578,7 @@ class Programmation:
         if nouvelles and r["prevenir"]:
             deja = (f"{_pluriel(len(rep), 'mail déjà validé partira', 'mails déjà validés partiront')} à partir de "
                     f"{heure_lisible(debut)} ; " if rep else "")
-            self._notifier_une_fois(j, "liste_prete", "Chasseur",
+            self._notifier_une_fois(j, "liste_prete", "Liste à valider" + self._essai_titre(j.user_id),
                                     deja + f"{_pluriel(len(nouvelles), 'entreprise prête', 'entreprises prêtes')} en "
                                     f"{nom_mode(j.mode)}, à valider avant {heure_lisible(fin)}.", f"/{j.mode}#spontanees",
                                     quand)
@@ -715,18 +717,66 @@ class Programmation:
         return ""
 
     def _terminer(self, j: Journee, quand: datetime, arret: bool = False):
+        """Journée finie. Arrêt sur le compte d'envoi : notifiée tout de suite,
+        par mode. Sinon, la fin d'envoi est notifiée une fois pour tous les
+        modes du compte, quand plus aucun n'envoie (fin_de_journee, D278)."""
         maj(j.id, etat="terminee", prochain_le=None, **({"note": ""} if j.note == PAUSE_CONNEXION else {}))
-        reste = len(pretes(j.user_id, j.mode))
         if arret:
-            texte = f"Envoi programmé arrêté en {nom_mode(j.mode)} : vérifie ton compte d'envoi dans Paramètres."
-            url = f"/{j.mode}#parametres"
-        elif j.envoyes:
-            texte = (f"{_pluriel(j.envoyes, 'mail envoyé', 'mails envoyés')} aujourd'hui en {nom_mode(j.mode)}"
-                     + (f" ; {reste} encore prête{'s' if reste > 1 else ''}." if reste else "."))
-            url = f"/{j.mode}#candidatures"
+            self._notifier_une_fois(j, "envoi_termine", "Envoi programmé arrêté" + self._essai_titre(j.user_id),
+                                    f"{nom_mode(j.mode).capitalize()} : vérifie ton compte d'envoi dans Paramètres.",
+                                    f"/{j.mode}#parametres", quand)
+            maj(j.id, notifiees=journee(j.user_id, j.mode, j.jour).notifiees + ["fin_journee"])
+
+    def _essai_titre(self, user_id: int) -> str:
+        return " (essai)" if self.essai(user_id) else ""
+
+    def bilan_du_jour(self, user_id: int, jour: date, quand: datetime) -> tuple[str, str, str] | None:
+        """(titre, texte, url) de la fin d'envoi du compte, tous modes (D278) :
+        « Stage : 17 sur 30. Job : 3 sur 30. Le reste partira lundi. » ; la
+        suite dit ce que le report fera (texte_envoi, reportes). None si un
+        mode envoie encore, ou si rien n'a été validé."""
+        journees = [j for j in journees_du_jour(user_id, jour) if j.liste]
+        if not journees or any(j.etat == "validee" for j in journees):
+            return None
+        journees = [j for j in journees if j.etat == "terminee" and "fin_journee" not in j.notifiees]
+        if not journees:
+            return None
+        essai = self.essai(user_id)
+        lignes, suites = [], {}
+        for j in journees:
+            c = _comptes(j)
+            lignes.append(f"{nom_mode(j.mode).capitalize()} : {c['envoyes']} sur {c['total']}.")
+            r = lire(user_id, j.mode)
+            if any(valide_pour(x, essai) for x in j.restants):
+                d = prochain_jour_d_envoi(r, jour) if r["actif"] else None
+                suites[j.mode] = jour_parle(d, jour_local(quand)) if d else "au prochain jour d'envoi"
+            elif j.restants:
+                suites[j.mode] = "à valider de nouveau"
+        if len(set(suites.values())) == 1 and "à valider de nouveau" not in suites.values():
+            lignes.append(f"Le reste partira {next(iter(suites.values()))}.")
         else:
+            for mode, quand_txt in suites.items():
+                lignes.append(f"Le reste du {nom_mode(mode)} " + ("est à valider de nouveau (validé en mode essai)."
+                              if quand_txt == "à valider de nouveau" else f"partira {quand_txt}."))
+        url = f"/{journees[0].mode}#spontanees"
+        return "Envoi du jour terminé" + (" (essai)" if essai else ""), " ".join(lignes), url
+
+    def fin_de_journee(self, user_id: int, quand: datetime, jour: date | None = None):
+        """Une seule notification de fin d'envoi pour tous les modes du compte."""
+        from shared.notifications import Notification
+        jour = jour or jour_local(quand)
+        if calme(quand):
             return
-        self._notifier_une_fois(j, "envoi_termine", "Chasseur", texte, url, quand)
+        b = self.bilan_du_jour(user_id, jour, quand)
+        if b is None:
+            return
+        for j in journees_du_jour(user_id, jour):
+            if j.etat == "terminee" and j.liste and "fin_journee" not in j.notifiees:
+                maj(j.id, notifiees=j.notifiees + ["fin_journee"])
+        try:
+            self.notifier(user_id, Notification("envoi_termine", *b[:2], b[2], etiquette="envoi_termine"))
+        except Exception as e:
+            self.journal(f"Notification de fin d'envoi, compte {user_id} : {type(e).__name__}")
 
     def _notifier_une_fois(self, j: Journee, type_: str, titre: str, texte: str, url: str,
                            quand: datetime | None = None):
@@ -748,6 +798,12 @@ class Programmation:
         la validation et n'ont pas été signalées (recherche finie aux heures
         calmes). [(type, texte, url)] ; marquées signalées."""
         lignes, jour = [], jour_local(quand)
+        veille = jour - timedelta(days=1)
+        if b := self.bilan_du_jour(user_id, veille, quand):          # plage finie aux heures calmes
+            for j in journees_du_jour(user_id, veille):
+                if j.etat == "terminee" and j.liste and "fin_journee" not in j.notifiees:
+                    maj(j.id, notifiees=j.notifiees + ["fin_journee"])
+            lignes.append(("envoi_termine", "Hier : " + b[1], b[2]))
         for uid, mode, r in actifs():
             if uid != user_id or not r["prevenir"]:
                 continue

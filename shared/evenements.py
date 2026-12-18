@@ -61,7 +61,7 @@ def reponses(user_id: int, maintenant: datetime | None = None, notifier=_notifie
         db.commit()
     n = len(nouvelles)
     page = next(iter(modes)) if len(modes) == 1 else "stage"
-    notifier(user_id, Notification("reponse_action", "Chasseur",
+    notifier(user_id, Notification("reponse_action", "Réponse à traiter" if n == 1 else "Réponses à traiter",
                                    "1 réponse demande une action." if n == 1 else f"{n} réponses demandent une action.",
                                    f"/{page}#candidatures", etiquette="reponse_action"))
     return n
@@ -92,7 +92,8 @@ def offres(user_id: int, maintenant: datetime | None = None, notifier=_notifier)
         qualite = "très bonne" if programmation.lire(user_id, mode)["seuil_offres"] >= 9 else "bonne"
         texte = (f"1 nouvelle offre {qualite} en {mode}." if n == 1
                  else f"{n} nouvelles offres {qualite}s en {mode}.")
-        notifier(user_id, Notification("offre_seuil", "Chasseur", texte, f"/{mode}#offres",
+        notifier(user_id, Notification("offre_seuil", "Nouvelle offre" if n == 1 else "Nouvelles offres", texte,
+                                       f"/{mode}#offres",
                                        etiquette=f"offre_seuil-{mode}"))
     return signalees
 
