@@ -249,3 +249,23 @@ def test_erreur_pendant_une_coupure_pas_notee(uid, monkeypatch):
     se.main(uid, log_fn=lambda m: None, reseau=faux_reseau)
     b = _par_nom(uid)["B"]
     assert b["erreur_recherche"] is None and b["site_web"] == "" and a_scraper(b)
+
+
+def test_coupure_pendant_la_remise_sans_reprise_jamais_renvoye(envoyeur, monkeypatch):
+    """D278 : l'envoi programmé (sans reprise) ne renvoyait pas d'incertain mais levait
+    EnvoiInterrompu ; 30 min plus tard le même mail repartait (MANERGY, BOLLINGER le 18/12)."""
+    user_id, serveur = envoyeur
+    envoi_vrai, coupe = _FausseConnexion.send_message, [1]
+
+    def remise(self, message, from_addr, to_addrs):
+        if coupe[0]:
+            coupe[0] -= 1
+            raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+        return envoi_vrai(self, message, from_addr, to_addrs)
+    monkeypatch.setattr(_FausseConnexion, "send_message", remise)
+    premiere = envoi.pretes(user_id, "alternance")[0]                  # comme l'envoi programmé : une seule
+    r = envoi.main(user_id, log_fn=lambda m: None, autorises={premiere["id"]: premiere["adresses"]})
+    assert r["incertains"] == 1 and serveur.messages == []
+    incertaine = next(e for e in lire_entreprises(user_id) if e["mail_note"] == envoi.NOTE_INCERTAIN)
+    envoi.main(user_id, log_fn=lambda m: None, autorises={incertaine["_id"]: incertaine["mail_destinataires"]})
+    assert serveur.messages == []                            # jamais renvoyé

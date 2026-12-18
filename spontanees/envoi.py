@@ -435,7 +435,8 @@ def charger_pieces_jointes(pieces_jointes, log_fn=journaliser) -> list[tuple[str
     return pieces
 
 
-def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=(), cite: str = "") -> str:
+def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str, pieces=(), cite: str = "",
+                 essai: bool = False) -> str:
     """Envoie un mail avec le compte de l'utilisateur ; retourne son
     Message-ID (noté en base pour rattacher les réponses, D229). cite :
     Message-ID du mail auquel il répond (In-Reply-To, References, D247).
@@ -443,6 +444,9 @@ def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str,
     message = smtp.construire_message(compte, destinataires, objet, corps, pieces)
     if cite:
         message["In-Reply-To"] = message["References"] = cite
+    if essai:          # mode essai (D278) : reconnu et laissé de côté par le relevé de la boîte
+        from boite.mail import ENTETE_ESSAI
+        message[ENTETE_ESSAI] = "1"
     smtp.envoyer_message(compte, message, destinataires)
     return str(message["Message-ID"])
 
@@ -620,10 +624,15 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
         essais = 0
         while True:
             try:
-                message_id = envoyer_mail(compte, destinataires, objet, corps, pieces, cite=cite)
+                message_id = envoyer_mail(compte, destinataires, objet, corps, pieces, cite=cite, essai=test)
                 ok = True
                 break
             except smtp.ErreurSmtp as erreur:
+                # Coupure pendant l'étape « envoi » : le mail a pu partir. Jamais
+                # renvoyé automatiquement, quel que soit le lancement (D265, D278)
+                if erreur.categorie == smtp.SERVEUR and erreur.passagere and erreur.etape == "envoi":
+                    ok = None
+                    break
                 # Connexion coupée (campagne, D218) : pause, puis le même mail
                 if erreur.categorie == smtp.SERVEUR and reseau is not None and not reseau.en_ligne():
                     if reseau.attendre("envoi"):
@@ -634,9 +643,6 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
                     raise EnvoiInterrompu(f"pas d'accès internet, envoi arrêté après {envoyes} mail(s).") from None
                 # Coupure passagère (campagne, D265) : le même mail plus tard, sauf s'il a pu partir
                 if erreur.categorie == smtp.SERVEUR and erreur.passagere and reprise is not None:
-                    if erreur.etape == "envoi":
-                        ok = None
-                        break
                     essais += 1
                     if reprise(erreur, essais):
                         continue

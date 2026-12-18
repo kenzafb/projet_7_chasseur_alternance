@@ -504,6 +504,35 @@ def test_envoi_en_mode_test_ne_note_rien(utilisateur, smtp_simule):
     envoyeur.main(uid, limite=5)
     with SessionLocal() as db:
         assert db.scalars(select(Envoi)).all() == []
+    assert smtp_simule.messages[-1][-1]["X-Chasseur-Essai"] == "1"      # marqueur d'essai (D278)
+
+
+def test_mail_d_essai_jamais_lu_comme_une_reponse(boite):
+    """D278 : un mail portant le marqueur d'essai est laissé de côté par le relevé, même
+    s'il semble répondre à une candidature ; un mail de l'entreprise à côté est traité."""
+    uid, serveur, ia = boite
+    eid, ids = entreprise(uid, "Delta", ["rh@delta.fr"])
+    serveur.ajouter(mail("rh@delta.fr", "[TEST → rh@delta.fr] Candidature", "Essai.", repond_a=ids["stage"],
+                         entetes={"X-Chasseur-Essai": "1"}))
+    serveur.ajouter(mail("rh@delta.fr", "Re: candidature", "Nous ne donnerons pas suite.", repond_a=ids["stage"]))
+    r = faire(uid, serveur)
+    (d,) = r["decisions"]
+    assert d["categorie"] == "refus" and r["compteurs"]["essais"] == 1
+    assert not any("Essai." in t for t in ia.recus)                   # jamais envoyé à l'IA
+
+
+def test_envoi_reel_sans_marqueur_d_essai(utilisateur, smtp_simule):
+    import spontanees.envoi as envoyeur
+    from database.entreprises_db import lire_entreprises, sauvegarder_enrichissement
+    envoyeur.PAUSE_ENTRE_MAILS = (0, 0)
+    _, uid = utilisateur("a@test.fr", prenom="A", nom="B")
+    compte_verifie(smtp_simule, uid, MOI)
+    ajouter_entreprises(uid, [{"siret": "S1", "nom": "Un"}])
+    liste = lire_entreprises(uid)
+    liste[0]["emails_trouves"] = ["rh@un.fr"]
+    sauvegarder_enrichissement(uid, liste)
+    envoyeur.main(uid, limite=5)
+    assert smtp_simule.messages[-1][-1]["X-Chasseur-Essai"] is None
 
 
 # ─── Brouillon Gmail, interface ───────────────────────────────────────────────
