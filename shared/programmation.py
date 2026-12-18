@@ -18,7 +18,8 @@ planificateur (shared/planificateur.py) dans une ligne de journees_envoi :
 
 1. **recherche** : à 00:00 le jour J (la nuit qui précède), campagne en
    préparation seule (offres, puis entreprises et adresses) jusqu'à
-   l'objectif ou jusqu'au début de la plage ;
+   l'objectif, ou jusqu'au début de la plage et à 7:00 au plus tard (D277) :
+   la liste est alors proposée en l'état ;
 2. **prete** : la recherche est finie, des entreprises sont prêtes
    (**vide** sinon) ;
 3. **validee** : liste du jour figée (validation, ou début de la plage sans
@@ -46,6 +47,7 @@ SEUILS = {9: "Très bonnes", 5: "Correctes ou mieux"}
 NOMS_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 PLAGE_MIN = timedelta(hours=1)
 MARGE_RECHERCHE = timedelta(minutes=2)    # la recherche s'arrête juste avant le début de la plage
+FIN_RECHERCHE_MAX = time(7, 0)            # et à 7 h au plus tard (D277) : la liste est proposée en l'état
 REPRISE_APRES_COUPURE = timedelta(minutes=30)   # compte d'envoi injoignable : nouvel essai
 EN_COURS = ("recherche", "prete", "validee")
 
@@ -180,6 +182,13 @@ def nuit_en_lettres(debut: datetime, quand: datetime) -> str:
     return f"dans la nuit de {NOMS_JOURS[veille.weekday()]} à {NOMS_JOURS[jour.weekday()]}"
 
 
+def fin_recherche(r: dict, jour: date) -> datetime:
+    """Fin de la recherche de la nuit d'un mode : juste avant le début de la
+    plage, à FIN_RECHERCHE_MAX au plus tard (D277)."""
+    debut, _ = plage(r, jour)
+    return min(debut - MARGE_RECHERCHE, datetime.combine(jour, FIN_RECHERCHE_MAX, tzinfo=fuseau()))
+
+
 def premier_envoi(quand: datetime, debut: datetime, fin: datetime, nombre: int, alea=random.uniform) -> datetime:
     """Heure du premier mail : au début de la plage (ou tout de suite si elle
     a commencé), plus un peu d'aléatoire."""
@@ -284,7 +293,7 @@ class Recherche:
     """Recherche de la nuit d'un compte : ses modes dont c'est un jour d'envoi."""
     user_id: int
     cibles: list           # [(mode, objectif)]
-    fin: datetime          # début de la plage la plus tôt, moins la marge
+    fin: datetime          # fin_recherche la plus tôt des modes (7:00 au plus tard)
 
     @property
     def modes(self) -> list[str]:
@@ -325,12 +334,12 @@ class Programmation:
         for uid, mode, r in actifs():
             if not jour_d_envoi(r, jour):
                 continue
-            debut, _ = plage(r, jour)
-            if not (minuit(jour) <= quand < debut - MARGE_RECHERCHE) or journee(uid, mode, jour):
+            fin = fin_recherche(r, jour)
+            if not (minuit(jour) <= quand < fin) or journee(uid, mode, jour):
                 continue
-            rech = par_compte.setdefault(uid, Recherche(uid, [], debut - MARGE_RECHERCHE))
+            rech = par_compte.setdefault(uid, Recherche(uid, [], fin))
             rech.cibles.append((mode, r["objectif"]))
-            rech.fin = min(rech.fin, debut - MARGE_RECHERCHE)
+            rech.fin = min(rech.fin, fin)
         return list(par_compte.values())
 
     def ouvrir_recherche(self, rech: Recherche, quand: datetime):

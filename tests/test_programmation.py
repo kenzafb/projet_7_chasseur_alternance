@@ -95,15 +95,26 @@ def monde(utilisateur, monkeypatch):
 
 
 # ─── Recherche de la nuit ─────────────────────────────────────────────────────
+def test_fin_de_recherche_7h_au_plus_tard(monde):
+    """D277 : juste avant la plage, et 7:00 au plus tard ; la liste est proposée en l'état."""
+    jour = date(2026, 12, 18)
+    assert P.fin_recherche({"debut": "08:00", "fin": "20:00"}, jour) == a("07:00", jour)
+    assert P.fin_recherche({"debut": "06:30", "fin": "20:00"}, jour) == a("06:28", jour)
+    monde.regler(objectif=12, debut="06:30")
+    (rech,) = monde.prog.recherches_dues(a("00:00"))
+    assert rech.fin == a("06:28")
+
+
+
 def test_recherche_due_a_minuit_un_jour_d_envoi(monde):
     monde.regler(objectif=12)
     P.enregistrer(monde.uid, "job", {"actif": True, "objectif": 5, "debut": "09:00", "fin": "18:00"})
     assert monde.prog.recherches_dues(a("23:59", date(2026, 12, 17))) == []
     (rech,) = monde.prog.recherches_dues(a("00:00"))
     nuit = rech
-    assert rech.user_id == monde.uid and rech.cibles == [("stage", 12), ("job", 5)] and rech.fin == a("07:58")
-    (rech,) = monde.prog.recherches_dues(a("07:58"))             # stage commence à 8:00, job à 9:00
-    assert rech.cibles == [("job", 5)]
+    # stage commence à 8:00, job à 9:00 : la recherche s'arrête à 7:00 au plus tard (D277)
+    assert rech.user_id == monde.uid and rech.cibles == [("stage", 12), ("job", 5)] and rech.fin == a("07:00")
+    assert monde.prog.recherches_dues(a("07:00")) == []
     assert monde.prog.recherches_dues(a("00:00", date(2026, 12, 19))) == []      # samedi : pas un jour d'envoi
     monde.prog.ouvrir_recherche(nuit, a("00:00"))
     assert monde.prog.recherches_dues(a("00:05")) == []                          # une seule par nuit
