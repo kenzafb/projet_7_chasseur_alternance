@@ -52,3 +52,18 @@ def test_plus_aucun_ancien_nom_de_variable():
                            (config.TEMPLATES_DIR, "**/*.html")):
         for f in dossier.glob(motif):
             assert not re.search(anciens, f.read_text(encoding="utf-8")), f.name
+
+
+def test_session_expiree_dite_sur_la_page_de_connexion(client):
+    """D280 : un 401 pendant une action ramène à /login?expiree=1, qui dit que rien n'a été enregistré."""
+    assert "Session expirée" not in client.get("/login").text
+    page = client.get("/login?expiree=1").text
+    assert "Session expirée : ta dernière action n&#39;a pas été enregistrée" in page
+
+
+def test_messages_clairs_sans_connexion_et_apres_expiration():
+    from pathlib import Path
+    api = (Path(__file__).resolve().parent.parent / "static/js/api.js").read_text(encoding="utf-8")
+    assert 'window.location.href = "/login?expiree=1"' in api and "throw new Error(SESSION_EXPIREE)" in api
+    assert "rien n'a été validé ni enregistré" in api
+    assert re.findall(r"await fetch\(", api) == ["await fetch("]           # un seul fetch, dans appel()
