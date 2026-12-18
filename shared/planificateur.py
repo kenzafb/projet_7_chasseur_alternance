@@ -43,7 +43,8 @@ from shared import config
 RACINE = Path(__file__).resolve().parent.parent
 DELAI_RELEVE_S = 30 * 60          # comme TimeoutStartSec=30min de l'ancien chasseur-boite.service
 MARGE_RECHERCHE_S = 15 * 60       # après la fin prévue de la recherche, avant de l'arrêter
-ATTENTE_ARRET_S = 60              # après SIGTERM, avant SIGKILL
+ATTENTE_ARRET_S = 60
+TROU_SIGNALE = timedelta(minutes=5)   # entre deux tours : veille ou arrêt du PC, noté au journal (D278)              # après SIGTERM, avant SIGKILL
 CODE_OCCUPE = 3                   # scripts/boite.py et campagne.py : verrou occupé, pas un échec
 ANCIENNES_VARIABLES = ("PLANIFICATEUR_CAMPAGNE", "PLANIFICATEUR_CAMPAGNE_MODES", "PLANIFICATEUR_CAMPAGNE_CIBLE")
 
@@ -148,6 +149,7 @@ class Planificateur:
         self.file: deque[Traitement] = deque()
         self.en_cours: Traitement | None = None
         self.prochain_releve: datetime | None = None
+        self.dernier_tour: datetime | None = None
         self._base_signalee = False
         self.programmes = programmation_active()
 
@@ -247,6 +249,13 @@ class Planificateur:
     # ─── Un tour ─────────────────────────────────────────────────────────────
     def tour(self):
         maintenant = self.horloge()
+        if self.dernier_tour is not None and maintenant - self.dernier_tour > TROU_SIGNALE:
+            # PC en veille ou arrêté (D278) : rien n'a pu partir ; le rythme reprend sans rattrapage
+            heure = ZoneInfo(config.FUSEAU_AFFICHAGE)
+            self.journal(f"aucun tour de {self.dernier_tour.astimezone(heure):%H:%M} à "
+                         f"{maintenant.astimezone(heure):%H:%M} (PC en veille ou arrêté) : rien n'est parti "
+                         "pendant ce temps, l'envoi reprend à son rythme.")
+        self.dernier_tour = maintenant
         if not self.base_prete():
             if not self._base_signalee:
                 self.journal("base pas à la dernière migration (le service app la migre au démarrage) ; "

@@ -44,14 +44,6 @@ def test_calendrier():
     assert P.prochaine_recherche(P.normaliser({"jours": []}), a("15:00")) is None
 
 
-def test_etalement_toujours_dans_la_plage():
-    debut, fin = a("08:00"), a("20:00")
-    assert P.premier_envoi(a("06:00"), debut, fin, 30, lambda x, y: 0) == debut
-    assert P.premier_envoi(a("14:00"), debut, fin, 6, lambda x, y: 0) == a("14:00")
-    assert P.envoi_suivant(a("08:00"), fin, 24, lambda x, y: 1.0) == a("08:30")
-    assert P.envoi_suivant(a("20:00"), fin, 3) is None and P.envoi_suivant(a("10:00"), fin, 0) is None
-
-
 # ─── Monde simulé ─────────────────────────────────────────────────────────────
 class Monde:
     """Entreprises prêtes (en mémoire), envois et notifications notés."""
@@ -350,3 +342,63 @@ def test_offres_au_dessus_du_seuil_du_mode(utilisateur):
     assert textes == ["1 nouvelle offre très bonne en stage.", "2 nouvelles offres bonnes en job."]
     assert all("Secret" not in n.texte for n in vues)
     assert evenements.offres(uid, t, notifier=lambda u, n: vues.append(n)) == {}   # jamais deux fois
+
+
+# ─── Rythme commun aux modes, reprise sans rafale (D278) ──────────────────────
+def test_ecart_commun():
+    fin = a("20:00")
+    assert P.ecart_commun([(24, fin)], a("08:00")) == timedelta(minutes=30)
+    assert P.ecart_commun([(12, fin), (12, fin)], a("08:00")) == timedelta(minutes=30)   # cadences additionnées
+    assert P.ecart_commun([(500, fin)], a("19:00")) == P.ECART_MIN
+    assert P.ecart_commun([], a("08:00")) == P.ECART_MIN
+
+
+def test_journee_du_18_decembre_rejouee(monde):
+    """Stage validé à 2 h 51, job à 15 h 39 ; coupures pendant l'envoi à 10 h 46 et 13 h 03
+    (le mail a pu partir), plus de connexion de 13 h 04 à 15 h 00 ; PC en veille de 16 h 02
+    à 20 h 24. Jamais deux mails à moins de ECART_MIN, aucun renvoi, pas de rafale."""
+    monde.pretes = {m: [{"id": (100 if m == "job" else 0) + i, "adresses": [f"rh{i}@{m}{i}.fr"]} for i in range(1, 31)]
+                    for m in ("stage", "job")}
+    for mode in ("stage", "job"):
+        P.enregistrer(monde.uid, mode, {"actif": True})
+    monde.prog.ouvrir_recherche(P.Recherche(monde.uid, [("stage", 30), ("job", 30)], a("07:00")), a("00:00"))
+    monde.prog.apres_recherche(monde.uid, a("02:50"))
+    monde.prog.valider(monde.uid, "stage", a("02:51"))
+    coupures = [a("10:40"), a("12:45")]           # le premier mail après chacune : coupé pendant l'envoi
+    incertains = []
+    vrai = monde.envoyer
+
+    def envoyer(uid, mode, autorises, log):
+        if coupures and monde.quand >= coupures[0]:   # coupure pendant l'étape « envoi » : incertain
+            coupures.pop(0)
+            (eid,) = autorises
+            incertains.append(eid)
+            monde.pretes[mode] = [x for x in monde.pretes[mode] if x["id"] != eid]
+            return {"envoyes": 0, "echecs": 0, "incertains": 1, "arret": None}
+        return vrai(uid, mode, autorises, log)
+    monde.prog.envoyer = envoyer
+    monde.minutes("02:52", "13:03")
+    monde.en_ligne = False
+    monde.minutes("13:04", "15:00")
+    monde.en_ligne = True
+    monde.minutes("15:01", "15:38")
+    monde.prog.valider(monde.uid, "job", a("15:39"))
+    monde.minutes("15:39", "16:02")
+    monde.minutes("20:24", "20:30")                 # réveil après la veille
+
+    quand = [q for q, _, _ in monde.envois]
+    ids = [e for _, e, _ in monde.envois]
+    assert len(ids) == len(set(ids)) and not set(ids) & set(incertains)          # aucun renvoi
+    assert all(b - a_ >= P.ECART_MIN for a_, b in zip(quand, quand[1:], strict=False))         # 4 s le 18/12
+    assert not [q for q in quand if a("13:04") <= q <= a("15:00")]
+    apres = [q for q in quand if q > a("15:00")]
+    assert apres[0] == a("15:01")                                                # reprise tout de suite
+    assert apres[1] - apres[0] >= timedelta(minutes=10)                          # puis le rythme, pas de rafale
+    job = [q for q, e, _ in monde.envois if e > 100]
+    stage_apres = [q for q, e, _ in monde.envois if e < 100 and q > a("15:39")]
+    assert job and stage_apres and min(job) > a("15:39")                         # les deux modes alternent
+    assert not [q for q in quand if q >= a("16:03")]
+    for mode in ("stage", "job"):
+        assert P.journee(monde.uid, mode, VENDREDI).etat == "terminee"
+    j = P.journee(monde.uid, "stage", VENDREDI)
+    assert {x["issue"] for x in j.liste if x.get("issue")} == {"envoye", "incertain"} and len(incertains) == 2

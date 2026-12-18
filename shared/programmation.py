@@ -48,7 +48,8 @@ NOMS_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dima
 PLAGE_MIN = timedelta(hours=1)
 MARGE_RECHERCHE = timedelta(minutes=2)    # la recherche s'arrête juste avant le début de la plage
 FIN_RECHERCHE_MAX = time(7, 0)            # et à 7 h au plus tard (D277) : la liste est proposée en l'état
-REPRISE_APRES_COUPURE = timedelta(minutes=30)   # compte d'envoi injoignable : nouvel essai
+REPRISE_APRES_COUPURE = timedelta(minutes=30)
+ECART_MIN = timedelta(minutes=3)          # jamais deux mails du même compte plus près (D278), tous modes   # compte d'envoi injoignable : nouvel essai
 EN_COURS = ("recherche", "prete", "validee")
 
 
@@ -189,19 +190,14 @@ def fin_recherche(r: dict, jour: date) -> datetime:
     return min(debut - MARGE_RECHERCHE, datetime.combine(jour, FIN_RECHERCHE_MAX, tzinfo=fuseau()))
 
 
-def premier_envoi(quand: datetime, debut: datetime, fin: datetime, nombre: int, alea=random.uniform) -> datetime:
-    """Heure du premier mail : au début de la plage (ou tout de suite si elle
-    a commencé), plus un peu d'aléatoire."""
-    depart = max(quand, debut)
-    return depart + (fin - depart) / max(1, nombre) * alea(0.0, 0.3)
-
-
-def envoi_suivant(quand: datetime, fin: datetime, restants: int, alea=random.uniform) -> datetime | None:
-    """Après un mail : ce qui reste de la plage partagé entre les mails qui
-    restent, un peu d'aléatoire ; toujours avant la fin."""
-    if restants <= 0 or quand >= fin:
-        return None
-    return quand + (fin - quand) / restants * alea(0.7, 1.0)
+def ecart_commun(restants: list[tuple[int, datetime]], quand: datetime) -> timedelta:
+    """Écart moyen entre deux mails d'un compte (D278) : chaque mode doit
+    finir dans sa plage, leurs cadences s'additionnent ; restants :
+    [(mails qui restent, fin de la plage)]. ECART_MIN au moins."""
+    cadence = sum(n / max(60.0, (fin - quand).total_seconds()) for n, fin in restants if n > 0)
+    if cadence <= 0:
+        return ECART_MIN
+    return max(ECART_MIN, timedelta(seconds=1 / cadence))
 
 
 # ─── Journées d'envoi ─────────────────────────────────────────────────────────
@@ -241,6 +237,31 @@ def journee(user_id: int, mode: str, jour: date) -> Journee | None:
     with SessionLocal() as db:
         j = db.query(JourneeEnvoi).filter_by(user_id=user_id, mode=mode, jour=jour).first()
         return _vers_journee(j) if j else None
+
+
+def journees_du_jour(user_id: int, jour: date) -> list[Journee]:
+    from database.connexion import SessionLocal
+    from database.models import JourneeEnvoi
+    with SessionLocal() as db:
+        return [_vers_journee(j) for j in db.query(JourneeEnvoi).filter_by(user_id=user_id, jour=jour)
+                .order_by(JourneeEnvoi.id)]
+
+
+def _priorite(j: "Journee", fin: datetime, quand: datetime) -> float:
+    """Mails « dus » du mode depuis son dernier envoi (D278) : temps écoulé
+    fois sa cadence (mails qui restent / temps qui reste). Jamais envoyé
+    aujourd'hui : en premier, le plus chargé d'abord."""
+    cadence = len(j.restants) / max(60.0, (fin - quand).total_seconds())
+    heures = [datetime.fromisoformat(x["le"]) for x in j.liste if x.get("le")]
+    if not heures:
+        return 1e9 + cadence
+    return (quand - max(heures)).total_seconds() * cadence
+
+
+def dernier_envoi(user_id: int, jour: date) -> datetime | None:
+    """Heure du dernier mail parti (ou tenté) du compte ce jour-là, tous modes."""
+    heures = [datetime.fromisoformat(x["le"]) for j in journees_du_jour(user_id, jour) for x in j.liste if x.get("le")]
+    return max(heures) if heures else None
 
 
 def ouvrir(user_id: int, mode: str, jour: date, etat: str = "recherche") -> Journee:
@@ -358,12 +379,75 @@ class Programmation:
 
     # ─── Un tour (chaque minute) ─────────────────────────────────────────────
     def avancer(self, quand: datetime, occupes: frozenset = frozenset()):
-        """occupes : comptes dont une recherche tourne encore."""
+        """occupes : comptes dont une recherche tourne encore. Les journées
+        avancent mode par mode ; les mails partent par compte, un seul rythme
+        pour tous ses modes (D278)."""
+        comptes: dict[int, list] = {}
         for uid, mode, r in actifs():
+            comptes.setdefault(uid, []).append((mode, r))
             try:
                 self._avancer_mode(uid, mode, r, quand, occupes)
             except Exception as e:   # un compte en erreur n'arrête jamais les autres
                 self.journal(f"Envoi programmé, compte {uid}, {mode} : {type(e).__name__} : {e}")
+        for uid, modes in comptes.items():
+            try:
+                self._envoyer_compte(uid, modes, quand)
+            except Exception as e:
+                self.journal(f"Envoi programmé, compte {uid} : {type(e).__name__} : {e}")
+
+    def _en_cours_d_envoi(self, uid: int, modes, quand: datetime) -> list[tuple[Journee, datetime]]:
+        """Journées validées du compte, dans leur plage, avec des mails qui restent."""
+        jour, out = jour_local(quand), []
+        for mode, r in modes:
+            if not jour_d_envoi(r, jour):
+                continue
+            debut, fin = plage(r, jour)
+            j = journee(uid, mode, jour)
+            if j and j.etat == "validee" and j.restants and debut <= quand < fin:
+                out.append((j, fin))
+        return out
+
+    def _envoyer_compte(self, uid: int, modes, quand: datetime):
+        """Un mail au plus par tour et par compte (D278) : quand l'heure
+        commune est venue, le mode qui a le plus attendu au regard de sa
+        cadence (_priorite : les modes alternent, chacun en proportion de ses
+        mails qui restent sur son temps qui reste) ; puis l'heure suivante, recalculée sur ce qui reste
+        de chaque plage. Après une coupure ou une veille, un mail au retour,
+        puis le rythme recalculé : jamais de rafale de rattrapage."""
+        actives = self._en_cours_d_envoi(uid, modes, quand)
+        if not actives:
+            return
+        prochains = [j.prochain_le for j, _ in actives]
+        if any(p is None for p in prochains):          # liste validée à l'instant : place dans le rythme
+            prochain = self._prochain(uid, actives, quand, premier=True)
+            for j, _ in actives:
+                maj(j.id, prochain_le=prochain)
+        else:
+            prochain = min(prochains)
+        if quand < prochain:
+            return
+        j, fin = max(actives, key=lambda x: _priorite(x[0], x[1], quand))
+        issue = self._envoyer(j, fin, quand)
+        if issue == "attendre":
+            return
+        if issue == "reprise":
+            prochain = quand + REPRISE_APRES_COUPURE
+        else:
+            actives = self._en_cours_d_envoi(uid, modes, quand)
+            prochain = self._prochain(uid, actives, quand) if actives else None
+        for x, _ in self._en_cours_d_envoi(uid, modes, quand):
+            maj(x.id, prochain_le=prochain)
+
+    def _prochain(self, uid: int, actives, quand: datetime, premier: bool = False) -> datetime:
+        """Heure du prochain mail du compte : écart commun, un peu d'aléatoire ;
+        à la validation, depuis le dernier mail du compte s'il y en a un."""
+        ecart = ecart_commun([(len(j.restants), fin) for j, fin in actives], quand)
+        if premier:
+            dernier = dernier_envoi(uid, jour_local(quand))
+            if dernier is None:
+                return quand + ecart * self.alea(0.0, 0.3)
+            return max(quand, dernier + ecart * self.alea(0.7, 1.0))
+        return quand + max(ECART_MIN, ecart * self.alea(0.7, 1.0))
 
     def _avancer_mode(self, uid: int, mode: str, r: dict, quand: datetime, occupes):
         jour = jour_local(quand)
@@ -389,11 +473,8 @@ class Programmation:
                 self._notifier_une_fois(j, "rappel", "Chasseur", f"La liste de {nom_mode(mode)} attend ta validation "
                                         f"(envoi jusqu'à {heure_lisible(fin)}).", f"/{mode}#spontanees")
             return
-        if j.etat == "validee":
-            if quand >= fin or not j.restants:
-                self._terminer(j, quand)
-            elif quand >= debut and (j.prochain_le is None or quand >= j.prochain_le):
-                self._envoyer(j, fin, quand)
+        if j.etat == "validee" and (quand >= fin or not j.restants):
+            self._terminer(j, quand)
 
     # ─── Étapes ──────────────────────────────────────────────────────────────
     def _preparer(self, j: Journee, r: dict, quand: datetime) -> Journee:
@@ -422,23 +503,26 @@ class Programmation:
             return journee(j.user_id, j.mode, j.jour)
         debut, fin = plage(r, j.jour)
         from database.dates import maintenant_utc
-        maj(j.id, etat="validee", liste=liste, faits=[], valide_le=maintenant_utc(),
-            prochain_le=premier_envoi(quand, debut, fin, len(liste), self.alea))
+        # Heure du premier mail : au tour suivant, dans le rythme commun du compte (D278)
+        maj(j.id, etat="validee", liste=liste, faits=[], valide_le=maintenant_utc(), prochain_le=None)
         self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : {len(liste)} entreprise(s), "
                      f"de {heure_lisible(max(quand, debut))} à {heure_lisible(fin)}.")
         return journee(j.user_id, j.mode, j.jour)
 
-    def _envoyer(self, j: Journee, fin: datetime, quand: datetime):
+    def _envoyer(self, j: Journee, fin: datetime, quand: datetime) -> str:
+        """Le premier mail qui reste de la journée. Issue : "attendre" (pas de
+        connexion, interface occupée : minute suivante), "reprise" (compte
+        injoignable : 30 min), "fin" (journée terminée), "fait"."""
         from shared.chiffrement import ChiffrementIndisponible
         from shared.pipelines import SPONTANEES
         from shared.verrous import Verrou, nom_pipeline
         from spontanees.envoi import EnvoiInterrompu
         if not self.en_ligne():
-            return                          # connexion coupée : nouvel essai à la minute suivante
+            return "attendre"               # connexion coupée : nouvel essai à la minute suivante
         x = j.restants[0]
         verrou = Verrou(nom_pipeline(SPONTANEES, j.user_id))
         if not verrou.prendre():
-            return                          # recherche ou envoi dans l'interface : minute suivante
+            return "attendre"               # recherche ou envoi dans l'interface : minute suivante
         bilan, arret, reprise = {"envoyes": 0, "echecs": 0}, "", False
         try:
             bilan = self.envoyer(j.user_id, j.mode, {x["id"]: x["adresses"]},
@@ -454,22 +538,28 @@ class Programmation:
         finally:
             verrou.liberer()
         if reprise:
-            maj(j.id, prochain_le=quand + REPRISE_APRES_COUPURE)
-            return
+            return "reprise"
         if arret:
             maj(j.id, note=arret)
             self._terminer(journee(j.user_id, j.mode, j.jour), quand, arret=True)
-            return
-        faits = j.faits + [x["id"]]
-        restants = len(j.restants) - 1
-        maj(j.id, faits=faits, envoyes=j.envoyes + bilan.get("envoyes", 0), echecs=j.echecs + bilan.get("echecs", 0),
-            prochain_le=envoi_suivant(quand, fin, restants, self.alea))
-        j = journee(j.user_id, j.mode, j.jour)
+            return "fin"
         if bilan.get("arret") == "plafond":
             maj(j.id, note=f"plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint")
-            self._terminer(journee(j.user_id, j.mode, j.jour), quand)
-        elif not j.restants:
+            for autre in journees_du_jour(j.user_id, j.jour):      # le plafond est celui du compte
+                if autre.etat == "validee":
+                    maj(autre.id, note=f"plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint")
+                    self._terminer(journee(autre.user_id, autre.mode, autre.jour), quand)
+            return "fin"
+        issue = ("envoye" if bilan.get("envoyes") else "incertain" if bilan.get("incertains")
+                 else "echec" if bilan.get("echecs") else "ecarte")
+        liste = [{**y, "issue": issue, "le": quand.astimezone(UTC).isoformat()} if y["id"] == x["id"] else y
+                 for y in j.liste]
+        maj(j.id, liste=liste, faits=j.faits + [x["id"]], envoyes=j.envoyes + bilan.get("envoyes", 0),
+            echecs=j.echecs + bilan.get("echecs", 0))
+        j = journee(j.user_id, j.mode, j.jour)
+        if not j.restants:
             self._terminer(j, quand)
+        return "fait"
 
     def _terminer(self, j: Journee, quand: datetime, arret: bool = False):
         maj(j.id, etat="terminee", prochain_le=None)

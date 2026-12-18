@@ -609,3 +609,15 @@ def test_image_sans_secret_ni_donnees_et_non_root():
     assert "install -d -o chasseur -g chasseur -m 700 /donnees /sauvegardes" in dockerfile
     for paquet in ("libpango-1.0-0", "poppler-utils", "fonts-crosextra-carlito"):
         assert paquet in dockerfile
+
+
+def test_veille_du_pc_notee_au_journal():
+    """D278 : le 18/12, PC en veille de 16:02 à 20:24 sans une ligne au journal."""
+    p, journal, h, _, _ = _planif(Lanceur(), comptes=(), debut=datetime(2026, 12, 18, 15, 2, tzinfo=UTC))
+    p.tour()
+    h.t = datetime(2026, 12, 18, 19, 24, tzinfo=UTC)
+    p.tour()
+    assert any("aucun tour de 16:02 à 20:24 (PC en veille ou arrêté)" in x for x in journal)
+    h.t += timedelta(minutes=1)
+    p.tour()
+    assert sum("aucun tour" in x for x in journal) == 1
