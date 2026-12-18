@@ -118,11 +118,22 @@ def test_budget_ecoule_le_reste_a_la_campagne_suivante(monde, ft, ia_notes):
     ft([offre(i, f"Stage TB n{i}") for i in range(5)])
     lancer(monde, duree_offres_min=30)
     analysees = [o for o in lire_candidatures(monde.uid, mode="stage") if o["verdict"] != "non_analysee"]
-    assert len(analysees) == 3                                       # 0, 12, 24 min ; à 36 min : budget passé
-    assert monde.campagne.offres["fin"].endswith("(durée des offres atteinte (30 min))")
+    assert len(analysees) == 1                                       # stage : 10 min (D277) ; à 12 min : passé
+    assert monde.campagne.offres["fin"].endswith("(durée des offres atteinte (10 min))")
     assert monde.campagne.bilan["stage"]["examinees"] >= 0           # les candidatures spontanées ont suivi
-    lancer(monde, duree_offres_min=30)
-    assert len(notees(monde)) == 5                                   # le reste à la campagne suivante
+    for _ in range(4):
+        lancer(monde, duree_offres_min=30)
+    assert len(notees(monde)) == 5                                   # le reste aux campagnes suivantes
+
+
+def test_budget_par_mode(monde):
+    """D277 : stage 10 min, job 20, alternance le réglage ; CAMPAGNE_OFFRES_DUREE_MAX au plus."""
+    from spontanees.campagne import Campagne, Reglages
+    c = Campagne.__new__(Campagne)
+    c.reglages = Reglages(duree_offres_min=30)
+    assert (c.budget_offres("stage"), c.budget_offres("job"), c.budget_offres("alternance")) == (10, 20, 30)
+    c.reglages = Reglages(duree_offres_min=15)
+    assert (c.budget_offres("stage"), c.budget_offres("job"), c.budget_offres("alternance")) == (10, 15, 15)
 
 
 def test_panne_de_source_notee_la_campagne_continue(monde, monkeypatch, ia_notes):
@@ -176,9 +187,9 @@ def test_etat_montre_l_etape_offres(monde, ft, ia_notes, monkeypatch):
     from spontanees import campagne as C
     vraie = C.Campagne._analyser_offres
 
-    def analyser(self, arret):
+    def analyser(self, arret, modes):
         vus.append(self.texte_etat())
-        return vraie(self, arret)
+        return vraie(self, arret, modes)
     monkeypatch.setattr(C.Campagne, "_analyser_offres", analyser)
     lancer(monde)
     assert "🔎 offres : stage : recherche des offres (1 nouvelles, 0 analysées)" in vus[0]

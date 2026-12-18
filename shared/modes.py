@@ -43,6 +43,8 @@ MODES = {
         "sites_recherche_tpe": 2,
         # La Bonne Boîte v2 avant Sirene (D262)
         "la_bonne_boite": True,
+        # Recherche et analyse des offres à chaque campagne (D277) : 20 min au plus
+        "offres_duree_min": 20,
     },
     "stage": {
         "label": "Chasseur de Stage",
@@ -63,6 +65,8 @@ MODES = {
         # Sirene (D276) : ni unité sans salarié (tranche NN ou 00 de l'unité
         # légale : 4 adresses validées sur 92 examinées, 3 h de recherche)
         "sirene": {"sans_salarie_exclu": True},
+        # Recherche et analyse des offres à chaque campagne (D277) : 10 min au plus
+        "offres_duree_min": 10,
     },
 }
 

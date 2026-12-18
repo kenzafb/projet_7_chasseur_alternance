@@ -242,11 +242,11 @@ DUREE_TRAJETS_S = 10 * 60
 
 class _ArretOffres:
     """stop_event de la recherche et de l'analyse des offres (D249) : arrêt
-    demandé, connexion coupée ou durée CAMPAGNE_OFFRES_DUREE_MAX écoulée.
+    demandé, connexion coupée ou budget du mode écoulé (D277).
     Regardé entre deux sources et entre deux offres analysées."""
 
-    def __init__(self, campagne: "Campagne", fin: datetime):
-        self.campagne, self.fin = campagne, fin
+    def __init__(self, campagne: "Campagne", fin: datetime, minutes: int):
+        self.campagne, self.fin, self.minutes = campagne, fin, minutes
 
     def raison(self) -> str:
         if self.campagne.hors_ligne:
@@ -254,7 +254,7 @@ class _ArretOffres:
         if self.campagne.arret:
             return "arrêt demandé"
         if self.campagne.horloge.maintenant() >= self.fin:
-            return f"durée des offres atteinte ({self.campagne.reglages.duree_offres_min} min)"
+            return f"durée des offres atteinte ({self.minutes} min)"
         return ""
 
     def is_set(self) -> bool:
@@ -547,24 +547,38 @@ class Campagne:
         recherche de chaque mode (sources du profil), analyse habituelle
         (règles Python avant l'IA, D204) ; les offres notées sont dans l'onglet
         Offres (plus d'alerte Telegram, D268). Durée
-        bornée par CAMPAGNE_OFFRES_DUREE_MAX : au-delà, le reste de l'analyse
-        se fera à la campagne suivante. Une erreur est notée au journal, la
+        bornée pour chaque mode (budget_offres : 10 min en stage, 20 en job,
+        D277 ; CAMPAGNE_OFFRES_DUREE_MAX au plus) : au-delà, le reste de
+        l'analyse du mode se fera à la campagne suivante, le mode suivant a
+        son propre budget. Une erreur est notée au journal, la
         campagne continue. Jamais en même temps que l'interface (verrous
         recherche et analyse)."""
         if self.reglages.duree_offres_min <= 0 or self.arret:
             return
         o = self.offres = {"etape": "recherche des offres", "fin": "", "ajoutees": 0, "analysees": 0}
-        arret = _ArretOffres(self, self.horloge.maintenant() + timedelta(minutes=self.reglages.duree_offres_min))
-        try:
-            self._chercher_offres(arret)
-            self._analyser_offres(arret)
-        except Exception as e:      # jamais bloquant pour la campagne
-            self.log(f"❌ Offres : {type(e).__name__} : {e} ; la campagne continue")
-        if raison := arret.raison():
-            self.log(f"⏹️ Offres : {raison}. Le reste se fera à la campagne suivante.")
+        raisons = []
+        for mode in self.modes:       # un budget par mode (D277), recherche puis analyse du mode
+            if self.arret or self.hors_ligne:
+                break
+            minutes = self.budget_offres(mode)
+            arret = _ArretOffres(self, self.horloge.maintenant() + timedelta(minutes=minutes), minutes)
+            try:
+                self._chercher_offres(arret, (mode,))
+                self._analyser_offres(arret, (mode,))
+            except Exception as e:      # jamais bloquant pour la campagne
+                self.log(f"❌ Offres {mode} : {type(e).__name__} : {e} ; la campagne continue")
+            if raison := arret.raison():
+                self.log(f"⏹️ Offres {mode} : {raison}. Le reste se fera à la campagne suivante.")
+                raisons.append(raison if len(self.modes) == 1 else f"{mode} : {raison}")
         o["fin"] = (f"{o['ajoutees']} nouvelles, {o['analysees']} analysées"
-                    + (f" ({arret.raison()})" if arret.raison() else ""))
+                    + (f" ({' ; '.join(raisons)})" if raisons else ""))
         self.log(f"Offres : {o['fin']}")
+
+    def budget_offres(self, mode: str) -> int:
+        """Minutes des offres d'un mode (D277) : celles du mode (stage 10,
+        job 20), CAMPAGNE_OFFRES_DUREE_MAX au plus ; ce réglage seul sinon."""
+        return min(get_mode(mode).get("offres_duree_min", self.reglages.duree_offres_min),
+                   self.reglages.duree_offres_min)
 
     def _trajets(self):
         """Temps de trajet manquants (D256), après les offres : dans le
@@ -580,13 +594,13 @@ class Campagne:
         except Exception as e:      # jamais bloquant pour la campagne
             self.log(f"❌ Trajets : {type(e).__name__} ; la campagne continue")
 
-    def _chercher_offres(self, arret):
+    def _chercher_offres(self, arret, modes):
         from database.profil_db import lire_profil as profil_de
         from offres.recherche_mode import rechercher_mode
         from shared.erreurs import exiger_profil
         from shared.pipelines import RECHERCHE
         from shared.reglages import reglages_complets
-        for mode in self.modes:
+        for mode in modes:
             if arret.is_set():
                 return
             profil = profil_de(self.user_id, mode=mode)
@@ -610,7 +624,7 @@ class Campagne:
             finally:
                 verrou.liberer()
 
-    def _analyser_offres(self, arret):
+    def _analyser_offres(self, arret, modes):
         from database.candidatures_db import compter_en_attente
         from database.profil_db import lire_profil as profil_de
         from offres.analyse_differee import analyser_en_attente
@@ -619,7 +633,7 @@ class Campagne:
         if not config.analyse_ia_active():
             self.log(f"Offres : analyse non lancée ({config.MESSAGE_IA_DESACTIVEE}).")
             return
-        for mode in self.modes:
+        for mode in modes:
             if arret.is_set():
                 return
             n = compter_en_attente(self.user_id, mode)
