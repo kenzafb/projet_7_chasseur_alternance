@@ -126,3 +126,36 @@ def test_anciennes_actions_converties_sans_renotifier(suivi):
         assert all(r.notifiee_le for r in db.query(ReponseMail).filter_by(user_id=uid))
     assert boite_db.convertir_actions(uid) == 0
     assert [x["entreprise"] for x in boite_db.actions_ouvertes(uid, "stage")] == ["Old"]
+
+
+# ─── Liste « À faire » et « Ouvrir dans Gmail » ───────────────────────────────
+def test_liens_gmail():
+    l = a_faire.liens_gmail("ada@gmail.com", "18c2f0a1b2", "<abc@x.fr>")
+    assert l["web"] == "https://mail.google.com/mail/?authuser=ada%40gmail.com#all/18c2f0a1b2"
+    assert l["appli"] == "googlegmail:///cv=18c2f0a1b2/accountId=1&create-new-tab"
+    l = a_faire.liens_gmail("ada@gmail.com", "", "<abc@x.fr>")                # conversation pas encore lue
+    assert l["web"].endswith("#search/rfc822msgid:abc%40x.fr") and l["appli"] == ""
+
+
+def test_liste_a_faire_une_ligne_par_action_sans_rien_a_confirmer(boite):
+    uid, serveur, _ = boite
+    eid, ids = entreprise(uid, "Delta", ["jobs@delta.fr"])
+    serveur.ajouter(mail("jobs@delta.fr", "Re", "Pouvons-nous convenir d'un entretien jeudi ?", repond_a=ids["stage"]))
+    _relever(uid, serveur)
+    client = serveur.client
+    client.mode = "stage"
+    (a,) = client.get("/api/actions").json()["actions"]
+    assert (a["libelle"], a["entreprise"]) == ("Répondre", "Delta")
+    assert a["gmail"]["web"].startswith("https://mail.google.com/mail/?authuser=")
+    assert "message_id" not in a and "texte" not in a
+    client.mode = "job"
+    assert client.get("/api/actions").json()["actions"] == []
+    assert len(client.get("/api/actions", params={"tous_modes": "true"}).json()["actions"]) == 1
+    page = client.get("/stage").text
+    assert 'id="a-faire"' in page and 'data-list="a-faire"' in page
+
+
+def test_lien_des_notifications_mene_a_la_liste():
+    from pathlib import Path
+    app = (Path(__file__).resolve().parent.parent / "static/js/app.js").read_text(encoding="utf-8")
+    assert '"a-faire"].includes(ancre) ? "candidatures"' in app and 'getElementById("a-faire")' in app

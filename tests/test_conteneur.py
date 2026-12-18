@@ -356,6 +356,7 @@ def _planif(lanceur, comptes=(1, 2, 3), debut=datetime(2026, 12, 18, 9, 59, tzin
     journal, evenements, h = [], [], Horloge(debut)
     prog = FausseProgrammation(recherches)
     k.setdefault("matin", lambda uid, quand, lignes: evenements.append(("matin", uid, quand, tuple(lignes))))
+    k.setdefault("rappel", lambda uid: None)
     p = planificateur.Planificateur(demarrer=lanceur, comptes=lambda: list(comptes), base_prete=lambda: True,
                                     journal=journal.append, horloge=h, attendre=h.attendre, programmation=prog,
                                     evenements=lambda uid, _j: evenements.append(uid), **k)

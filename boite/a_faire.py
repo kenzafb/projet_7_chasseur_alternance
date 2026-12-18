@@ -198,3 +198,20 @@ def constater(user_id: int, lecture, quand, journal=print) -> dict:
             boite_db.fermer_action(user_id, r.id, par, quand, adresse=a.get("valeur") if par == PAR_ADRESSE else "")
             bilan["fermees"][par] = bilan["fermees"].get(par, 0) + 1
     return bilan
+
+
+# ─── Ouvrir dans Gmail (D280) ─────────────────────────────────────────────────
+def liens_gmail(adresse: str, fil: str, message_id: str) -> dict:
+    """{"web", "appli"} : la conversation dans Gmail sur le web (ordinateur,
+    et repli sur iPhone), par son identifiant (X-GM-THRID en hexadécimal),
+    sinon par une recherche du Message-ID ; l'appli Gmail d'iPhone par son
+    schéma googlegmail:// (non documenté par Google, à essayer : "" sans
+    conversation connue)."""
+    from urllib.parse import quote
+    compte = f"?authuser={quote(adresse)}" if adresse else ""
+    if fil:
+        web = f"https://mail.google.com/mail/{compte}#all/{fil}"
+    else:
+        web = f"https://mail.google.com/mail/{compte}#search/" + quote(f"rfc822msgid:{message_id.strip('<>')}", safe=":")
+    return {"web": web, "appli": f"googlegmail:///cv={fil}/accountId=1&create-new-tab" if fil else ""}
+

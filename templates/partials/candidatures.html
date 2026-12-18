@@ -1,5 +1,11 @@
 <!-- ════════════ PAGE CANDIDATURES : suivi en colonnes (D107, D146), réponses et boîte (D266) ════════════ -->
 <section class="page" data-page-content="candidatures">
+  <!-- À faire (D280) : une ligne par action, faite dans Gmail ; l'application la constate au relevé -->
+  <section class="rep-bloc a-faire" id="a-faire" aria-labelledby="a-faire-titre" data-a-faire>
+    <h2 class="rep-bloc__titre" id="a-faire-titre">À faire <span class="colonne__nombre" data-a-faire-nombre>0</span></h2>
+    <ul class="rep-liste" data-list="a-faire"></ul>
+    <p class="cand-barre__aide" data-a-faire-vide hidden>Rien à faire pour l'instant.</p>
+  </section>
   <div class="cand-barre">
     <label class="filtre filtre--ligne"><span>Afficher</span>
       <select class="filtre-menu" data-suivi-type>

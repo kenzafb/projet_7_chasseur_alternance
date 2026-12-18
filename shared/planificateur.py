@@ -20,8 +20,9 @@ Un tour par minute :
   ou non (l'envoi n'utilise pas l'IA) : liste prête, validation automatique,
   un mail quand son heure est venue, fin de plage, notifications.
 - **Notifications** de la base (shared/evenements.py) après chaque
-  traitement long : réponses qui demandent une action, offres au-dessus du
-  seuil.
+  traitement long : nouvelles actions à faire (D280), offres au-dessus du
+  seuil ; rappel des actions encore ouvertes à 18 h (HEURE_RAPPEL), une fois
+  par jour.
 
 Rien ne tourne tant que la base n'est pas à la dernière migration (le
 service app migre au démarrage). PROGRAMMATION_ACTIVE=non (essai du
@@ -45,6 +46,7 @@ DELAI_RELEVE_S = 30 * 60          # comme TimeoutStartSec=30min de l'ancien chas
 MARGE_RECHERCHE_S = 15 * 60       # après la fin prévue de la recherche, avant de l'arrêter
 ATTENTE_ARRET_S = 60
 TROU_SIGNALE = timedelta(minutes=5)   # entre deux tours : veille ou arrêt du PC, noté au journal (D278)              # après SIGTERM, avant SIGKILL
+HEURE_RAPPEL = 18                  # rappel des actions encore ouvertes (D280), heure locale
 CODE_OCCUPE = 3                   # scripts/boite.py et campagne.py : verrou occupé, pas un échec
 ANCIENNES_VARIABLES = ("PLANIFICATEUR_CAMPAGNE", "PLANIFICATEUR_CAMPAGNE_MODES", "PLANIFICATEUR_CAMPAGNE_CIBLE")
 
@@ -125,6 +127,11 @@ def _evenements(user_id: int, journal):
             journal(f"Notifications ({nom}), compte {user_id} : {type(e).__name__} : {e}")
 
 
+def _rappel(user_id: int):
+    from shared import evenements
+    evenements.rappel(user_id)
+
+
 def _matin(user_id: int, maintenant, lignes):
     from shared import evenements
     evenements.matin(user_id, maintenant, lignes)
@@ -138,7 +145,7 @@ class Planificateur:
     evenements(user_id, journal). arreter() depuis un signal."""
 
     def __init__(self, *, demarrer=None, horloge=_maintenant, journal=None, comptes=comptes_configures,
-                 base_prete=base_a_jour, attendre=None, programmation=None, evenements=_evenements, matin=None,
+                 base_prete=base_a_jour, attendre=None, programmation=None, evenements=_evenements, matin=None, rappel=None,
                  verification=None):
         self.demarrer = demarrer or self._demarrer_processus
         self.horloge = horloge
@@ -153,6 +160,7 @@ class Planificateur:
         self.programmation = programmation
         self.evenements = evenements
         self.matin = matin or _matin
+        self.rappel = rappel or _rappel
         if verification is None:
             from shared.incertains import Verification
             verification = Verification(journal=self.journal)
@@ -162,6 +170,7 @@ class Planificateur:
         self.prochain_releve: datetime | None = None
         self.dernier_tour: datetime | None = None
         self.matin_fait = None
+        self.rappel_fait = None
         self._base_signalee = False
         self.programmes = programmation_active()
 
@@ -285,6 +294,19 @@ class Planificateur:
             except Exception as e:   # une notification ratée n'arrête jamais le planificateur
                 self.journal(f"Notification du matin, compte {uid} : {type(e).__name__} : {e}")
 
+    def _rappel_du_soir(self, maintenant: datetime):
+        """Rappel des actions encore ouvertes (D280), une fois par jour, au
+        premier tour à partir de HEURE_RAPPEL et avant les heures calmes."""
+        local = maintenant.astimezone(ZoneInfo(config.FUSEAU_AFFICHAGE))
+        if local.hour < HEURE_RAPPEL or self._calme(maintenant) or self.rappel_fait == local.date():
+            return
+        self.rappel_fait = local.date()
+        for uid in sorted(set(self.comptes())):
+            try:
+                self.rappel(uid)
+            except Exception as e:   # une notification ratée n'arrête jamais le planificateur
+                self.journal(f"Rappel des actions, compte {uid} : {type(e).__name__} : {e}")
+
     # ─── Un tour ─────────────────────────────────────────────────────────────
     def tour(self):
         maintenant = self.horloge()
@@ -303,6 +325,7 @@ class Planificateur:
                 self._base_signalee = True
             return
         self._base_signalee = False
+        self._rappel_du_soir(maintenant)
         self._suivre(maintenant)
         occupes = {t.user_id for t in self._tous() if t.quoi == "recherche"}
         if self.prochain_releve is None:

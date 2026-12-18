@@ -316,21 +316,55 @@ def _reponse(uid, recu_le, **k):
         db.commit()
 
 
-def test_reponses_groupees_une_fois_par_heure(utilisateur):
+def test_nouvelles_actions_une_notification_avec_type_et_entreprises(utilisateur):
+    """D280 : après chaque relevé, une seule notification s'il y a de nouvelles
+    actions, avec leur type et l'entreprise ; jamais deux fois la même."""
     from shared import evenements
     _, uid = utilisateur("a@test.fr")
     t = datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
     vues = []
-    _reponse(uid, t - timedelta(days=5))                          # ancienne : jamais
-    _reponse(uid, t - timedelta(minutes=30))
-    _reponse(uid, t - timedelta(minutes=20))
+    _reponse(uid, t - timedelta(days=5), expediteur="vieux@x.fr")             # ancienne : jamais
+    _reponse(uid, t - timedelta(minutes=30), expediteur="rh@delta.fr")
+    _reponse(uid, t - timedelta(minutes=20), expediteur="rh@gamma.fr", categorie="demande_infos")
+    _reponse(uid, t - timedelta(minutes=15), expediteur="rh@refus.fr", categorie="refus")   # sans action
     _reponse(uid, t - timedelta(minutes=10), type="bounce", categorie="")
-    assert evenements.reponses(uid, t, notifier=lambda u, n: vues.append(n)) == 2
-    assert vues[0].texte == "2 réponses demandent une action." and vues[0].url == "/stage#candidatures"
-    _reponse(uid, t + timedelta(minutes=5))
-    assert evenements.reponses(uid, t + timedelta(minutes=30), notifier=lambda u, n: vues.append(n)) == 0
-    assert evenements.reponses(uid, t + timedelta(minutes=61), notifier=lambda u, n: vues.append(n)) == 1
-    assert vues[-1].texte == "1 réponse demande une action." and "positive" not in vues[-1].texte
+    assert evenements.actions(uid, t, notifier=lambda u, n: vues.append(n)) == 2
+    assert vues[0].titre == "2 actions à faire" and vues[0].url == "/stage#a-faire"
+    assert vues[0].texte == "Répondre : rh@delta.fr, rh@gamma.fr."
+    assert evenements.actions(uid, t + timedelta(minutes=1), notifier=lambda u, n: vues.append(n)) == 0
+    _reponse(uid, t + timedelta(minutes=5), expediteur="rh@beta.fr")
+    assert evenements.actions(uid, t + timedelta(minutes=16), notifier=lambda u, n: vues.append(n)) == 1
+    assert vues[-1].titre == "1 action à faire" and "beta" in vues[-1].texte and "delta" not in vues[-1].texte
+
+
+def test_rappel_des_actions_ouvertes(utilisateur):
+    from shared import evenements
+    _, uid = utilisateur("a@test.fr")
+    vues = []
+    assert evenements.rappel(uid, notifier=lambda u, n: vues.append(n)) == 0 and vues == []
+    t = datetime(2026, 12, 18, 10, 0, tzinfo=UTC)
+    for i in range(6):
+        _reponse(uid, t - timedelta(minutes=i), expediteur=f"rh@e{i}.fr")
+    assert evenements.rappel(uid, notifier=lambda u, n: vues.append(n)) == 6
+    assert vues[0].titre == "Encore 6 actions à faire" and vues[0].texte.endswith("et 2 autre(s).")
+
+
+def test_rappel_a_18_h_une_fois_par_jour_jamais_aux_heures_calmes():
+    from shared import planificateur
+    rappels = []
+    p = planificateur.Planificateur(demarrer=lambda *a, **k: None, comptes=lambda: [1, 2], base_prete=lambda: True,
+                                    journal=lambda m: None, horloge=lambda: None, attendre=lambda s: False,
+                                    programmation=None, evenements=lambda u, j: None, matin=lambda *a: None,
+                                    rappel=rappels.append)
+    for heure in ("17:59", "18:00", "18:01", "21:30"):
+        p._rappel_du_soir(a(heure))
+    assert rappels == [1, 2]
+    p._rappel_du_soir(a("18:00", date(2026, 12, 19)))
+    assert rappels == [1, 2, 1, 2]
+    rappels.clear()
+    p.rappel_fait = None
+    p._rappel_du_soir(a("23:00"))
+    assert rappels == []                                                        # heures calmes : rien
 
 
 def test_offres_au_dessus_du_seuil_du_mode(utilisateur):
@@ -513,7 +547,7 @@ def test_notification_regroupee_du_matin(utilisateur, monkeypatch):
     from shared import evenements
     _, uid = utilisateur("a@test.fr")
     envoyees = []
-    monkeypatch.setattr(evenements, "reponses", lambda u, q, notifier: notifier(u, P_notif("reponse_action",
+    monkeypatch.setattr(evenements, "actions", lambda u, q, notifier: notifier(u, P_notif("reponse_action",
                         "2 réponses demandent une action.", "/stage#candidatures")))
     monkeypatch.setattr(evenements, "offres", lambda u, q, notifier: 0)
     n = evenements.matin(uid, a("07:00"), [("liste_prete", "Stage : 30 entreprises à valider avant 20:00.",

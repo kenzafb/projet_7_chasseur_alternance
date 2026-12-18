@@ -4,8 +4,9 @@ shared/evenements.py
 Notifications tirées de la base (D274), appelées par le planificateur après
 chaque relevé de la boîte et chaque recherche de la nuit :
 
-- **réponse qui demande une action** (boite.a_traiter.demande_action) :
-  regroupées, une notification par heure au plus et par compte ;
+- **nouvelles actions** (D280, boite/a_faire.py) : une seule notification
+  après le relevé, seulement s'il y en a de nouvelles, avec leur type et le
+  nom des entreprises ; un rappel à 18 h s'il en reste d'ouvertes (rappel) ;
 - **offre au-dessus du seuil** du mode (Paramètres, envoi programmé :
   9 très bonnes, 5 correctes ou mieux), regroupées par mode.
 
@@ -14,8 +15,8 @@ ce qui arrive la nuit part dans la notification regroupée de 7 h (matin).
 Chaque élément n'est signalé qu'une fois (notifiee_le), et seulement s'il
 est récent (RECENT) : rien d'ancien ne ressort au premier lancement. Un type
 coupé dans Paramètres est quand même marqué : le rallumer ne réveille pas
-le passé. Le texte reste neutre : jamais le contenu d'un mail ni le nom
-d'une entreprise.
+le passé. Jamais le contenu d'un mail ; le nom des entreprises seulement
+pour les actions (D280, chiffré de bout en bout par Web Push).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -35,35 +36,66 @@ def _notifier(user_id, notif):
     notifier(user_id, notif)
 
 
-def reponses(user_id: int, maintenant: datetime | None = None, notifier=_notifier) -> int:
-    """Réponses récentes qui demandent une action, pas encore signalées :
-    une notification groupée, au plus une par heure. Retourne le nombre signalé."""
-    from boite.a_traiter import demande_action
+A_FAIRE = "a-faire"           # ancre de la liste « À faire » (D280)
+NOMS_MAX = 4                  # entreprises citées par type, puis « et n autres »
+
+
+def _texte_actions(actions: list[dict]) -> str:
+    """« Répondre : Delta, Gamma. Postuler sur le site : Beta. »"""
+    from boite.a_faire import TYPES
+    parties = []
+    for t, libelle in TYPES.items():
+        noms = list(dict.fromkeys(a["entreprise"] or "?" for a in actions if a["type"] == t))
+        if noms:
+            reste = len(noms) - NOMS_MAX
+            parties.append(f"{libelle} : {', '.join(noms[:NOMS_MAX])}" + (f" et {reste} autre(s)" if reste > 0 else ""))
+    return ". ".join(parties) + "."
+
+
+def _page(actions: list[dict]) -> str:
+    modes = {a["mode"] for a in actions if a["mode"]}
+    return f"/{next(iter(modes)) if len(modes) == 1 else 'stage'}#{A_FAIRE}"
+
+
+def actions(user_id: int, maintenant: datetime | None = None, notifier=_notifier) -> int:
+    """Actions nouvelles depuis la dernière notification (D280) : une seule
+    notification, avec leur type et les entreprises. Retourne leur nombre."""
+    from database import boite_db
     from database.connexion import SessionLocal
     from database.models import ReponseMail
     from shared.notifications import Notification
     maintenant = (maintenant or datetime.now(UTC)).astimezone(UTC)   # SQLite : comparaisons en UTC
+    nouvelles = [a for a in boite_db.actions_ouvertes(user_id) if not a["notifiee"]]
     with SessionLocal() as db:
-        derniere = db.query(ReponseMail.notifiee_le).filter(ReponseMail.user_id == user_id,
-                                                            ReponseMail.notifiee_le.isnot(None)) \
-            .order_by(ReponseMail.notifiee_le.desc()).first()
-        if derniere and maintenant - _utc(derniere[0]) < UNE_HEURE:
-            return 0
-        nouvelles = [r for r in db.query(ReponseMail).filter(ReponseMail.user_id == user_id,
-                                                              ReponseMail.notifiee_le.is_(None),
-                                                              ReponseMail.recu_le >= maintenant - RECENT)
-                     if demande_action(r)]
-        if not nouvelles:
-            return 0
-        modes = {r.mode for r in nouvelles if r.mode}
-        for r in nouvelles:
-            r.notifiee_le = maintenant
+        lignes = {r.id: r for r in db.query(ReponseMail).filter(ReponseMail.user_id == user_id,
+                                                                 ReponseMail.notifiee_le.is_(None))}
+        nouvelles = [a for a in nouvelles if a["id"] in lignes and _utc(lignes[a["id"]].recu_le) >= maintenant - RECENT]
+        for r in lignes.values():       # vues : rien d'ancien ne ressortira (y compris sans action)
+            if _utc(r.recu_le) >= maintenant - RECENT:
+                r.notifiee_le = maintenant
         db.commit()
+    if not nouvelles:
+        return 0
     n = len(nouvelles)
-    page = next(iter(modes)) if len(modes) == 1 else "stage"
-    notifier(user_id, Notification("reponse_action", "Réponse à traiter" if n == 1 else "Réponses à traiter",
-                                   "1 réponse demande une action." if n == 1 else f"{n} réponses demandent une action.",
-                                   f"/{page}#candidatures", etiquette="reponse_action"))
+    notifier(user_id, Notification("reponse_action", "1 action à faire" if n == 1 else f"{n} actions à faire",
+                                   _texte_actions(nouvelles), _page(nouvelles), etiquette="reponse_action"))
+    return n
+
+
+reponses = actions        # ancien nom, appelé par le planificateur
+
+
+def rappel(user_id: int, notifier=_notifier) -> int:
+    """Rappel de 18 h (D280) : les actions encore ouvertes, s'il en reste."""
+    from database import boite_db
+    from shared.notifications import Notification
+    ouvertes = boite_db.actions_ouvertes(user_id)
+    if not ouvertes:
+        return 0
+    n = len(ouvertes)
+    notifier(user_id, Notification("reponse_action", "Encore 1 action à faire" if n == 1
+                                   else f"Encore {n} actions à faire", _texte_actions(ouvertes), _page(ouvertes),
+                                   etiquette="rappel_actions"))
     return n
 
 
@@ -108,7 +140,7 @@ def matin(user_id: int, quand: datetime | None = None, lignes=(), notifier=_noti
 
     def garder(_uid, n):
         recues.append((n.type, n.texte, n.url))
-    reponses(user_id, quand, notifier=garder)
+    actions(user_id, quand, notifier=garder)
     offres(user_id, quand, notifier=garder)
     coupes = types_coupes(user_id)
     recues = [x for x in recues if x[0] not in coupes]
