@@ -78,3 +78,22 @@ def derniere(user_id: int) -> dict | None:
             "etat": c.etat, "bilan": c.bilan or {}, "journal": c.journal or ""}
     finally:
         db.close()
+
+
+def rendements(user_id: int, nuits: int = 5) -> dict[str, tuple[int, int]]:
+    """Rendement mesuré par mode sur les `nuits` dernières campagnes finies
+    (D277) : {mode: (adresses trouvées, minutes de recherche)}, cumulés. Les
+    campagnes en cours ou interrompues ne comptent pas."""
+    db = SessionLocal()
+    try:
+        faites = (db.query(Campagne).filter(Campagne.user_id == user_id, Campagne.etat.in_(("terminee", "arretee")))
+                  .order_by(Campagne.id.desc()).limit(nuits).all())
+        out: dict[str, tuple[int, int]] = {}
+        for c in faites:
+            for mode, b in (c.bilan or {}).items():
+                if isinstance(b, dict) and isinstance(b.get("duree_min"), int) and b["duree_min"] > 0:
+                    t, d = out.get(mode, (0, 0))
+                    out[mode] = (t + int(b.get("emails_trouves") or 0), d + b["duree_min"])
+        return out
+    finally:
+        db.close()

@@ -1,7 +1,8 @@
 """Campagne de nuit et délai de recherche (D258) : échéance repoussée de
 chaque minute sans connexion ; lancée avant l'heure de fin de recherche
-(07:30), la recherche continue jusqu'à elle (stage d'abord, au moins un
-tiers du temps restant pour le job). Fausse horloge."""
+(07:30), la recherche continue jusqu'à elle : le mode le plus rapide
+d'abord, temps partagé selon objectif manquant / rendement, retour au
+premier mode s'il reste du temps (D277). Fausse horloge."""
 
 from datetime import timedelta
 from pathlib import Path
@@ -46,31 +47,51 @@ def test_temps_coupe_cumule_par_le_reseau(monde):
     assert r.attendre("encore") and r.secondes_coupees == pytest.approx(600, abs=30)   # en ligne : rien de plus
 
 
-# ─── Nuit : jusqu'à 07:30, stage d'abord, un tiers gardé pour le job ─────────
+# ─── Nuit : jusqu'à 07:30, le plus rapide d'abord, part selon le besoin (D277) ─
 
-def test_nuit_stage_puis_job_un_tiers_garde(monde):
+def test_nuit_le_plus_rapide_d_abord_puis_tout_le_reste(monde):
+    """D277 : job d'abord (13 adresses/h par défaut contre 4 en stage) ; fini tôt, le stage a tout le reste."""
     monde.horloge = FausseHorloge(heure=1)
     ajouter_entreprises(monde.uid, entreprises(500), "stage")
     ajouter_entreprises(monde.uid, entreprises(3, "Job"), "job")
     monde.avec_email = lambda nom: nom.startswith("Job")
     b = lancer(monde, validation="auto", modes=("stage", "job"), max_entreprises=1000, duree_offres_min=0)
     s, j = b["stage"], b["job"]
-    assert s["raison"].startswith("heure de fin de recherche atteinte (") and "la suite gardée pour job" in s["raison"]
-    # Stage : deux tiers des 6 h 30 (01:00 → 07:30), soit jusque vers 05:20
-    assert 250 <= s["duree_min"] <= 262 and j["examinees"] == 3 and j["envoyes"] == 3
+    assert list(b)[:2] == ["job", "stage"] and monde.a_dit("Ordre de la nuit : job (13.0 adresses/h), stage (4.0")
+    assert j["raison"] == "cible atteinte" and j["examinees"] == 3 and j["envoyes"] == 3
+    assert s["raison"] == "heure de fin de recherche atteinte (07:30)" and s["duree_min"] >= 380
     assert monde.a_dit("recherche jusqu'à 07:30")
 
 
-def test_nuit_stage_fini_tot_le_job_a_tout_le_reste(monde):
+def test_nuit_part_du_temps_puis_retour_au_premier_mode(monde):
+    """D277 : part du job = besoin du job / besoins (3/13 h contre 3/4 h : un quart environ) ;
+    le stage atteint son objectif tôt, le temps qui reste revient au job."""
     monde.horloge = FausseHorloge(heure=1)
     ajouter_entreprises(monde.uid, entreprises(3, "Stage"), "stage")
     ajouter_entreprises(monde.uid, entreprises(500, "Job"), "job")
     monde.avec_email = lambda nom: nom.startswith("Stage")
-    b = lancer(monde, modes=("stage", "job"), cible=3, max_entreprises=1000, duree_offres_min=0,
-               validation="auto")
+    b = lancer(monde, modes=("stage", "job"), cible=3, max_entreprises=1000, duree_offres_min=0)
+    assert monde.a_dit("heure de fin de recherche atteinte (02:3") and monde.a_dit("la suite gardée pour stage")
     assert b["stage"]["raison"] == "cible atteinte"
+    assert monde.a_dit("Du temps reste jusqu'à 07:30 : retour à job")
     assert b["job"]["raison"] == "heure de fin de recherche atteinte (07:30)"
-    assert b["job"]["examinees"] >= 370                                          # ~6 h 25 de recherche (1 min chacune)
+    assert b["job"]["examinees"] >= 370 and b["job"]["duree_min"] >= 370       # deux passages cumulés
+
+
+def test_rendement_mesure_les_dernieres_nuits(monde):
+    from database import campagnes_db
+    c = C.Campagne(monde.uid, ("stage", "job"), C.Reglages(cible=3).verifier(), monde.horloge)
+    assert c.rendement("stage") == 4.0                                     # aucune mesure : la valeur par défaut
+    for bilan in ({"stage": {"emails_trouves": 30, "duree_min": 120}, "job": {"emails_trouves": 2, "duree_min": 60}},
+                  {"stage": {"emails_trouves": 30, "duree_min": 120}}):
+        i = campagnes_db.ouvrir(monde.uid)
+        campagnes_db.enregistrer_bilan(i, bilan, "terminee")
+    i = campagnes_db.ouvrir(monde.uid)                                      # en cours : ne compte pas
+    campagnes_db.enregistrer_bilan(i, {"stage": {"emails_trouves": 0, "duree_min": 600}})
+    c = C.Campagne(monde.uid, ("stage", "job"), C.Reglages(cible=3).verifier(), monde.horloge)
+    assert c.rendement("stage") == pytest.approx(15.0)                     # 60 en 240 min : mesure seule
+    assert c.rendement("job") == pytest.approx(2 / 3 * 13 + 1 / 3 * 2)    # 60 min sur 180 : mêlé au défaut
+    assert campagnes_db.rendements(monde.uid)["stage"] == (60, 240)
 
 
 def test_lancee_apres_07_30_duree_maximale_par_mode(monde):

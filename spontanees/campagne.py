@@ -236,6 +236,15 @@ class _ArretRecherche:
         return bool(self.raison())
 
 
+# Campagne de nuit : ordre des modes et partage du temps (D277). Rendement
+# (adresses prêtes trouvées par heure) mesuré sur les dernières nuits ; tant
+# qu'il y a moins de MINUTES_MESURE_MIN minutes de mesure pour un mode, les
+# valeurs par défaut, mesurées la nuit du 10 décembre 2026 (stage 17 en
+# 251 min, job 7 en 31 min), sont mêlées à la mesure en proportion du temps.
+RENDEMENT_DEFAUT = {"stage": 4.0, "job": 13.0, "alternance": 4.0}
+MINUTES_MESURE_MIN = 180
+RENDEMENT_PLANCHER = 0.5           # jamais de division par zéro, jamais un mode oublié
+
 # Campagne de nuit : heure du seul relevé de la boîte pendant la recherche (D277)
 HEURE_RELEVE_NUIT = "06:30"
 
@@ -328,6 +337,8 @@ class Campagne:
         self._lancee = False               # attente de la connexion au démarrage passée
         self.fin_recherche: datetime | None = None   # campagne de nuit (D258) : fin de toute recherche
         self.releve_nuit: datetime | None = None     # relevé unique entre deux lots, vers 6:30 (D277)
+        self.rendements: dict[str, float] = {}       # nuit : adresses par heure de chaque mode (D277)
+        self._passe = 1                              # nuit : 2 au retour au premier mode (D277)
         self.bilan = {}                    # mode -> chiffres
         self.offres = {}                   # étape « offres » (D249) : etape, fin, ajoutees, analysees, notifiees
         self._id = None
@@ -521,11 +532,14 @@ class Campagne:
             for mode in self.modes:
                 if raison := self._rien_a_chercher(mode):
                     self.notifier(f"⚠️ {mode} : aucune entreprise à examiner, et rien à chercher. {raison}")
+            if self.fin_recherche:
+                self._ordonner_modes()
             for mode in self.modes:
                 if self.arret:
                     break
                 self._releve_entre_lots()
                 self._un_mode(mode)
+            self._retour_au_premier_mode()
             self._attendre_envois()
             etat = "arretee" if self.arret else "terminee"
             campagnes_db.enregistrer_bilan(self._id, self.bilan, etat)
@@ -540,6 +554,55 @@ class Campagne:
             if self._id is not None:
                 campagnes_db.enregistrer_bilan(self._id, self.bilan, "erreur")
             raise
+
+    def rendement(self, mode: str) -> float:
+        """Adresses prêtes trouvées par heure de recherche (D277) : mesure des
+        dernières nuits, mêlée à RENDEMENT_DEFAUT tant qu'elle est mince."""
+        if mode not in self.rendements:
+            defaut = RENDEMENT_DEFAUT.get(mode, 4.0)
+            try:
+                trouves, minutes = campagnes_db.rendements(self.user_id).get(mode, (0, 0))
+            except Exception:
+                trouves, minutes = 0, 0
+            poids = min(1.0, minutes / MINUTES_MESURE_MIN)
+            mesure = trouves * 60 / minutes if minutes else defaut
+            self.rendements[mode] = max(RENDEMENT_PLANCHER, poids * mesure + (1 - poids) * defaut)
+        return self.rendements[mode]
+
+    def _besoin_h(self, mode: str) -> float:
+        """Heures qu'il faudrait au mode pour atteindre son objectif."""
+        cible = self.reglages.cible_de(mode)
+        manque = max(0, cible - len(envoi.pretes(self.user_id, mode, cible)))
+        return manque / self.rendement(mode)
+
+    def _ordonner_modes(self):
+        """Nuit (D277) : le mode le plus rapide d'abord (rendement le plus haut)."""
+        ordre = sorted(self.modes, key=lambda m: -self.rendement(m))
+        if len(ordre) > 1:
+            self.log("Ordre de la nuit : " + ", ".join(f"{m} ({self.rendement(m):.1f} adresses/h)" for m in ordre))
+        self.modes = ordre
+
+    def _retour_au_premier_mode(self):
+        """Nuit (D277) : du temps reste et un mode n'a pas son objectif parce
+        que son temps était écoulé : nouveau passage, dans l'ordre, jusqu'à
+        la fin de la recherche. Une seule fois ; préparation seule."""
+        if (self.fin_recherche is None or self.arret or self.hors_ligne or self._passe > 1
+                or self.reglages.validation != "interface"
+                or self.horloge.maintenant() >= self.fin_recherche - timedelta(minutes=5)):
+            return
+        reprendre = [m for m in self.modes
+                     if str(self.bilan.get(m, {}).get("raison", "")).startswith("heure de fin de recherche atteinte")
+                     and self._besoin_h(m) > 0]
+        if not reprendre:
+            return
+        self._passe = 2
+        self.modes = reprendre
+        self.log(f"🔁 Du temps reste jusqu'à {self.fin_recherche:%H:%M} : retour à {', '.join(reprendre)}.")
+        for mode in reprendre:
+            if self.arret:
+                break
+            self._releve_entre_lots()
+            self._un_mode(mode)
 
     def _releve_entre_lots(self):
         """Relevé de la nuit (D277) : une seule fois, à HEURE_RELEVE_NUIT ou
@@ -837,7 +900,13 @@ class Campagne:
             verrou.liberer()
         duree = round((self.horloge.maintenant() - debut).total_seconds() / 60)
         toutes = len(envoi.pretes(self.user_id, mode))
-        self._noter(mode, examinees=examinees, emails_trouves=max(0, toutes - avant), pretes=toutes,
+        trouves = max(0, toutes - avant)
+        if self._passe > 1:              # retour au premier mode (D277) : chiffres cumulés
+            prec = self.bilan.get(mode, {})
+            examinees += prec.get("examinees", 0)
+            trouves += prec.get("emails_trouves", 0)
+            duree += prec.get("duree_min", 0)
+        self._noter(mode, examinees=examinees, emails_trouves=trouves, pretes=toutes,
                     duree_min=duree, raison=raison)
         suivi.examinees, suivi.pretes, suivi.trouves = examinees, toutes, max(0, toutes - avant)
         suivi.duree_min, suivi.en_cours, suivi.etape = duree, "", f"recherche finie ({raison})"
@@ -847,13 +916,18 @@ class Campagne:
 
     def _echeance(self, mode: str, debut: datetime) -> tuple[datetime, str, str]:
         """(échéance, quoi, détail) de la recherche du mode (D258). La nuit :
-        jusqu'à l'heure de fin de recherche, moins un tiers du temps restant
-        par mode suivant (au plus tout) ; le jour : durée maximale par mode."""
+        une part du temps restant jusqu'à l'heure de fin de recherche,
+        proportionnelle à son besoin (objectif manquant / rendement) parmi
+        ceux du mode et des suivants (D277) ; le jour : durée maximale par mode."""
         if self.fin_recherche is None or debut >= self.fin_recherche:
             return debut + timedelta(minutes=self.reglages.duree_max_min), "", ""
         suivants = self.modes[self.modes.index(mode) + 1:] if mode in self.modes else []
-        fin = self.fin_recherche - (self.fin_recherche - debut) * min(1.0, len(suivants) / 3)
-        detail = f"{fin:%H:%M}" + (f", la suite gardée pour {', '.join(suivants)}" if suivants else "")
+        # Part du temps restant proportionnelle à ce qu'il faut à chaque mode
+        # (objectif manquant / rendement, D277)
+        besoins = [self._besoin_h(m) for m in (mode, *suivants)]
+        part = besoins[0] / sum(besoins) if sum(besoins) > 0 else 1.0
+        fin = debut + (self.fin_recherche - debut) * part
+        detail = f"{fin:%H:%M}" + (f", la suite gardée pour {', '.join(suivants)}" if suivants and part < 1 else "")
         return fin, "heure de fin de recherche atteinte", detail
 
     def _nouvelles_entreprises(self, mode: str, arret) -> bool:
