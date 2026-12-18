@@ -75,9 +75,10 @@ la main. L'envoi programmé se règle dans Paramètres (désactivé par défaut)
 
 ## Étapes
 
-- **En cours** : branche `envoi` (D278) : rythme commun aux modes, reprise
-  sans rafale, heures calmes, mails validés gardés, contrôle avant chaque
-  mail, écran d'envoi, notifications.
+- **En cours** : branche `incertains` (D279) : mails « a pu partir »
+  cherchés dans « Envoyés » par leur Message-ID, remis dans la file s'ils
+  n'y sont pas, boutons « Il est parti » et « Renvoyer ». Ensuite, sans
+  coder : état des lieux du suivi et de Gmail.
 - **Avant** : suite de l'envoi programmé, trois branches, une à la fois,
   arrêt pour validation après chacune : `scraper` (D276 : plafond de temps,
   sans les unités sans salarié, faux négatifs), puis `nuit` (verrou IA
