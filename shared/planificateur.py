@@ -125,6 +125,11 @@ def _evenements(user_id: int, journal):
             journal(f"Notifications ({nom}), compte {user_id} : {type(e).__name__} : {e}")
 
 
+def _matin(user_id: int, maintenant, lignes):
+    from shared import evenements
+    evenements.matin(user_id, maintenant, lignes)
+
+
 class Planificateur:
     """Boucle du planificateur. Remplaçables pour les tests : demarrer(cmd)
     -> processus (poll, terminate, kill, wait) ; horloge() -> datetime UTC ;
@@ -133,7 +138,7 @@ class Planificateur:
     evenements(user_id, journal). arreter() depuis un signal."""
 
     def __init__(self, *, demarrer=None, horloge=_maintenant, journal=None, comptes=comptes_configures,
-                 base_prete=base_a_jour, attendre=None, programmation=None, evenements=_evenements):
+                 base_prete=base_a_jour, attendre=None, programmation=None, evenements=_evenements, matin=None):
         self.demarrer = demarrer or self._demarrer_processus
         self.horloge = horloge
         self.journal = journal or self._journal
@@ -146,10 +151,12 @@ class Planificateur:
             programmation = Programmation(journal=self.journal)
         self.programmation = programmation
         self.evenements = evenements
+        self.matin = matin or _matin
         self.file: deque[Traitement] = deque()
         self.en_cours: Traitement | None = None
         self.prochain_releve: datetime | None = None
         self.dernier_tour: datetime | None = None
+        self.matin_fait = None
         self._base_signalee = False
         self.programmes = programmation_active()
 
@@ -244,7 +251,34 @@ class Planificateur:
                 self.programmation.apres_recherche(t.user_id, maintenant)
             except Exception as e:
                 self.journal(f"Envoi programmé, compte {t.user_id} : {type(e).__name__} : {e}")
-        self.evenements(t.user_id, self.journal)
+        if not self._calme(maintenant):        # heures calmes : à 7 h, regroupées (D278)
+            self.evenements(t.user_id, self.journal)
+
+    @staticmethod
+    def _calme(maintenant: datetime) -> bool:
+        from shared.programmation import calme
+        return calme(maintenant)
+
+    def _matin(self, maintenant: datetime):
+        """Premier tour après les heures calmes, une fois par jour : la
+        notification regroupée de chaque compte (D278)."""
+        jour = maintenant.astimezone(ZoneInfo(config.FUSEAU_AFFICHAGE)).date()
+        if self._calme(maintenant) or self.matin_fait == jour:
+            return
+        self.matin_fait = jour
+        comptes = set(self.comptes())
+        if self.programmes:
+            from shared.programmation import actifs
+            try:
+                comptes |= {uid for uid, _, _ in actifs()}
+            except Exception:
+                pass
+        for uid in sorted(comptes):
+            try:
+                lignes = self.programmation.lignes_du_matin(uid, maintenant) if self.programmes else []
+                self.matin(uid, maintenant, lignes)
+            except Exception as e:   # une notification ratée n'arrête jamais le planificateur
+                self.journal(f"Notification du matin, compte {uid} : {type(e).__name__} : {e}")
 
     # ─── Un tour ─────────────────────────────────────────────────────────────
     def tour(self):
@@ -256,6 +290,7 @@ class Planificateur:
                          f"{maintenant.astimezone(heure):%H:%M} (PC en veille ou arrêté) : rien n'est parti "
                          "pendant ce temps, l'envoi reprend à son rythme.")
         self.dernier_tour = maintenant
+        self._matin(maintenant)
         if not self.base_prete():
             if not self._base_signalee:
                 self.journal("base pas à la dernière migration (le service app la migre au démarrage) ; "

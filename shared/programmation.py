@@ -49,7 +49,8 @@ PLAGE_MIN = timedelta(hours=1)
 MARGE_RECHERCHE = timedelta(minutes=2)    # la recherche s'arrête juste avant le début de la plage
 FIN_RECHERCHE_MAX = time(7, 0)            # et à 7 h au plus tard (D277) : la liste est proposée en l'état
 REPRISE_APRES_COUPURE = timedelta(minutes=30)
-ECART_MIN = timedelta(minutes=3)          # jamais deux mails du même compte plus près (D278), tous modes   # compte d'envoi injoignable : nouvel essai
+ECART_MIN = timedelta(minutes=3)
+HEURES_CALMES = (time(22, 0), time(7, 0))  # aucune notification automatique (D278), tous les jours          # jamais deux mails du même compte plus près (D278), tous modes   # compte d'envoi injoignable : nouvel essai
 EN_COURS = ("recherche", "prete", "validee")
 
 
@@ -188,6 +189,13 @@ def fin_recherche(r: dict, jour: date) -> datetime:
     plage, à FIN_RECHERCHE_MAX au plus tard (D277)."""
     debut, _ = plage(r, jour)
     return min(debut - MARGE_RECHERCHE, datetime.combine(jour, FIN_RECHERCHE_MAX, tzinfo=fuseau()))
+
+
+def calme(quand: datetime) -> bool:
+    """Heures calmes, de 22:00 à 7:00 (heure de Paris), week-end compris,
+    sans lien avec la plage d'envoi (D278)."""
+    h = quand.astimezone(fuseau()).time()
+    return h >= HEURES_CALMES[0] or h < HEURES_CALMES[1]
 
 
 def ecart_commun(restants: list[tuple[int, datetime]], quand: datetime) -> timedelta:
@@ -509,7 +517,7 @@ class Programmation:
                     self._valider(journee(uid, mode, jour), r, quand)
             elif quand >= debut + (fin - debut) / 2 and "rappel" not in j.notifiees:
                 self._notifier_une_fois(j, "rappel", "Chasseur", f"La liste de {nom_mode(mode)} attend ta validation "
-                                        f"(envoi jusqu'à {heure_lisible(fin)}).", f"/{mode}#spontanees")
+                                        f"(envoi jusqu'à {heure_lisible(fin)}).", f"/{mode}#spontanees", quand)
             return
         if j.etat == "validee" and not r["prevenir"] and debut <= quand < fin and "auto" not in j.notifiees:
             maj(j.id, notifiees=j.notifiees + ["auto"])     # sans validation : les nouvelles suivent les reportées
@@ -540,7 +548,8 @@ class Programmation:
                     f"{heure_lisible(debut)} ; " if rep else "")
             self._notifier_une_fois(j, "liste_prete", "Chasseur",
                                     deja + f"{_pluriel(len(nouvelles), 'entreprise prête', 'entreprises prêtes')} en "
-                                    f"{nom_mode(j.mode)}, à valider avant {heure_lisible(fin)}.", f"/{j.mode}#spontanees")
+                                    f"{nom_mode(j.mode)}, à valider avant {heure_lisible(fin)}.", f"/{j.mode}#spontanees",
+                                    quand)
         return journee(j.user_id, j.mode, j.jour)
 
     @staticmethod
@@ -660,7 +669,7 @@ class Programmation:
                 self._notifier_une_fois(j, "revalider", "Liste à valider de nouveau",
                                         f"La liste de {nom_mode(j.mode)} avait été validée en mode essai : à valider "
                                         f"de nouveau pour l'envoi réel, avant {heure_lisible(fin)}.",
-                                        f"/{j.mode}#spontanees")
+                                        f"/{j.mode}#spontanees", quand)
             return "attendre"
         p = next((p for p in pretes(j.user_id, j.mode) if p["id"] == x["id"]), None)
         if p is None or not set(x["adresses"]) <= set(p["adresses"]):
@@ -687,18 +696,43 @@ class Programmation:
             url = f"/{j.mode}#candidatures"
         else:
             return
-        self._notifier_une_fois(j, "envoi_termine", "Chasseur", texte, url)
+        self._notifier_une_fois(j, "envoi_termine", "Chasseur", texte, url, quand)
 
-    def _notifier_une_fois(self, j: Journee, type_: str, titre: str, texte: str, url: str):
+    def _notifier_une_fois(self, j: Journee, type_: str, titre: str, texte: str, url: str,
+                           quand: datetime | None = None):
+        """Une fois par journée et par type ; aux heures calmes rien n'est
+        envoyé ni noté : la liste à valider part avec la notification
+        regroupée de 7 h (lignes_du_matin), le reste n'est pas rattrapé."""
         from shared.notifications import Notification
         j = journee(j.user_id, j.mode, j.jour)
-        if type_ in j.notifiees:
+        if type_ in j.notifiees or (quand is not None and calme(quand)):
             return
         maj(j.id, notifiees=j.notifiees + [type_])
         try:
             self.notifier(j.user_id, Notification(type_, titre, texte, url, etiquette=f"{type_}-{j.mode}"))
         except Exception as e:     # une notification ratée n'arrête jamais l'envoi
             self.journal(f"Notification {type_}, compte {j.user_id} : {type(e).__name__}")
+
+    def lignes_du_matin(self, user_id: int, quand: datetime) -> list[tuple[str, str, str]]:
+        """Notification regroupée de 7 h (D278) : listes du jour qui attendent
+        la validation et n'ont pas été signalées (recherche finie aux heures
+        calmes). [(type, texte, url)] ; marquées signalées."""
+        lignes, jour = [], jour_local(quand)
+        for uid, mode, r in actifs():
+            if uid != user_id or not r["prevenir"]:
+                continue
+            j = journee(uid, mode, jour)
+            if j is None or j.etat not in ("prete", "validee") or "liste_prete" in j.notifiees:
+                continue
+            n = len(self.a_valider(j, r))
+            if not n:
+                continue
+            _, fin = plage(r, jour)
+            maj(j.id, notifiees=j.notifiees + ["liste_prete"])
+            lignes.append(("liste_prete", f"{nom_mode(mode).capitalize()} : "
+                           f"{_pluriel(n, 'entreprise', 'entreprises')} à valider avant {heure_lisible(fin)}.",
+                           f"/{mode}#spontanees"))
+        return lignes
 
     # ─── Interface ───────────────────────────────────────────────────────────
     def valider(self, user_id: int, mode: str, quand: datetime, ids=None) -> Journee:

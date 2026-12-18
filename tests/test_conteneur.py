@@ -334,6 +334,9 @@ class FausseProgrammation:
     def avancer(self, maintenant, occupes):
         self.avances.append(set(occupes))
 
+    def lignes_du_matin(self, user_id, maintenant):
+        return [("liste_prete", f"liste {user_id}", "/")]
+
 
 class Horloge:
     """Horloge simulée : attendre(s) la fait avancer."""
@@ -352,6 +355,7 @@ class Horloge:
 def _planif(lanceur, comptes=(1, 2, 3), debut=datetime(2026, 12, 18, 9, 59, tzinfo=UTC), recherches=(), **k):
     journal, evenements, h = [], [], Horloge(debut)
     prog = FausseProgrammation(recherches)
+    k.setdefault("matin", lambda uid, quand, lignes: evenements.append(("matin", uid, quand, tuple(lignes))))
     p = planificateur.Planificateur(demarrer=lanceur, comptes=lambda: list(comptes), base_prete=lambda: True,
                                     journal=journal.append, horloge=h, attendre=h.attendre, programmation=prog,
                                     evenements=lambda uid, _j: evenements.append(uid), **k)
@@ -368,7 +372,8 @@ def test_releve_de_chaque_compte_l_un_apres_l_autre_une_erreur_n_arrete_pas_les_
     assert any("compte 1 : échec (code 1)" in x for x in journal)
     assert any("compte 2 : non lancé" in x for x in journal)
     assert any("compte 4 : déjà en cours ailleurs" in x for x in journal)
-    assert evenements == [1, 2, 3, 4]         # notifications de la base après chaque relevé
+    assert [e for e in evenements if not isinstance(e, tuple)] == [1, 2, 3, 4]   # après chaque relevé
+    assert [e[1] for e in evenements if isinstance(e, tuple)] == [1, 2, 3, 4]    # matin : une fois par compte
 
 
 def test_prochain_releve_quart_d_heure_le_jour_heure_pleine_la_nuit():
@@ -426,7 +431,7 @@ def test_recherche_de_la_nuit_avant_les_releves_et_nuit_partagee():
     assert "--preparation" in cmd
     assert cmd[cmd.index("--fin-recherche") + 1] == "03:59"      # la moitié de la nuit : un autre compte attend
     assert lanceur.cmds[1][lanceur.cmds[1].index("--fin-recherche") + 1] == "07:58"
-    assert prog.apres == [1, 2] and evenements[:2] == [1, 2]
+    assert prog.apres == [1, 2] and not [e for e in evenements if not isinstance(e, tuple)]   # heures calmes
     assert prog.avances[0] == {1, 2} and {2} in prog.avances   # recherche en file ou en cours : pas d'envoi
 
 
@@ -621,3 +626,13 @@ def test_veille_du_pc_notee_au_journal():
     h.t += timedelta(minutes=1)
     p.tour()
     assert sum("aucun tour" in x for x in journal) == 1
+
+
+def test_matin_une_fois_apres_les_heures_calmes():
+    """D278 : rien de 22 h à 7 h ; au premier tour après 7 h, une notification regroupée par compte."""
+    debut = datetime(2026, 12, 18, 6, 57, tzinfo=PARIS).astimezone(UTC)
+    p, journal, h, prog, evenements = _planif(Lanceur(), comptes=(1,), debut=debut)
+    p.boucle(tours=6)                                       # 6:57 → 7:02
+    matins = [e for e in evenements if isinstance(e, tuple)]
+    assert len(matins) == 1 and matins[0][2] == datetime(2026, 12, 18, 7, 0, tzinfo=PARIS)
+    assert matins[0][3] == (("liste_prete", "liste 1", "/"),)

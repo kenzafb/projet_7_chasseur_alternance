@@ -123,11 +123,14 @@ def test_liste_prete_rappel_validation_puis_envoi_etale(monde):
     assert monde.journee().etat == "recherche"                    # recherche en cours : rien
     monde.prog.apres_recherche(monde.uid, a("05:10"))
     assert monde.journee().etat == "prete"
-    assert monde.notifs == [("liste_prete", "3 entreprises prêtes en stage, à valider avant 20:00.", "/stage#spontanees")]
+    assert monde.notifs == []                                     # heures calmes : rien avant 7 h (D278)
+    assert monde.prog.lignes_du_matin(monde.uid, a("07:00")) == [
+        ("liste_prete", "Stage : 3 entreprises à valider avant 20:00.", "/stage#spontanees")]
+    assert monde.prog.lignes_du_matin(monde.uid, a("07:01")) == []                 # une fois
     monde.minutes("05:10", "14:05")
     assert monde.envois == []                                     # rien ne part sans validation
-    assert [n[0] for n in monde.notifs] == ["liste_prete", "rappel"]
-    assert monde.notifs[1][1] == "La liste de stage attend ta validation (envoi jusqu'à 20:00)."
+    assert [n[0] for n in monde.notifs] == ["rappel"]
+    assert monde.notifs[0][1] == "La liste de stage attend ta validation (envoi jusqu'à 20:00)."
     monde.prog.valider(monde.uid, "stage", a("14:06"), ids=[1, 3])
     assert monde.journee().etat == "validee" and [x["id"] for x in monde.journee().liste] == [1, 3]
     monde.minutes("14:06", "20:30")
@@ -433,7 +436,9 @@ def test_valides_non_partis_en_tete_du_jour_suivant_sans_validation(monde):
     j = monde.journee(LUNDI)
     assert j.etat == "validee" and [x["id"] for x in j.liste] == reste            # en tête, sans validation
     assert monde.prog.a_valider(j, P.lire(monde.uid, "stage"))                   # seules les nouvelles attendent
-    assert monde.notifs[0][1].startswith(f"{len(reste)} mail")
+    assert monde.notifs == []                                                    # heures calmes
+    (ligne,) = monde.prog.lignes_du_matin(monde.uid, a("07:00", LUNDI))
+    assert ligne[1] == f"Stage : {6 - 4} entreprises à valider avant 9:00."
     monde.minutes("08:00", "08:05", jour=LUNDI)
     assert monde.envois[-1][1] == reste[0]                                       # le premier parti lundi
     monde.prog.valider(monde.uid, "stage", a("08:06", LUNDI))
@@ -482,3 +487,38 @@ def test_controle_juste_avant_l_envoi(monde):
     issues = {x["id"]: (x.get("issue"), x.get("raison")) for x in monde.journee().liste}
     assert issues[1] == ("ecarte", "déjà contactée entre-temps")
     assert issues[2] == ("ecarte", "adresse qui n'est plus valable")
+
+
+
+# ─── Heures calmes (D278) ─────────────────────────────────────────────────────
+def test_heures_calmes():
+    assert P.calme(a("22:00")) and P.calme(a("03:00")) and P.calme(a("06:59"))
+    assert not P.calme(a("07:00")) and not P.calme(a("21:59"))
+    assert P.calme(a("23:30", date(2026, 12, 19)))                             # samedi aussi
+
+
+def test_notification_regroupee_du_matin(utilisateur, monkeypatch):
+    from shared import evenements
+    _, uid = utilisateur("a@test.fr")
+    envoyees = []
+    monkeypatch.setattr(evenements, "reponses", lambda u, q, notifier: notifier(u, P_notif("reponse_action",
+                        "2 réponses demandent une action.", "/stage#candidatures")))
+    monkeypatch.setattr(evenements, "offres", lambda u, q, notifier: 0)
+    n = evenements.matin(uid, a("07:00"), [("liste_prete", "Stage : 30 entreprises à valider avant 20:00.",
+                                            "/stage#spontanees")], notifier=lambda u, x: envoyees.append(x))
+    (x,) = envoyees
+    assert n == 2 and x.titre == "Pendant la nuit" and x.url == "/stage#spontanees"
+    assert x.texte == "Stage : 30 entreprises à valider avant 20:00. 2 réponses demandent une action."
+    from database.connexion import SessionLocal
+    from database.models import User
+    with SessionLocal() as db:
+        db.get(User, uid).notifications_coupees = ["reponse_action"]
+        db.commit()
+    envoyees.clear()
+    evenements.matin(uid, a("07:00"), [], notifier=lambda u, x: envoyees.append(x))
+    assert envoyees == []                                                       # type coupé : rien
+
+
+def P_notif(type_, texte, url):
+    from shared.notifications import Notification
+    return Notification(type_, "Chasseur", texte, url)

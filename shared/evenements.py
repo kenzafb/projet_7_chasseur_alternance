@@ -9,6 +9,8 @@ chaque relevé de la boîte et chaque recherche de la nuit :
 - **offre au-dessus du seuil** du mode (Paramètres, envoi programmé :
   9 très bonnes, 5 correctes ou mieux), regroupées par mode.
 
+Aux heures calmes (22 h à 7 h, D278) le planificateur ne les appelle pas :
+ce qui arrive la nuit part dans la notification regroupée de 7 h (matin).
 Chaque élément n'est signalé qu'une fois (notifiee_le), et seulement s'il
 est récent (RECENT) : rien d'ancien ne ressort au premier lancement. Un type
 coupé dans Paramètres est quand même marqué : le rallumer ne réveille pas
@@ -93,3 +95,25 @@ def offres(user_id: int, maintenant: datetime | None = None, notifier=_notifier)
         notifier(user_id, Notification("offre_seuil", "Chasseur", texte, f"/{mode}#offres",
                                        etiquette=f"offre_seuil-{mode}"))
     return signalees
+
+
+def matin(user_id: int, quand: datetime | None = None, lignes=(), notifier=_notifier) -> int:
+    """Notification regroupée de 7 h (D278), à la fin des heures calmes : ce
+    qui a attendu la nuit (listes à valider, réponses, offres) en une seule.
+    lignes : [(type, texte, url)] de l'envoi programmé. Un type coupé dans
+    Paramètres n'y figure pas. Retourne le nombre de lignes envoyées."""
+    from shared.notifications import Notification, types_coupes
+    recues: list[tuple[str, str, str]] = list(lignes)
+
+    def garder(_uid, n):
+        recues.append((n.type, n.texte, n.url))
+    reponses(user_id, quand, notifier=garder)
+    offres(user_id, quand, notifier=garder)
+    coupes = types_coupes(user_id)
+    recues = [x for x in recues if x[0] not in coupes]
+    if not recues:
+        return 0
+    titre = "Liste à valider" if all(t == "liste_prete" for t, _, _ in recues) else "Pendant la nuit"
+    notifier(user_id, Notification("regroupee", titre, " ".join(t for _, t, _ in recues), recues[0][2],
+                                   etiquette="regroupee"))
+    return len(recues)
