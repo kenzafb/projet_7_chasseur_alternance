@@ -38,6 +38,7 @@ TYPES = {REPONDRE: "Répondre", ECRIRE: "Écrire à une autre adresse", POSTULER
          VERIFIER: "Vérifier"}
 DETAILS = {REPONDRE: "brouillon prêt dans Gmail", ECRIRE: "brouillon prêt dans Gmail",
            POSTULER: "", VERIFIER: "l'IA n'est pas sûre"}
+AVEC_BROUILLON = (REPONDRE, ECRIRE)     # brouillon déposé dans Gmail au relevé (D280), jamais envoyé
 OUVERTE, FERMEE = "ouverte", "fermee"
 PAR_REPONSE, PAR_ADRESSE, PAR_ACCUSE, PAR_ARCHIVE, PAR_MAIN = "reponse", "adresse", "accuse", "archive", "main"
 FERMETURES = {PAR_REPONSE: "tu as répondu dans le fil", PAR_ADRESSE: "tu as écrit à l'adresse indiquée",
@@ -183,12 +184,13 @@ def constater(user_id: int, lecture, quand, journal=print) -> dict:
         depuis = date(a["ouverte_le"]) or quand
         par = ""
         mails = [m for m in a.get("mails") or [r.message_id] if m and m.startswith("<")]
-        if mails and lecture.chercher("SINCE", date_imap(depuis), ou(
-                [f"HEADER In-Reply-To {chaine(m)}" for m in mails] + [f"HEADER References {chaine(m)}" for m in mails])):
-            par = PAR_REPONSE
-        elif a["type"] == ECRIRE and a.get("valeur") and lecture.chercher(
+        # Écrire : l'adresse d'abord (le brouillon déposé est aussi dans le fil, D280)
+        if a["type"] == ECRIRE and a.get("valeur") and lecture.chercher(
                 "SINCE", date_imap(depuis), "TO", chaine(a["valeur"])):
             par = PAR_ADRESSE
+        elif mails and lecture.chercher("SINCE", date_imap(depuis), ou(
+                [f"HEADER In-Reply-To {chaine(m)}" for m in mails] + [f"HEADER References {chaine(m)}" for m in mails])):
+            par = PAR_REPONSE
         elif a["type"] == POSTULER and r.entreprise_id and any(
                 recu > depuis for recu in accuses.get(r.entreprise_id, [])):
             par = PAR_ACCUSE

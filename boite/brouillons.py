@@ -15,9 +15,11 @@ Jamais deux brouillons pour le même mail (D267) :
     SEARCH HEADER In-Reply-To) dans les Brouillons ; trouvé (dépôt fait mais
     pas noté en base, brouillon écrit à la main) : noté, rien de déposé.
 
-Automatique au relevé (relevé horaire, « Actualiser la boîte ») : toute
-réponse humaine rattachée qui a un brouillon proposé (catégories de
-tri.CATEGORIES_AVEC_BROUILLON) et à laquelle je n'ai pas encore répondu.
+Automatique au relevé, et seulement là (D280 : plus de dépôt ni
+d'édition dans l'application) : chaque action ouverte qui en appelle un,
+  - répondre : le texte proposé par le tri, à l'expéditeur ;
+  - écrire à une autre adresse : la candidature du mode (objet, texte et
+    pièces jointes du profil) à l'adresse donnée, dans le fil du mail reçu.
 """
 
 from datetime import datetime, timezone
@@ -37,6 +39,19 @@ def _rien(*_a, **_k):
 def dans_un_fil(message_id: str) -> bool:
     """Vrai Message-ID d'un mail reçu (pas un identifiant fabriqué par le Chasseur)."""
     return (message_id or "").startswith("<") and "@chasseur>" not in message_id
+
+
+def construire_candidature(compte: dict, reponse: dict, profil: dict) -> bytes:
+    """Brouillon « écrire à une autre adresse » : la candidature du mode,
+    pièces jointes comprises, à l'adresse donnée, dans le fil du mail reçu."""
+    from shared.smtp import construire_message
+    from spontanees.envoi import charger_pieces_jointes, objet_et_corps
+    objet, corps = objet_et_corps(profil, reponse["mode"])       # ErreurUtilisateur : balise vide
+    pieces = charger_pieces_jointes(profil.get("pieces_jointes", []), log_fn=_rien)
+    msg = construire_message(compte, [reponse["adresse_action"]], objet, corps, pieces)
+    if dans_un_fil(reponse.get("message_id", "")):
+        msg["In-Reply-To"] = msg["References"] = reponse["message_id"]
+    return msg.as_bytes()
 
 
 def construire(compte: dict, reponse: dict) -> bytes:
@@ -87,6 +102,7 @@ def _deposer_liste(user_id: int, reponses: list[dict], fabrique=None, journal=_r
         if not dossier:
             raise ErreurImap("Dossier des brouillons introuvable sur le serveur.")
         bilan["dossier"] = dossier.strip('"')
+        from database.profil_db import lire_profil
         for r in reponses:
             qui = r.get("entreprise") or r["expediteur"]
             if deja_dans_gmail(lecture, dossier, r["message_id"]):
@@ -94,34 +110,21 @@ def _deposer_liste(user_id: int, reponses: list[dict], fabrique=None, journal=_r
                 bilan["deja_dans_gmail"] += 1
                 journal(f"  ✉️  brouillon déjà dans Gmail : {qui} (noté, rien de déposé)")
                 continue
-            ecriture.deposer_brouillon(construire(compte, r))
+            if r.get("type_action") == "ecrire":
+                try:
+                    message = construire_candidature(compte, r, lire_profil(user_id, mode=r["mode"]))
+                except ErreurUtilisateur as e:
+                    bilan.setdefault("impossibles", 0)
+                    bilan["impossibles"] += 1
+                    journal(f"  ⚠️  brouillon de candidature impossible pour {qui} : {e}")
+                    continue
+            else:
+                message = construire(compte, r)
+            ecriture.deposer_brouillon(message)
             _noter(user_id, r["id"])
             bilan["deposes"] += 1
-            journal(f"  ✉️  brouillon de réponse déposé dans Gmail : {qui}")
+            journal(f"  ✉️  brouillon déposé dans Gmail : {qui}")
     return bilan
-
-
-def deposer(user_id: int, reponse_id: int, fabrique=None) -> str:
-    """Dépôt à la demande (bouton de l'interface) ; retourne le dossier.
-    CommandeInterdite si le réglage est coupé, ErreurUtilisateur si rien à
-    déposer ou déjà déposé."""
-    from boite.imap import CommandeInterdite
-    from database.boite_db import lire_reponse
-    from shared import config
-    if not config.brouillons_gmail_actifs():   # avant toute connexion
-        raise CommandeInterdite("Brouillons Gmail désactivés : réglage BOITE_BROUILLONS_GMAIL absent ou faux.")
-    reponse = lire_reponse(user_id, reponse_id)
-    if reponse is None:
-        raise ErreurUtilisateur("Réponse introuvable.")
-    if reponse["brouillon_gmail_le"]:
-        raise ErreurUtilisateur(f"Brouillon déjà déposé dans Gmail le {reponse['brouillon_gmail_le']} : "
-                                "jamais deux pour le même mail.")
-    if not (reponse.get("brouillon") or "").strip():           # avant toute connexion
-        raise ErreurUtilisateur("Brouillon vide : rien à déposer.")
-    bilan = _deposer_liste(user_id, [reponse], fabrique)
-    if bilan["deja_dans_gmail"]:
-        raise ErreurUtilisateur("Un brouillon répond déjà à ce mail dans Gmail : rien de déposé.")
-    return bilan["dossier"]
 
 
 def deposer_en_attente(user_id: int, fabrique=None, journal=_rien) -> dict:

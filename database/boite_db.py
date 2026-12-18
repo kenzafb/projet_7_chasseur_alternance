@@ -492,7 +492,8 @@ def actions_ouvertes(user_id: int, mode: str | None = None) -> list[dict]:
         for r in lignes:
             a = a_faire.action(r)
             out.append({"id": r.id, "type": a["type"], "libelle": a_faire.TYPES[a["type"]],
-                        "detail": a_faire.DETAILS[a["type"]], "valeur": a.get("valeur", ""),
+                        "detail": (a_faire.DETAILS[a["type"]] if r.brouillon_gmail_le or a["type"]
+                                   not in a_faire.AVEC_BROUILLON else ""), "valeur": a.get("valeur", ""),
                         "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
                         "recu_le": en_texte(r.recu_le, JOUR_HEURE), "objet": r.objet, "message_id": r.message_id,
                         "fil": a.get("fil", ""), "ouverte_le": a["ouverte_le"],
@@ -553,19 +554,29 @@ def modifier_brouillon(user_id: int, reponse_id: int, texte: str) -> bool:
 
 
 def brouillons_a_deposer(user_id: int) -> list[dict]:
-    """Réponses humaines rattachées qui appellent une réponse (brouillon
-    proposé), pas encore répondues ni déposées dans Gmail (D267)."""
+    """Réponses dont l'action ouverte appelle un brouillon (D280) : répondre
+    (texte proposé par le tri) ou écrire à une autre adresse (candidature
+    du mode), pas encore déposées dans Gmail (D267 : jamais deux)."""
     db = SessionLocal()
     try:
         lignes = (db.query(ReponseMail)
-                  .filter(ReponseMail.user_id == user_id, ReponseMail.type == "humaine",
-                          ReponseMail.brouillon != "", ReponseMail.etat != "repondue",
-                          ReponseMail.etat != "a_trier", ReponseMail.brouillon_gmail_le.is_(None))
+                  .filter(ReponseMail.user_id == user_id, ReponseMail.type.in_(("humaine", "automatique")),
+                          ReponseMail.etat.notin_(("a_trier", "repondue")), ReponseMail.brouillon_gmail_le.is_(None))
                   .order_by(ReponseMail.recu_le).all())
-        lignes = [r for r in lignes if r.brouillon.strip()]
-        ids = {r.entreprise_id for r in lignes if r.entreprise_id}
+        garder = []
+        for r in lignes:
+            a = a_faire.action(r)
+            if not a or a["etat"] != a_faire.OUVERTE or a["type"] not in a_faire.AVEC_BROUILLON:
+                continue
+            if a["type"] == a_faire.REPONDRE and not (r.brouillon or "").strip():
+                continue
+            if a["type"] == a_faire.ECRIRE and not (a.get("valeur") and r.mode):
+                continue
+            garder.append((r, a))
+        ids = {r.entreprise_id for r, _ in garder if r.entreprise_id}
         noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
-        return [{**_vers_dict(r, noms), "message_id": r.message_id} for r in lignes]
+        return [{**_vers_dict(r, noms), "message_id": r.message_id, "type_action": a["type"],
+                 "adresse_action": a.get("valeur", "")} for r, a in garder]
     finally:
         db.close()
 

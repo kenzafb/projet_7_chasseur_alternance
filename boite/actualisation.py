@@ -33,9 +33,14 @@ def resume(r: dict) -> list[str]:
         lignes.append(f"{x['proposees']} candidature(s) faite(s) ailleurs proposée(s) dans « À traiter » "
                       "(rien n'est créé sans ta confirmation)")
     if (d := r.get("brouillons")) is not None:
-        lignes.append(f"Gmail : {d['deposes']} brouillon(s) de réponse déposé(s), à relire et envoyer toi-même")
+        lignes.append(f"Gmail : {d['deposes']} brouillon(s) déposé(s), à relire et envoyer toi-même")
+        if d.get("impossibles"):
+            lignes.append(f"⚠️ {d['impossibles']} brouillon(s) de candidature impossible(s) : profil du mode incomplet")
+    if (c := r.get("constat")) and c.get("fermees"):
+        lignes.append(f"{sum(c['fermees'].values())} action(s) faite(s) dans Gmail, fermée(s)")
     if (g := r.get("rangement")) is not None:
-        lignes.append(f"Gmail : {g.get('ranges', 0)} mail(s) rangé(s) sous un libellé, {g.get('archives', 0)} archivé(s)")
+        lignes.append(f"Gmail : {g.get('ranges', 0)} mail(s) rangé(s) sous un libellé, {g.get('archives', 0)} archivé(s)"
+                      + (f", {g['fermees']} action(s) fermée(s) (archivée(s) par toi)" if g.get("fermees") else ""))
     lignes += [f"⚠️ {a}" for a in r["alertes"]]
     return lignes
 

@@ -219,10 +219,8 @@ export const api = {
   suiviStatut:   (type, id, statut) => post("/api/suivi/statut", { type, id, statut }),
   // Réponses reçues (D229)
   reponses:      (categorie, tousModes) => get(`/api/reponses?categorie=${encodeURIComponent(categorie || "")}${tousModes ? "&tous_modes=true" : ""}`),
-  reponseBrouillon: (id, texte) => post("/api/reponses/brouillon", { id, texte }),
   reponseAnnuler:   (id)        => post("/api/reponses/annuler", { id }),
   reponseRattacher: (id, entreprise_id, mode_candidature) => post("/api/reponses/rattacher", { id, entreprise_id, mode_candidature }),
-  reponseGmail:     (id)        => post("/api/reponses/brouillon_gmail", { id }),
   reponseAction:    (id, index, faite) => post("/api/reponses/action", { id, index, faite }),
   relances:         (tousModes) => get(`/api/relances${tousModes ? "?tous_modes=true" : ""}`),
   relanceBrouillon: (id, texte) => post("/api/relances/brouillon", { id, texte }),
