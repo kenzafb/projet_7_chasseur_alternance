@@ -8,6 +8,7 @@
    carte, filtre « Réponse », « À traiter » et boîte : suivi_reponses.js (D266).
    ============================================================================ */
 import { MODE, api, esc, lienSur, majCompteur } from "./api.js";
+import { AFaire } from "./a_faire.js";
 import { etiquettesAutresModes } from "./spontanees.js";
 import { ReponsesSuivi, carteReponse, deLaCategorie, etiquette } from "./suivi_reponses.js";
 
@@ -130,6 +131,7 @@ export const Candidatures = {
     try { _data = await api.suivi(); } catch (_) { return; }
     ReponsesSuivi.brancher(() => this.charger());
     try { _reponses = await ReponsesSuivi.charger(); } catch (err) { _reponses = []; annoncer(err.message); }
+    try { await AFaire.charger(); } catch (err) { annoncer(err.message); }
     rendre();
     // Compteur du menu : ce qui attend, les candidatures à relancer
     const aRelancer = _data.filter(x => x.statut === "a_relancer").length;

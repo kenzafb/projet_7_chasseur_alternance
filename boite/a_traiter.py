@@ -8,44 +8,28 @@ Candidatures, « À traiter ».
 
 from boite.tri import LIBELLES
 
-ACTIONS_PAR_CATEGORIE = {"positive": "répondre pour convenir d'un moment", "demande_infos": "répondre à la demande",
-                         "redirection": "suivre la redirection"}
-
-
 def _actions_restantes(r) -> list[dict]:
-    return [a for a in r.actions or [] if not a.get("faite")]
+    from boite import a_faire
+    a = a_faire.action(r)
+    return [a] if a and a["etat"] == a_faire.OUVERTE else []
 
 
 def demande_action(r) -> bool:
-    """La réponse (ligne de reponses) demande-t-elle quelque chose de moi ?"""
-    if r.type == "bounce" or (r.type == "humaine" and r.categorie == "refus"):
-        return False
-    if r.etat == "a_trier":
-        return True
-    if r.etat == "repondue":
-        return bool(_actions_restantes(r))
-    if r.type == "humaine" and (r.categorie in ACTIONS_PAR_CATEGORIE or r.statut_apres in ("a_repondre", "entretien")):
-        return True
+    """La réponse (ligne de reponses) demande-t-elle quelque chose de moi ?
+    Une seule action, ouverte ou fermée (D280)."""
     return bool(_actions_restantes(r))
 
 
 def categorie_et_actions(r) -> tuple[str, list[str]]:
     """(catégorie lisible, actions à faire) d'une réponse, pour l'export du
     suivi (D253)."""
+    from boite import a_faire
     if r.etat == "a_trier":
-        categorie, quoi = "à trier à la main", ["choisir la candidature ou la catégorie"]
+        categorie = "à trier à la main"
     else:
         categorie = "réponse automatique" if r.type == "automatique" else LIBELLES.get(r.categorie, "autre")
-        quoi = []
-        if r.type == "humaine" and r.categorie in ACTIONS_PAR_CATEGORIE:
-            quoi.append(ACTIONS_PAR_CATEGORIE[r.categorie] + (" (brouillon prêt)" if r.brouillon else ""))
-        elif r.statut_apres == "a_repondre":
-            quoi.append("à répondre")
+    quoi = []
     for a in _actions_restantes(r):
-        if a["type"] == "adresse":
-            quoi.append(f"adresse de recrutement donnée : {a['valeur']}")
-        elif a["type"] == "lien":
-            quoi.append(f"site carrières : {a['valeur']}")
-        else:
-            quoi.append("site carrières cité sans lien" + (f" ({a['valeur']})" if a["valeur"] else ""))
+        detail = a.get("valeur") or a_faire.DETAILS.get(a["type"], "")
+        quoi.append(a_faire.TYPES[a["type"]] + (f" : {detail}" if detail else ""))
     return categorie, quoi

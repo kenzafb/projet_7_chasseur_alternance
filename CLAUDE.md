@@ -75,10 +75,15 @@ la main. L'envoi programmé se règle dans Paramètres (désactivé par défaut)
 
 ## Étapes
 
-- **En cours** : branche `incertains` (D279) : mails « a pu partir »
-  cherchés dans « Envoyés » par leur Message-ID, remis dans la file s'ils
-  n'y sont pas, boutons « Il est parti » et « Renvoyer ». Ensuite, sans
-  coder : état des lieux du suivi et de Gmail.
+- **En cours** : branche `actions` (D280) : l'application dit quoi faire,
+  Kenza agit dans Gmail, l'application constate. Une action par réponse
+  (répondre, écrire à une autre adresse, postuler, vérifier), fermée au
+  relevé ; libellés « Chasseur/À faire » et un par mode ; brouillons
+  seulement dans Gmail ; notifications et liste « À faire » ; relances dans
+  l'envoi programmé. Passage des libellés : `scripts/passer_libelles.py`,
+  `--appliquer` seulement après validation. Ensuite : refonte de la page de
+  suivi (offres et spontanées séparées, plus de confirmation à la main).
+- **Fait avant** : branche `incertains` (D279), fusionnée.
 - **Avant** : suite de l'envoi programmé, trois branches, une à la fois,
   arrêt pour validation après chacune : `scraper` (D276 : plafond de temps,
   sans les unités sans salarié, faux négatifs), puis `nuit` (verrou IA

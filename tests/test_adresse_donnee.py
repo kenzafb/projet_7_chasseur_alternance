@@ -1,17 +1,17 @@
-"""Adresse de recrutement donnée par l'entreprise dans une réponse (D247) :
-proposée UNE fois à la campagne suivante, mention « adresse donnée par
-l'entreprise » dans « Prêtes », mail en réponse au fil de la candidature
-(In-Reply-To) avec une phrase d'introduction ; jamais après un refus. Faux
-SMTP, fausse horloge, base de test."""
+"""Adresse de recrutement donnée par l'entreprise dans une réponse : depuis
+D280, une action « écrire à une autre adresse » (brouillon dans Gmail),
+plus jamais un envoi de l'application (D247 retiré). Faux SMTP, fausse
+horloge, base de test."""
 
 from email.utils import make_msgid
 
 from sqlalchemy import select
 
 import spontanees.envoi as envoi
+from boite import a_faire
 from database import boite_db
 from database.connexion import SessionLocal
-from database.models import EntrepriseMode, Envoi, EtatAdresse, ReponseMail
+from database.models import EntrepriseMode, ReponseMail
 from tests.test_boite import IL_Y_A_10J, entreprise
 from tests.test_campagne import FausseHorloge, lancer, monde  # noqa: F401
 
@@ -33,67 +33,40 @@ def mode_de(uid, eid, mode="stage"):
         return m
 
 
-def test_reponse_pose_l_adresse_une_fois_jamais_apres_un_refus(monde):
+def _action(uid, eid):
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).filter_by(user_id=uid, entreprise_id=eid).one()
+        return a_faire.action(r)
+
+
+def test_adresse_donnee_devient_une_action_ecrire_jamais_un_envoi(monde):
+    """D280 : l'adresse donnée n'est plus jamais envoyée par l'application (D247
+    retiré) ; l'action « écrire à une autre adresse » laisse un brouillon dans Gmail."""
     eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
-    assert reponse(monde.uid, eid)["proposees_au_fil"] == 1
-    m = mode_de(monde.uid, eid)
-    assert m.adresse_donnee == DONNEE and m.adresse_donnee_reponse_id and m.adresse_donnee_envoyee_le is None
-    assert reponse(monde.uid, eid, adresse="jobs@mc2i.fr")["proposees_au_fil"] == 0     # une seule fois
+    assert reponse(monde.uid, eid)["proposees_au_fil"] == 0
+    a = _action(monde.uid, eid)
+    assert (a["type"], a["valeur"], a["etat"]) == ("ecrire", DONNEE, "ouverte")
+    assert mode_de(monde.uid, eid).adresse_donnee is None and envoi.pretes(monde.uid, "stage") == []
+    assert lancer(monde, validation="auto")["stage"].get("envoyes", 0) == 0 and monde.smtp.messages == []
     refus, _ = entreprise(monde.uid, "Refus", ["rh@refus.fr"])
-    assert reponse(monde.uid, refus, categorie="refus", adresse="recrutement@refus.fr")["proposees_au_fil"] == 0
-    auto, _ = entreprise(monde.uid, "Auto", ["rh@auto.fr"])                              # réponse automatique : oui
-    assert reponse(monde.uid, auto, categorie="", type_="automatique", adresse="jobs@auto.fr")["proposees_au_fil"] == 1
-    fait, _ = entreprise(monde.uid, "Fait", ["rh@fait.fr"])                              # action déjà cochée « faite »
-    assert reponse(monde.uid, fait, adresse="jobs@fait.fr", faite=True)["proposees_au_fil"] == 0
-    with SessionLocal() as db:
-        db.add(EtatAdresse(user_id=monde.uid, email="rh@invalide.fr", etat="invalide"))
-        db.commit()
-    inv, _ = entreprise(monde.uid, "Inv", ["rh@inv.fr"])
-    assert reponse(monde.uid, inv, adresse="rh@invalide.fr")["proposees_au_fil"] == 0
+    reponse(monde.uid, refus, categorie="refus", adresse="recrutement@refus.fr")
+    assert _action(monde.uid, refus) is None                                       # jamais après un refus
+    auto, _ = entreprise(monde.uid, "Auto", ["rh@auto.fr"])
+    reponse(monde.uid, auto, categorie="", type_="automatique", adresse="jobs@auto.fr")
+    assert _action(monde.uid, auto)["type"] == "ecrire"
 
 
-def test_campagne_propose_puis_envoie_au_fil_une_seule_fois(monde):
-    eid, ids = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
-    reponse(monde.uid, eid)
-    assert [(p["nom"], p["adresses"], p["raison"]) for p in envoi.pretes(monde.uid, "stage")] == [
-        ("Mc2i", [DONNEE], "adresse donnée par l'entreprise")]
-    b = lancer(monde, validation="auto")
-    assert b["stage"]["envoyes"] == 1
-    ((_, _, vers, message),) = monde.smtp.messages
-    assert vers == [DONNEE]
-    assert message["In-Reply-To"] == ids["stage"] == message["References"]          # dans le fil de la candidature
-    corps = message.get_body(("plain",)).get_content()
-    assert "Suite à votre réponse, je vous transmets ma candidature." in corps
-    m = mode_de(monde.uid, eid)
-    assert m.adresse_donnee_envoyee_le is not None and DONNEE in m.mail_destinataires
-    assert m.statut_suivi == "envoye" and m.mail_envoye_le.date() == IL_Y_A_10J.date()   # date du 1er envoi gardée
-    with SessionLocal() as db:   # noté comme un envoi : une réponse s'y rattachera
-        assert db.query(Envoi).filter_by(user_id=monde.uid, entreprise_id=eid, origine="adresse_donnee").count() == 1
-    assert envoi.pretes(monde.uid, "stage") == []                                    # plus jamais proposée
-    assert lancer(monde, validation="auto")["stage"].get("envoyes", 0) == 0 and len(monde.smtp.messages) == 1
-
-
-def test_refus_apres_coup_ou_adresse_deja_contactee_rien_ne_part(monde):
+def test_ancienne_proposition_jamais_envoyee(monde):
+    """Une adresse donnée proposée avant D280 (adresse_donnee posée) ne part plus."""
     eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
     reponse(monde.uid, eid)
     with SessionLocal() as db:
-        db.scalars(select(EntrepriseMode).where(EntrepriseMode.entreprise_id == eid)).one().statut_suivi = "refus"
+        m = db.scalars(select(EntrepriseMode).where(EntrepriseMode.entreprise_id == eid)).one()
+        m.adresse_donnee = DONNEE
         db.commit()
     assert envoi.pretes(monde.uid, "stage") == []
-    autre, _ = entreprise(monde.uid, "Autre", ["contact@autre.fr"])
-    reponse(monde.uid, autre, adresse="contact@autre.fr")             # c'est l'adresse déjà écrite
-    assert mode_de(monde.uid, autre).adresse_donnee is None
-
-
-def test_mode_test_ne_note_rien(monde):
-    from database import compte_envoi_db
-    eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
-    reponse(monde.uid, eid)
-    compte_envoi_db.definir_mode_test(monde.uid, True)
     envoi.main(monde.uid, mode="stage", pause=(0, 0))
-    ((_, _, vers, message),) = monde.smtp.messages
-    assert vers == ["ada@gmail.com"] and "Suite à votre réponse" in message.get_body(("plain",)).get_content()
-    assert mode_de(monde.uid, eid).adresse_donnee_envoyee_le is None
+    assert monde.smtp.messages == []
 
 
 def test_intro_apres_la_formule_d_appel():
@@ -102,7 +75,7 @@ def test_intro_apres_la_formule_d_appel():
     assert envoi.avec_intro("Je suis étudiant.").startswith("Suite à votre réponse, je vous transmets ma candidature.\n\n")
 
 
-def test_reponse_rattachee_a_la_main_pose_aussi_l_adresse(monde):
+def test_reponse_rattachee_a_la_main_recalcule_l_action(monde):
     eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
     d = {"message_id": make_msgid(domain="mc2i.fr"), "recu_le": IL_Y_A_10J, "entreprise_id": None, "mode": "",
          "type": "humaine", "categorie": "redirection", "etat": "a_trier", "expediteur": "contact@mc2i.fr",
@@ -111,33 +84,18 @@ def test_reponse_rattachee_a_la_main_pose_aussi_l_adresse(monde):
     boite_db.appliquer(monde.uid, [d])
     with SessionLocal() as db:
         rid = db.query(ReponseMail.id).filter_by(user_id=monde.uid).scalar()
+    assert _action(monde.uid, None)["type"] == "verifier"
     assert boite_db.rattacher_a_la_main(monde.uid, rid, eid, "stage")
-    assert mode_de(monde.uid, eid).adresse_donnee == DONNEE
+    a = _action(monde.uid, eid)
+    assert (a["type"], a["valeur"]) == ("ecrire", DONNEE)
 
 
-# ─── D248 : action « adresse » cochée faite après coup ─────────────────────────
-def _id_reponse(uid, eid):
+def test_ancienne_case_fait_ferme_et_rouvre(monde):
+    eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
+    reponse(monde.uid, eid)
     with SessionLocal() as db:
-        return db.query(ReponseMail.id).filter_by(user_id=uid, entreprise_id=eid).scalar()
-
-
-def test_cocher_fait_retire_la_proposition_decocher_la_remet(monde):
-    eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
-    reponse(monde.uid, eid)
-    rid = _id_reponse(monde.uid, eid)
+        rid = db.query(ReponseMail.id).filter_by(user_id=monde.uid, entreprise_id=eid).scalar()
     assert boite_db.marquer_action(monde.uid, rid, 0, True)
-    assert mode_de(monde.uid, eid).adresse_donnee is None and envoi.pretes(monde.uid, "stage") == []
-    assert lancer(monde, validation="auto")["stage"].get("envoyes", 0) == 0 and monde.smtp.messages == []
-    assert boite_db.marquer_action(monde.uid, rid, 0, False)                # décochée : reproposée
-    assert [p["raison"] for p in envoi.pretes(monde.uid, "stage")] == ["adresse donnée par l'entreprise"]
-
-
-def test_cocher_fait_apres_l_envoi_ne_change_rien(monde):
-    eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
-    reponse(monde.uid, eid)
-    lancer(monde, validation="auto")
-    assert boite_db.marquer_action(monde.uid, _id_reponse(monde.uid, eid), 0, True)
-    m = mode_de(monde.uid, eid)
-    assert m.adresse_donnee == DONNEE and m.adresse_donnee_envoyee_le is not None   # trace de l'envoi gardée
-    assert boite_db.marquer_action(monde.uid, _id_reponse(monde.uid, eid), 0, False)
-    assert envoi.pretes(monde.uid, "stage") == []                                  # jamais deux fois
+    assert (_action(monde.uid, eid)["etat"], _action(monde.uid, eid)["fermee_par"]) == ("fermee", "main")
+    assert boite_db.marquer_action(monde.uid, rid, 0, False) and _action(monde.uid, eid)["etat"] == "ouverte"
+    assert not boite_db.marquer_action(monde.uid, rid, 1, True)

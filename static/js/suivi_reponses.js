@@ -17,12 +17,11 @@ const RAISONS = { inexistante: "adresse inexistante", domaine_introuvable: "doma
   autre: "autre raison", inconnue: "raison inconnue" };
 const STATUTS = { envoye: "Envoyée", a_relancer: "À relancer", relancee: "Relancée", a_repondre: "À répondre",
   entretien: "Entretien", refus: "Refusée", bounce: "Adresse invalide", reponse: "Réponse", acceptee: "Acceptée" };
-const ACTIONS = { lien: "Site carrières", site: "Site carrières cité sans lien", adresse: "Adresse de recrutement donnée" };
+const ACTIONS = { repondre: "Répondre", ecrire: "Écrire à une autre adresse", postuler: "Postuler sur le site", verifier: "Vérifier" };
 const STATS = [["scrapees", "Scrapées"], ["avec_email", "Avec email"], ["contactees", "Contactées"], ["bounces", "Bounces"],
   ["automatiques", "Rép. auto"], ["humaines", "Rép. humaines"], ["redirections", "Redirections"], ["refus", "Refus"],
   ["entretiens", "Entretiens"]];
 
-let _gmail = false;
 let _relances = [];
 let _externes = { propositions: [], existantes: [] };
 const MODES_CAND = ["alternance", "stage", "job"];
@@ -42,8 +41,7 @@ export const etiquette = r => r.type === "humaine" ? (CATEGORIES[r.categorie] ? 
 export const deLaCategorie = (r, categorie) => r.type === "humaine" ? r.categorie === categorie : r.type === categorie;
 
 /* Ce qui attend une action : à trier, action pas faite, brouillon de réponse pas encore répondu */
-const aTraiter = r => r.etat === "a_trier" || (r.actions || []).some(a => !a.faite)
-  || (Boolean(r.brouillon) && r.etat !== "repondue");
+const aTraiter = r => r.etat === "a_trier" || r.action?.etat === "ouverte";
 
 export function carteReponse(r, { avecQui = true } = {}) {
   const tags = [etiquette(r), ETATS[r.etat] ? chip(ETATS[r.etat]) : "", r.mode ? chip([r.mode, "gris"]) : ""].join(" ");
@@ -52,27 +50,21 @@ export function carteReponse(r, { avecQui = true } = {}) {
     ? `<p>Statut : ${esc(STATUTS[r.statut_avant] || r.statut_avant)} → <strong>${esc(STATUTS[r.statut_apres] || r.statut_apres)}</strong></p>` : "";
   const bounce = r.type === "bounce"
     ? `<p>${esc(r.adresse)} : ${esc(RAISONS[r.raison_bounce] || r.raison_bounce)} (${esc(r.code_bounce || "sans code")})</p>` : "";
-  const actions = (r.actions || []).length ? `<ul class="rep-actions">${r.actions.map((a, i) => {
-      const valeur = a.type === "adresse" ? `${esc(a.valeur)} <em>(prochaine adresse visée, rien n'est envoyé)</em>`
-        : /^https?:\/\//i.test(a.valeur || "") ? `<a href="${esc(a.valeur)}" target="_blank" rel="noopener noreferrer">${esc(a.valeur)}</a>` : "";
-      return `<li><label><input type="checkbox" data-action-rep="${r.id}" data-index="${i}" ${a.faite ? "checked" : ""}> fait</label>
-        <span class="${a.faite ? "faite" : ""}">${esc(ACTIONS[a.type] || a.type)} ${valeur ? ": " + valeur : ""}</span></li>`;
-    }).join("")}</ul>` : "";
+  /* Une action (D280), constatée dans Gmail ; la case reste jusqu'à la refonte du suivi */
+  const a = r.action;
+  const valeur = !a ? "" : /^https?:\/\//i.test(a.valeur || "")
+    ? `<a href="${esc(a.valeur)}" target="_blank" rel="noopener noreferrer">${esc(a.valeur)}</a>` : esc(a.valeur || "");
+  const actions = a ? `<ul class="rep-actions"><li><label><input type="checkbox" data-action-rep="${r.id}" data-index="0"
+      ${a.faite ? "checked" : ""}> fait</label>
+      <span class="${a.faite ? "faite" : ""}">${esc(ACTIONS[a.type] || a.type)}${valeur ? " : " + valeur : ""}</span></li></ul>` : "";
   const phrase = r.justification ? `<p class="rep-carte__phrase">« ${esc(r.justification)} »</p>` : "";
   const aTrier = r.etat === "a_trier"
     ? `<p class="rep-carte__note">${esc(r.raison_a_trier)}</p>` + (r.candidats.length ? `<p>Candidatures possibles :
        ${r.candidats.map(c => `<button type="button" class="btn btn--sm" data-rattacher="${r.id}" data-eid="${c.entreprise_id}"
          data-cmode="${esc(c.mode)}">${esc(c.nom)} (${esc(c.mode)})</button>`).join(" ")}</p>` : "") : "";
-  const brouillon = r.brouillon || r.brouillon_note
-    ? `${r.brouillon_note ? `<p class="rep-carte__note">${esc(r.brouillon_note)}</p>` : ""}
-       ${r.brouillon_gmail_le ? `<p class="rep-carte__note">Brouillon déposé dans Gmail le ${esc(r.brouillon_gmail_le)}, dans le fil du mail : relis-le et envoie-le depuis Gmail.</p>` : ""}
-       ${r.brouillon ? `<label>Brouillon de réponse (jamais envoyé seul)
-         <textarea class="rep-carte__brouillon" data-brouillon="${r.id}">${esc(r.brouillon)}</textarea></label>
-       <div class="rep-carte__actions">
-         <button type="button" class="btn btn--sm btn--primary" data-copier="${r.id}">Copier</button>
-         <button type="button" class="btn btn--sm" data-enregistrer="${r.id}">Enregistrer</button>
-         ${_gmail && !r.brouillon_gmail_le ? `<button type="button" class="btn btn--sm" data-gmail="${r.id}">Créer le brouillon dans Gmail</button>` : ""}
-       </div>` : ""}` : "";
+  /* Brouillons : seulement dans Gmail, déposés au relevé, jamais envoyés par l'application (D280) */
+  const brouillon = r.brouillon_gmail_le
+    ? `<p class="rep-carte__note">Brouillon prêt dans Gmail, dans le fil du mail : relis-le et envoie-le depuis Gmail.</p>` : "";
   return `<li class="rep-carte" data-id="${r.id}">
     <p class="rep-carte__tete">${tags} <span>${esc(r.recu_le)}</span></p>
     ${qui}${r.objet ? `<p>Objet : ${esc(r.objet)}</p>` : ""}
@@ -200,7 +192,6 @@ export const ReponsesSuivi = {
   async charger() {
     const tous = Boolean(document.querySelector("[data-a-traiter-tous]")?.checked);
     const [r, rel, ext] = await Promise.all([api.reponses("", tous), api.relances(tous), api.externes()]);
-    _gmail = r.brouillons_gmail;
     _externes = ext;
     rendreATraiter(r.reponses, rel.relances, rel.jours);
     if (document.querySelector("[data-rep-stats-bloc]")?.open) statistiques();
@@ -234,16 +225,7 @@ export const ReponsesSuivi = {
       const b = e.target.closest("button");
       if (!b) return;
       try {
-        if (b.dataset.copier) {
-          await navigator.clipboard.writeText(zoneDe(b, "data-brouillon").value);
-          message("Brouillon copié.");
-        } else if (b.dataset.enregistrer) {
-          await api.reponseBrouillon(Number(b.dataset.enregistrer), zoneDe(b, "data-brouillon").value);
-          message("Brouillon enregistré.");
-        } else if (b.dataset.gmail) {
-          const r = await api.reponseGmail(Number(b.dataset.gmail));
-          message(`Brouillon déposé dans ${r.dossier}. Il n'est pas envoyé.`);
-        } else if (b.dataset.annulerRep) {
+        if (b.dataset.annulerRep) {
           message((await api.reponseAnnuler(Number(b.dataset.annulerRep))).message);
           recharger();
         } else if (b.dataset.relanceEnvoyer) {

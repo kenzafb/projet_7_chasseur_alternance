@@ -5,6 +5,7 @@
 <p class="auth__sous">Connecte-toi pour retrouver ta recherche.</p>
 
 {% if erreur %}<p class="auth__erreur" role="alert">{{ erreur }}</p>{% endif %}
+{% if info %}<p class="auth__erreur" role="status">{{ info }}</p>{% endif %}
 
 <form method="post" action="/login">
   <label class="auth__champ">

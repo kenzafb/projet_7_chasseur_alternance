@@ -236,6 +236,8 @@ class FauxServeurImap:
             libelles = " ".join(x if x.startswith("\\") else '"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"'
                                 for x in m.get("libelles", []))
             parties.append(f"X-GM-LABELS ({libelles})")
+        if "X-GM-THRID" in e:          # conversation : celle du premier mail du fil (D280)
+            parties.append(f"X-GM-THRID {m.get('fil') or 1000 + m['uid']}")
         if litteral is not None:
             nom = section.group(0).replace(".PEEK", "")
             tete = f"* {numero} FETCH ({' '.join(parties)} {nom} {{{len(litteral)}}}".encode()

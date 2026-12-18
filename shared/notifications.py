@@ -27,7 +27,7 @@ TYPES = {
     "liste_prete": "Liste prête à valider",
     "rappel": "Rappel si la liste attend encore (mi-plage)",
     "envoi_termine": "Envoi terminé",
-    "reponse_action": "Réponse qui demande une action",
+    "reponse_action": "Actions à faire (nouvelles, rappel de 18 h)",
     "offre_seuil": "Offre au-dessus du seuil",
 }
 ESSAI = "essai"      # jamais coupé : c'est la personne qui le demande

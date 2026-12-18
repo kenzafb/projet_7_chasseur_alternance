@@ -31,6 +31,11 @@ from shared.erreurs import ErreurUtilisateur
 
 STATUTS_RELANCABLES = ("envoye", "a_relancer")
 PROPOSEE, ENVOYEE, IGNOREE = "proposee", "envoyee", "ignoree"
+INCERTAINE = "incertaine"     # envoi programmé coupé pendant l'envoi (D280) : a pu partir, jamais renvoyée
+
+
+class PlafondAtteint(ErreurUtilisateur):
+    """Plafond de mails du jour du compte atteint : la relance attend demain."""
 _MODES_TEXTE = {"alternance": "alternance", "stage": "stage", "job": "emploi"}
 
 
@@ -192,6 +197,62 @@ def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = T
 
 
 # ─── Interface ────────────────────────────────────────────────────────────────
+def a_programmer(user_id: int, mode: str) -> list[dict]:
+    """Relances du mode pour la liste de l'envoi programmé (D280) : proposées,
+    brouillon écrit, candidature encore relançable et aucune réponse reçue
+    (une par entreprise, jamais après une réponse : eligibles). Éléments de
+    la liste du jour : {"id": "r<id>", "relance", "entreprise_id", "nom", "adresses"}."""
+    with SessionLocal() as db:
+        out = []
+        for rel, e in (db.query(Relance, Entreprise).join(Entreprise, Entreprise.id == Relance.entreprise_id)
+                       .filter(Relance.user_id == user_id, Relance.mode == mode, Relance.etat == PROPOSEE)
+                       .order_by(Relance.propose_le)):
+            m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=e.id, mode=mode).first()
+            if not (rel.brouillon or "").strip() or m is None or (m.statut_suivi or "envoye") not in STATUTS_RELANCABLES:
+                continue
+            if bloquee_par_reponse(db, user_id, e.id):
+                continue
+            out.append({"id": f"r{rel.id}", "relance": rel.id, "entreprise_id": e.id,
+                        "nom": (e.nom_commercial or e.nom or "?")[:50], "adresses": [rel.destinataire]})
+        return out
+
+
+def envoyer_programmee(user_id: int, relance_id: int) -> str:
+    """Envoi programmé d'une relance validée (D280), avec son brouillon.
+    Mode essai du compte : elle part vers ma propre adresse et rien n'est
+    noté (relances.envoyer) ; elle reste proposée.
+    Issue : "envoye", "incertain" (connexion coupée pendant l'envoi : notée
+    incertaine, comptée dans le plafond, jamais renvoyée), "ecarte" (plus
+    lieu d'être). Lève PlafondAtteint, ou smtp.ErreurSmtp (passagère avant
+    l'envoi : à reprendre ; définitive : échec)."""
+    from database.compte_envoi_db import reserver_envoi
+    from shared import smtp
+    from shared.compte_envoi import _compte_complet
+    essai = bool(_compte_complet(user_id).get("mode_test"))   # mode essai : jamais notée faite, ni incertaine
+    with SessionLocal() as db:
+        rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id).first()
+        texte = rel.brouillon if rel is not None else ""
+    try:
+        envoyer(user_id, relance_id, texte)
+    except PlafondAtteint:
+        raise
+    except ErreurUtilisateur:
+        return "ecarte"
+    except smtp.ErreurSmtp as e:
+        if not (e.passagere and e.etape == "envoi"):
+            raise
+        if essai:
+            return "incertain"
+        reserver_envoi(user_id, config.PLAFOND_ENVOIS_JOUR)          # il a pu partir : compté
+        with SessionLocal() as db:
+            rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id).first()
+            if rel is not None and rel.etat == PROPOSEE:
+                rel.etat = INCERTAINE
+                db.commit()
+        return "incertain"
+    return "envoye"
+
+
 def lire(user_id: int, mode: str | None = None) -> list[dict]:
     db = SessionLocal()
     try:
@@ -281,7 +342,7 @@ def envoyer(user_id: int, relance_id: int, texte: str) -> dict:
     vers = [compte["adresse"]] if test else [destinataire]
     jour = reserver_envoi(user_id, config.PLAFOND_ENVOIS_JOUR)
     if jour is None:
-        raise ErreurUtilisateur("Plafond de mails du jour atteint : relance à envoyer demain.")
+        raise PlafondAtteint("Plafond de mails du jour atteint : relance à envoyer demain.")
     message = smtp.construire_message(compte, vers, objet_test(objet, [destinataire]) if test else objet, texte)
     if cite:   # dans le fil de la candidature
         message["In-Reply-To"] = message["References"] = cite

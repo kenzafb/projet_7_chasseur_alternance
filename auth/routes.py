@@ -38,9 +38,15 @@ templates.env.globals.update(statique=url_statique)
 
 
 # ─── Connexion ────────────────────────────────────────────────────────────────
+SESSION_EXPIREE = ("Session expirée : ta dernière action n'a pas été enregistrée. "
+                   "Reconnecte-toi, puis refais-la.")
+
+
 @router.get("/login")
 def page_login(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"erreur": None})
+    # ?expiree=1 : l'interface a reçu un 401 pendant une action (D280, static/js/api.js)
+    info = SESSION_EXPIREE if request.query_params.get("expiree") == "1" else None
+    return templates.TemplateResponse(request, "login.html", {"erreur": None, "info": info})
 
 
 @router.post("/login")

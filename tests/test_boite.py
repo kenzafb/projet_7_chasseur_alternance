@@ -10,7 +10,6 @@ from email.utils import format_datetime, make_msgid
 import pytest
 from sqlalchemy import select
 
-from boite import imap as imap_mod
 from boite import mail as mail_mod
 from boite.imap import CommandeInterdite, Lecture
 from boite.releve import relever
@@ -536,25 +535,6 @@ def test_envoi_reel_sans_marqueur_d_essai(utilisateur, smtp_simule):
 
 
 # ─── Brouillon Gmail, interface ───────────────────────────────────────────────
-def test_brouillon_gmail_coupe_par_defaut_puis_append(boite, monkeypatch):
-    uid, serveur, _ = boite
-    from boite import brouillons
-    eid, ids = entreprise(uid, "Delta", ["jobs@delta.fr"])
-    serveur.ajouter(mail("jobs@delta.fr", "Re", "Pouvons-nous convenir d'un entretien jeudi ?", repond_a=ids["stage"]))
-    boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
-    (rep,) = boite_db.lire_reponses(uid)
-    serveur.commandes.clear()
-    with pytest.raises(CommandeInterdite):
-        brouillons.deposer(uid, rep["id"], fabrique=serveur.fabrique)
-    assert serveur.commandes == []                 # aucune connexion
-    monkeypatch.setenv("BOITE_BROUILLONS_GMAIL", "true")
-    brouillons.deposer(uid, rep["id"], fabrique=serveur.fabrique)
-    assert "APPEND" in serveur.noms() and "UID STORE" not in serveur.noms()
-    from tests.faux_imap import BROUILLONS
-    (b,) = serveur.dossiers[BROUILLONS]
-    assert b"In-Reply-To" in b["octets"] and "\\Draft" in b["drapeaux"]
-
-
 def test_onglet_reponses_filtres_brouillon_et_annuler(boite):
     uid, serveur, _ = boite
     eid, ids = entreprise(uid, "Delta", ["jobs@delta.fr"])
@@ -569,8 +549,6 @@ def test_onglet_reponses_filtres_brouillon_et_annuler(boite):
     client.mode = "job"
     assert client.get("/api/reponses").json()["reponses"] == []
     assert len(client.get("/api/reponses", params={"tous_modes": "true"}).json()["reponses"]) == 1
-    assert client.post("/api/reponses/brouillon", json={"id": rep["id"], "texte": "Modifié"}).json()["ok"]
-    assert client.post("/api/reponses/brouillon_gmail", json={"id": rep["id"]}).status_code == 403
     assert client.post("/api/reponses/annuler", json={"id": rep["id"]}).json()["ok"]
     assert statut(uid, eid) == "envoye"
 

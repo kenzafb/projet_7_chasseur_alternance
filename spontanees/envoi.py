@@ -269,8 +269,9 @@ def envoyable(e) -> bool:
     non validés ne partent jamais automatiquement (décision D15)."""
     if not emails_valides(e):
         return False
-    return not e.get("mail_envoye") or ((a_renvoyer(e) or a_envoyer_a_l_adresse_donnee(e))
-                                        and bool(adresses_nouvelles(e, set())))
+    # Adresse donnée dans une réponse (D247) : plus jamais envoyée par l'application (D280),
+    # l'action « écrire à une autre adresse » laisse un brouillon dans Gmail
+    return not e.get("mail_envoye") or (a_renvoyer(e) and bool(adresses_nouvelles(e, set())))
 
 
 def compter_a_envoyer(user_id, mode) -> int:

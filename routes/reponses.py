@@ -2,7 +2,7 @@
 routes/reponses.py
 ==================
 Réponses (D229), affichées dans le suivi des candidatures (D266) : réponses rattachées aux candidatures spontanées,
-filtres par catégorie et par mode, brouillon modifiable, annulation d'un
+filtres par catégorie et par mode, brouillons seulement dans Gmail (D280), annulation d'un
 changement, rattachement à la main d'une réponse à trier, dépôt du
 brouillon dans Gmail (coupé par défaut).
 """
@@ -52,15 +52,6 @@ def api_reponses(user: User = Depends(utilisateur_requis), mode: str = Depends(m
             "brouillons_gmail": config.brouillons_gmail_actifs()}
 
 
-@router.post("/api/reponses/brouillon")
-def api_reponses_brouillon(body: Brouillon, user: User = Depends(utilisateur_requis),
-        _mode: str = Depends(mode_requis)):
-    from database.boite_db import modifier_brouillon
-    if not modifier_brouillon(user.id, body.id, body.texte):
-        return JSONResponse({"erreur": "Réponse introuvable"}, status_code=404)
-    return {"ok": True}
-
-
 @router.post("/api/reponses/annuler")
 def api_reponses_annuler(body: ReponseId, user: User = Depends(utilisateur_requis),
         _mode: str = Depends(mode_requis)):
@@ -87,19 +78,19 @@ def api_reponses_rattacher(body: Rattachement, user: User = Depends(utilisateur_
     return {"ok": True}
 
 
-@router.post("/api/reponses/brouillon_gmail")
-def api_reponses_brouillon_gmail(body: ReponseId, user: User = Depends(utilisateur_requis),
-        _mode: str = Depends(mode_requis)):
-    from boite.brouillons import deposer
-    from boite.imap import CommandeInterdite, ErreurImap
-    from shared.erreurs import ErreurUtilisateur
-    try:
-        dossier = deposer(user.id, body.id)
-    except CommandeInterdite as e:
-        return JSONResponse({"erreur": str(e)}, status_code=403)
-    except (ErreurImap, ErreurUtilisateur) as e:
-        return JSONResponse({"erreur": str(e)}, status_code=400)
-    return {"ok": True, "dossier": dossier}
+# ─── Liste « À faire » (D280) ─────────────────────────────────────────────────
+@router.get("/api/actions")
+def api_actions(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis),
+                tous_modes: bool = Query(False)):
+    """Une ligne par action ouverte et ses liens vers Gmail ; rien à confirmer ici."""
+    from boite.a_faire import liens_gmail
+    from database.boite_db import actions_ouvertes
+    from database.compte_envoi_db import lire_compte
+    adresse = (lire_compte(user.id) or {}).get("adresse", "")
+    lignes = actions_ouvertes(user.id, None if tous_modes else mode)
+    return {"actions": [{**{k: a[k] for k in ("id", "type", "libelle", "detail", "valeur", "entreprise", "mode",
+                                               "recu_le", "objet")},
+                         "gmail": liens_gmail(adresse, a["fil"], a["message_id"])} for a in lignes]}
 
 
 # ─── Relances (D238) ──────────────────────────────────────────────────────────

@@ -392,6 +392,20 @@ def _envoyer_un_mail(user_id: int, mode: str, autorises: dict, log) -> dict:
     return envoi.main(user_id, limite=1, mode=mode, autorises=autorises, pause=(0, 0), log_fn=log)
 
 
+RELANCES_PAR_JOUR = 10        # relances programmées par compte et par jour, tous modes (D280)
+
+
+def _relancer(user_id: int, relance_id: int) -> str:
+    from boite import relances
+    return relances.envoyer_programmee(user_id, relance_id)
+
+
+def relances_pretes(user_id: int, mode: str) -> list[dict]:
+    """Relances proposées du mode, à valider avec la liste du jour (D280)."""
+    from boite import relances
+    return relances.a_programmer(user_id, mode)
+
+
 def _en_ligne() -> bool:
     from shared import reseau
     return reseau.en_ligne()
@@ -405,12 +419,15 @@ def _notifier(user_id: int, notif) -> None:
 class Programmation:
     """Avance les journées d'envoi. Tout est remplaçable pour les tests :
     envoyer(user_id, mode, autorises, log) -> bilan de spontanees.envoi.main ;
-    en_ligne() ; notifier(user_id, Notification) ; alea(a, b) ; journal(texte) ;
+    relancer(user_id, relance_id) -> issue (boite.relances.envoyer_programmee) ;
+    relances(user_id, mode) -> relances à valider (relances_pretes) ; en_ligne() ; notifier(user_id, Notification) ; alea(a, b) ; journal(texte) ;
     essai(user_id) : le compte d'envoi est-il en mode essai."""
 
     def __init__(self, *, envoyer=_envoyer_un_mail, en_ligne=_en_ligne, notifier=_notifier,
-                 alea=random.uniform, journal=print, essai=_mode_essai):
+                 alea=random.uniform, journal=print, essai=_mode_essai, relancer=_relancer, relances=None):
         self.envoyer, self.en_ligne, self.notifier = envoyer, en_ligne, notifier
+        self.relancer = relancer
+        self.relances = relances or (lambda user_id, mode: relances_pretes(user_id, mode))
         self.alea, self.journal, self.essai = alea, journal, essai
 
     # ─── Recherche de la nuit ────────────────────────────────────────────────
@@ -565,7 +582,8 @@ class Programmation:
         essai = self.essai(j.user_id)
         rep = reportes(j.user_id, j.mode, j.jour, essai, r["objectif"])
         nouvelles = self._nouvelles(j.user_id, j.mode, [x["id"] for x in rep], r["objectif"] - len(rep))
-        n = len(rep) + len(nouvelles)
+        relances = self.relances(j.user_id, j.mode) if r["prevenir"] else []    # à cocher : jamais d'office
+        n = len(rep) + len(nouvelles) + len(relances)
         debut, fin = plage(r, j.jour)
         if rep:
             from database.dates import maintenant_utc
@@ -575,13 +593,15 @@ class Programmation:
         else:
             maj(j.id, etat="prete" if n else "vide", pretes=n)
         j = journee(j.user_id, j.mode, j.jour)
-        if nouvelles and r["prevenir"]:
+        if (nouvelles or relances) and r["prevenir"]:
             deja = (f"{_pluriel(len(rep), 'mail déjà validé partira', 'mails déjà validés partiront')} à partir de "
                     f"{heure_lisible(debut)} ; " if rep else "")
+            quoi = " et ".join(x for x in (_pluriel(len(nouvelles), 'entreprise prête', 'entreprises prêtes')
+                                            if nouvelles else "", _pluriel(len(relances), 'relance', 'relances')
+                                            if relances else "") if x)
             self._notifier_une_fois(j, "liste_prete", "Liste à valider" + self._essai_titre(j.user_id),
-                                    deja + f"{_pluriel(len(nouvelles), 'entreprise prête', 'entreprises prêtes')} en "
-                                    f"{nom_mode(j.mode)}, à valider avant {heure_lisible(fin)}.", f"/{j.mode}#spontanees",
-                                    quand)
+                                    deja + f"{quoi} en {nom_mode(j.mode)}, à valider avant {heure_lisible(fin)}.",
+                                    f"/{j.mode}#spontanees", quand)
         return journee(j.user_id, j.mode, j.jour)
 
     @staticmethod
@@ -594,27 +614,48 @@ class Programmation:
 
     def a_valider(self, j: Journee, r: dict) -> list[dict]:
         """Ce qui attend la validation dans la journée (interface, D278)."""
-        validees = [x for x in j.liste if x.get("valide", True)]
+        validees = [x for x in j.liste if x.get("valide", True) and not x.get("relance")]
         return self._nouvelles(j.user_id, j.mode, [x["id"] for x in validees], r["objectif"] - len(validees))
 
-    def _valider(self, j: Journee, r: dict, quand: datetime, ids=None) -> Journee:
+    def relances_a_valider(self, j: Journee | None, user_id: int, mode: str) -> list[dict]:
+        """Relances pas encore dans la liste du jour (bloc à part, D280)."""
+        deja = {x["id"] for x in j.liste if x.get("valide", True)} if j else set()
+        return [x for x in self.relances(user_id, mode) if x["id"] not in deja]
+
+    def relances_du_jour(self, user_id: int, jour: date) -> int:
+        """Relances déjà validées ce jour-là, tous modes du compte."""
+        return sum(1 for autre in journees_du_jour(user_id, jour) for x in autre.liste
+                   if x.get("relance") and x.get("valide", True))
+
+    def _valider(self, j: Journee, r: dict, quand: datetime, ids=None, relances=None) -> Journee:
         """Valide les nouvelles entreprises (ou la sélection cochée) ; les mails
         déjà validés restent, en tête. Chaque mail note le mode d'envoi de sa
         validation : validé en essai, il ne partira jamais en réel (D278)."""
         essai = self.essai(j.user_id)
         gardes = [x for x in j.liste if x.get("valide", True)]
         tout = self._nouvelles(j.user_id, j.mode, [x["id"] for x in gardes], 10_000)
+        # Relances (D280) : seulement celles cochées (jamais d'office), RELANCES_PAR_JOUR au plus,
+        # dans un bloc à part, comptées dans le plafond
+        cochees = set(relances or ())
+        relances = [x for x in self.relances_a_valider(j, j.user_id, j.mode) if x["relance"] in cochees]
+        if cochees and not relances:
+            raise ErreurUtilisateur("Aucune des relances cochées n'est encore à envoyer dans ce mode.")
+        place = RELANCES_PAR_JOUR - self.relances_du_jour(j.user_id, j.jour)
+        if len(relances) > place:
+            raise ErreurUtilisateur(f"{RELANCES_PAR_JOUR} relances par jour au plus : il en reste {max(place, 0)} "
+                                    "à cocher aujourd'hui.")
         if ids is not None:
             choisies = set(ids)
             nouvelles = [x for x in tout if x["id"] in choisies]
             if not nouvelles:
                 raise ErreurUtilisateur("Aucune des entreprises cochées n'est encore prête dans ce mode.")
         else:
-            nouvelles = tout[:max(0, r["objectif"] - len(gardes))]
-        if not nouvelles and j.etat == "validee":
+            nouvelles = tout[:max(0, r["objectif"] - len([x for x in gardes if not x.get("relance")]))]
+        if not nouvelles and not relances and j.etat == "validee":
             return j                        # rien de nouveau : la liste et son rythme restent
-        liste = gardes + [{"id": x["id"], "adresses": x["adresses"], "valide": True, "essai": essai}
-                          for x in nouvelles]
+        liste = gardes + [{"id": x["id"], "relance": x["relance"], "entreprise_id": x["entreprise_id"],
+                           "adresses": x["adresses"], "valide": True, "essai": essai} for x in relances]
+        liste += [{"id": x["id"], "adresses": x["adresses"], "valide": True, "essai": essai} for x in nouvelles]
         liste = liste[:config.PLAFOND_ENVOIS_JOUR]
         if not [x for x in liste if x["id"] not in set(j.faits)]:
             if j.etat != "validee":
@@ -624,7 +665,8 @@ class Programmation:
         from database.dates import maintenant_utc
         # Heure du premier mail : au tour suivant, dans le rythme commun du compte (D278)
         maj(j.id, etat="validee", liste=liste, valide_le=maintenant_utc(), prochain_le=None)
-        self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : {len(nouvelles)} entreprise(s) validée(s)"
+        self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : {len(nouvelles)} entreprise(s)"
+                     f"{f' et {len(relances)} relance(s)' if relances else ''} validée(s)"
                      f"{' en mode essai' if essai else ''}, {len(liste) - len(j.faits)} à envoyer de "
                      f"{heure_lisible(max(quand, debut))} à {heure_lisible(fin)}.")
         return journee(j.user_id, j.mode, j.jour)
@@ -642,6 +684,8 @@ class Programmation:
         x = j.restants[0]
         if controle := self._controle(j, x, quand):
             return controle
+        if x.get("relance"):
+            return self._envoyer_relance(j, x, quand)
         verrou = Verrou(nom_pipeline(SPONTANEES, j.user_id))
         if not verrou.prendre():
             return "attendre"               # recherche ou envoi dans l'interface : minute suivante
@@ -666,12 +710,7 @@ class Programmation:
             self._terminer(journee(j.user_id, j.mode, j.jour), quand, arret=True)
             return "fin"
         if bilan.get("arret") == "plafond":
-            maj(j.id, note=f"plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint")
-            for autre in journees_du_jour(j.user_id, j.jour):      # le plafond est celui du compte
-                if autre.etat == "validee":
-                    maj(autre.id, note=f"plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint")
-                    self._terminer(journee(autre.user_id, autre.mode, autre.jour), quand)
-            return "fin"
+            return self._plafond(j, quand)
         issue = ("envoye" if bilan.get("envoyes") else "incertain" if bilan.get("incertains")
                  else "echec" if bilan.get("echecs") else "ecarte")
         trace = {"issue": issue, "le": quand.astimezone(UTC).isoformat()}
@@ -680,6 +719,38 @@ class Programmation:
         liste = [{**y, **trace} if y["id"] == x["id"] else y for y in j.liste]
         maj(j.id, liste=liste, faits=j.faits + [x["id"]], envoyes=j.envoyes + bilan.get("envoyes", 0),
             echecs=j.echecs + bilan.get("echecs", 0))
+        j = journee(j.user_id, j.mode, j.jour)
+        if not j.restants:
+            self._terminer(j, quand)
+        return "fait"
+
+    def _plafond(self, j: Journee, quand: datetime) -> str:
+        maj(j.id, note=f"plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint")
+        for autre in journees_du_jour(j.user_id, j.jour):      # le plafond est celui du compte
+            if autre.etat == "validee":
+                maj(autre.id, note=f"plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint")
+                self._terminer(journee(autre.user_id, autre.mode, autre.jour), quand)
+        return "fin"
+
+    def _envoyer_relance(self, j: Journee, x: dict, quand: datetime) -> str:
+        """Une relance validée (D280), revérifiée juste avant par
+        relances.envoyer (statut, réponse reçue entre-temps, adresse)."""
+        from boite.relances import PlafondAtteint
+        from shared import smtp
+        try:
+            issue = self.relancer(j.user_id, x["relance"])
+        except PlafondAtteint:
+            return self._plafond(j, quand)
+        except smtp.ErreurSmtp as e:
+            if e.passagere:
+                self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : relance : {e} ; nouvel essai dans 30 min.")
+                return "reprise"
+            issue = "echec"
+            self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : relance en échec : {e}")
+        trace = {"issue": {"incertain": "incertaine"}.get(issue, issue), "le": quand.astimezone(UTC).isoformat()}
+        liste = [{**y, **trace} if y["id"] == x["id"] else y for y in j.liste]
+        maj(j.id, liste=liste, faits=j.faits + [x["id"]], envoyes=j.envoyes + (issue == "envoye"),
+            echecs=j.echecs + (issue == "echec"))
         j = journee(j.user_id, j.mode, j.jour)
         if not j.restants:
             self._terminer(j, quand)
@@ -705,6 +776,8 @@ class Programmation:
                                         f"de nouveau pour l'envoi réel, avant {heure_lisible(fin)}.",
                                         f"/{j.mode}#spontanees", quand)
             return "attendre"
+        if x.get("relance"):
+            return ""                       # revérifiée par relances.envoyer, juste avant le mail
         p = next((p for p in pretes(j.user_id, j.mode) if p["id"] == x["id"]), None)
         if p is None or not set(x["adresses"]) <= set(p["adresses"]):
             raison = "déjà contactée entre-temps" if p is None else "adresse qui n'est plus valable"
@@ -812,18 +885,19 @@ class Programmation:
             j = journee(uid, mode, jour)
             if j is None or j.etat not in ("prete", "validee") or "liste_prete" in j.notifiees:
                 continue
-            n = len(self.a_valider(j, r))
-            if not n:
+            n, k = len(self.a_valider(j, r)), len(self.relances_a_valider(j, uid, mode))
+            if not n and not k:
                 continue
             _, fin = plage(r, jour)
             maj(j.id, notifiees=j.notifiees + ["liste_prete"])
-            lignes.append(("liste_prete", f"{nom_mode(mode).capitalize()} : "
-                           f"{_pluriel(n, 'entreprise', 'entreprises')} à valider avant {heure_lisible(fin)}.",
-                           f"/{mode}#spontanees"))
+            quoi = " et ".join(x for x in (_pluriel(n, 'entreprise', 'entreprises') if n else "",
+                                            _pluriel(k, 'relance', 'relances') if k else "") if x)
+            lignes.append(("liste_prete", f"{nom_mode(mode).capitalize()} : {quoi} à valider avant "
+                           f"{heure_lisible(fin)}.", f"/{mode}#spontanees"))
         return lignes
 
     # ─── Interface ───────────────────────────────────────────────────────────
-    def valider(self, user_id: int, mode: str, quand: datetime, ids=None) -> Journee:
+    def valider(self, user_id: int, mode: str, quand: datetime, ids=None, relances=None) -> Journee:
         """« Valider la liste du jour » (ou la sélection cochée)."""
         r = lire(user_id, mode)
         if not r["actif"]:
@@ -831,12 +905,13 @@ class Programmation:
         jour = jour_local(quand)
         _, fin = plage(r, jour)
         j = journee(user_id, mode, jour)
-        if j is None or j.etat not in ("prete", "validee") or (j.etat == "validee" and not self.a_valider(j, r)):
+        if j is None or j.etat not in ("prete", "validee") or (
+                j.etat == "validee" and not self.a_valider(j, r) and not self.relances_a_valider(j, user_id, mode)):
             raise ErreurUtilisateur("Aucune liste du jour n'attend de validation dans ce mode.")
         if quand >= fin:
             raise ErreurUtilisateur(f"La plage d'envoi est finie ({heure_lisible(fin)}) : la liste reste prête "
                                     "pour le prochain jour d'envoi.")
-        return self._valider(j, r, quand, ids)
+        return self._valider(j, r, quand, ids, relances)
 
     def annuler(self, user_id: int, mode: str, quand: datetime) -> Journee:
         """« Ne rien envoyer aujourd'hui » : ce qui n'est pas parti reste prêt."""
@@ -852,7 +927,8 @@ def _comptes(j: Journee) -> dict:
     valides = [x for x in j.liste if x.get("valide", True)]
     issues = [x.get("issue") for x in valides]
     return {"total": sum(1 for i in issues if i != "ecarte"), "envoyes": issues.count("envoye"),
-            "incertains": issues.count("incertain"), "ecartes": issues.count("ecarte")}
+            "incertains": issues.count("incertain"), "ecartes": issues.count("ecarte"),
+            "relances_incertaines": issues.count("incertaine")}
 
 
 def texte_envoi(j: Journee, r: dict, quand: datetime, essai: bool) -> tuple[str, str]:
@@ -866,6 +942,9 @@ def texte_envoi(j: Journee, r: dict, quand: datetime, essai: bool) -> tuple[str,
     debut, fin = plage(r, j.jour)
     incertains = (f" {_pluriel(c['incertains'], 'mail a pu partir', 'mails ont pu partir')} pendant une coupure "
                   "(cherchés dans tes messages envoyés)." if c["incertains"] else "")
+    if c["relances_incertaines"]:
+        incertains += (f" {_pluriel(c['relances_incertaines'], 'relance a pu partir', 'relances ont pu partir')} "
+                       "pendant une coupure : vérifie dans tes messages envoyés, elle ne sera pas renvoyée.")
     envoyes = f"{_pluriel(n, 'mail envoyé', 'mails envoyés')} sur {total}."
     if j.etat == "validee":
         if j.note == PAUSE_CONNEXION:
@@ -918,24 +997,31 @@ def resume(user_id: int, mode: str, quand: datetime | None = None) -> dict:
         return out
     essai = _mode_essai(user_id)
     out["mode_essai"] = essai
+    prog = Programmation(essai=lambda _u: essai)
+    # Relances à valider avec la liste (D280) : bloc à part, comptées dans le plafond
+    relances = prog.relances_a_valider(j, user_id, mode) if j and j.etat in ("prete", "validee") else []
+    out["relances"] = [{"id": x["relance"], "nom": x["nom"], "adresse": x["adresses"][0]} for x in relances]
+    out["relances_max"] = max(0, RELANCES_PAR_JOUR - prog.relances_du_jour(user_id, jour))
+    en_plus = f" et {_pluriel(len(relances), 'relance à cocher', 'relances à cocher')}" if relances else ""
     if j and j.etat in ("validee", "terminee"):
         texte, etat_envoi = texte_envoi(j, r, quand, essai)
         out.update(en_cours=j.etat == "validee", etat_envoi=etat_envoi, total=_comptes(j)["total"],
                    envoyes=_comptes(j)["envoyes"])
-        if j.etat == "validee" and (nouvelles := Programmation(essai=lambda _u: essai).a_valider(j, r)) \
-                and r["prevenir"] and quand < fin:
+        nouvelles = prog.a_valider(j, r) if j.etat == "validee" else []
+        if j.etat == "validee" and (nouvelles or relances) and r["prevenir"] and quand < fin:
             out.update(a_valider=True, nombre=len(nouvelles), fin=heure_lisible(fin))
-            texte += f" {_pluriel(len(nouvelles), 'nouvelle entreprise', 'nouvelles entreprises')} à valider " \
-                     f"avant {heure_parlee(fin)}."
+            quoi = (_pluriel(len(nouvelles), 'nouvelle entreprise', 'nouvelles entreprises') + en_plus if nouvelles
+                    else _pluriel(len(relances), 'relance à cocher', 'relances à cocher'))
+            texte += f" {quoi} à valider avant {heure_parlee(fin)}."
         out["texte"] = ("Mode essai : les mails partent vers ton adresse. " if essai else "") + texte
         return out
     if j and j.etat == "prete" and quand < fin:
         n = min(n_pretes, r["objectif"])
         if r["prevenir"]:
             out.update(a_valider=True, nombre=n, fin=heure_lisible(fin))
-            out["texte"] = f"{_pluriel(n, 'mail prêt', 'mails prêts')}, à valider avant {heure_lisible(fin)}."
+            out["texte"] = f"{_pluriel(n, 'mail prêt', 'mails prêts')}{en_plus}, à valider avant {heure_lisible(fin)}."
         else:
-            out["texte"] = f"{_pluriel(n, 'mail prêt', 'mails prêts')}, envoi à partir de {heure_lisible(debut)}."
+            out["texte"] = f"{_pluriel(n, 'mail prêt', 'mails prêts')}{en_plus}, envoi à partir de {heure_lisible(debut)}."
         return out
     if j and j.etat == "recherche" and quand < debut:
         out["texte"] = (f"Recherche en cours jusqu'à {heure_lisible(debut)} ; "

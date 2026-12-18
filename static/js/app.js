@@ -46,7 +46,8 @@ const PAGES_VALIDES = ["accueil", "offres", "candidatures", "spontanees", "profi
 function pageDeLAncre() {
   const ancre = location.hash.replace("#", "");
   // « reponses » : ancien onglet fondu dans le suivi (D266)
-  const page = ["spontanees-suivi", "reponses"].includes(ancre) ? "candidatures" : ancre;
+  // « a-faire » : liste « À faire » en tête du suivi (D280, lien des notifications)
+  const page = ["spontanees-suivi", "reponses", "a-faire"].includes(ancre) ? "candidatures" : ancre;
   // Ma lettre sans offre ouverte (page rechargée) : retour aux offres
   if (page === "lettre" && !Lettre.id()) return "offres";
   return PAGES_VALIDES.includes(page) ? page : "accueil";
@@ -61,6 +62,7 @@ function naviguer(page) {
 
 /* ── Navigation ──────────────────────────────────────────────────────────── */
 function aller(page, { focus = false } = {}) {
+  const versAFaire = location.hash === "#a-faire";     // notification « actions à faire » (D280)
   pageCourante = page;
   // Mémorise la page dans l'URL (pour la retrouver après actualisation)
   if (location.hash !== "#" + page) {
@@ -99,6 +101,7 @@ function aller(page, { focus = false } = {}) {
   // Page choisie dans le menu : le lecteur d'écran repart du contenu
   if (focus) (page === "lettre" ? document.getElementById("lettre-titre")
     : document.getElementById("contenu")).focus({ preventScroll: true });
+  if (versAFaire) document.getElementById("a-faire")?.scrollIntoView({ block: "start" });
 }
 
 /* ── Menus repliables : Mon compte (rond aux initiales), Plus (téléphone) ── */

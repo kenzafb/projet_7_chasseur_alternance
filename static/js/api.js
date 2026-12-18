@@ -38,9 +38,26 @@ export function avecMode(url) {
   return u.pathname + u.search;
 }
 
-/* Session absente ou expirée : retour à la page de connexion */
+/* Session absente ou expirée : retour à la page de connexion, qui le dit
+   (rien n'a été enregistré) ; l'appel s'arrête là (D280) */
+export const SESSION_EXPIREE = "Session expirée : rien n'a été enregistré. Reconnecte-toi.";
 function verifierSession(r) {
-  if (r.status === 401) window.location.href = "/login";
+  if (r.status === 401) {
+    window.location.href = "/login?expiree=1";
+    throw new Error(SESSION_EXPIREE);
+  }
+}
+
+/* Pas de réseau, ou le Chasseur injoignable (PC éteint, Tailscale coupé) :
+   un message clair à la place de « Failed to fetch » ou « Load failed » (D280) */
+export const HORS_LIGNE_GET = "Pas de connexion au Chasseur : la page n'a pas pu être mise à jour. Réessaie une fois connecté au réseau.";
+export const HORS_LIGNE_POST = "Pas de connexion au Chasseur : rien n'a été validé ni enregistré. Réessaie une fois connecté au réseau.";
+async function appel(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (_) {
+    throw new Error(options?.method === "POST" ? HORS_LIGNE_POST : HORS_LIGNE_GET);
+  }
 }
 
 /* Limite saisie dans un champ [data-limite="cle"], envoyée telle quelle : le
@@ -84,7 +101,7 @@ export function confirmerLancement(cle, demandee, reponse) {
 
 async function get(url) {
   url = avecMode(url);
-  const r = await fetch(url);
+  const r = await appel(url);
   verifierSession(r);
   if (!r.ok) throw new Error(`GET ${url} → ${r.status}`);
   return r.json();
@@ -92,7 +109,7 @@ async function get(url) {
 
 async function post(url, body) {
   url = avecMode(url);
-  const r = await fetch(url, {
+  const r = await appel(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : "{}",
@@ -109,7 +126,7 @@ async function post(url, body) {
 /* Envoi multipart (téléversement de fichier) */
 async function postForm(url, formData) {
   url = avecMode(url);
-  const r = await fetch(url, { method: "POST", body: formData });
+  const r = await appel(url, { method: "POST", body: formData });
   verifierSession(r);
   if (!r.ok) {
     let detail = "";
@@ -123,7 +140,7 @@ async function postForm(url, formData) {
    navigateur, sous le nom donné par le serveur ou `nom` à défaut. */
 async function telecharger(url, nom) {
   url = avecMode(url);
-  const r = await fetch(url);
+  const r = await appel(url);
   verifierSession(r);
   if (!r.ok) {
     let detail = "";
@@ -218,11 +235,10 @@ export const api = {
   accueil:       ()           => get("/api/accueil"),
   suiviStatut:   (type, id, statut) => post("/api/suivi/statut", { type, id, statut }),
   // Réponses reçues (D229)
+  actions:       (tousModes) => get(`/api/actions${tousModes ? "?tous_modes=true" : ""}`),
   reponses:      (categorie, tousModes) => get(`/api/reponses?categorie=${encodeURIComponent(categorie || "")}${tousModes ? "&tous_modes=true" : ""}`),
-  reponseBrouillon: (id, texte) => post("/api/reponses/brouillon", { id, texte }),
   reponseAnnuler:   (id)        => post("/api/reponses/annuler", { id }),
   reponseRattacher: (id, entreprise_id, mode_candidature) => post("/api/reponses/rattacher", { id, entreprise_id, mode_candidature }),
-  reponseGmail:     (id)        => post("/api/reponses/brouillon_gmail", { id }),
   reponseAction:    (id, index, faite) => post("/api/reponses/action", { id, index, faite }),
   relances:         (tousModes) => get(`/api/relances${tousModes ? "?tous_modes=true" : ""}`),
   relanceBrouillon: (id, texte) => post("/api/relances/brouillon", { id, texte }),
@@ -240,7 +256,8 @@ export const api = {
   // Envoi programmé du mode (D274)
   programmation:        ()        => get("/api/programmation"),
   enregistrerProgrammation: (r)   => post("/api/programmation", r),
-  validerProgrammation: (ids)     => post("/api/programmation/valider", ids && ids.length ? { ids } : {}),
+  validerProgrammation: (ids, relances) => post("/api/programmation/valider", {
+    ...(ids && ids.length ? { ids } : {}), ...(relances && relances.length ? { relances } : {}) }),
   incertains:          ()        => get("/api/incertains"),
   incertainParti:      (id)      => post("/api/incertains/parti", { entreprise_id: id }),
   incertainRenvoyer:   (id)      => post("/api/incertains/renvoyer", { entreprise_id: id }),

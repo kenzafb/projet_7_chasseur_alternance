@@ -21,6 +21,7 @@ from datetime import datetime
 from database.connexion import SessionLocal
 from database.dates import JOUR_HEURE, depuis_base, en_texte, maintenant_utc, vers_utc
 from database.dedup_db import normaliser_email
+from boite import a_faire
 from database.models import (Entreprise, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut,
                              ReponseMail)
 
@@ -351,13 +352,18 @@ def appliquer(user_id: int, decisions: list[dict]) -> dict:
                             entreprise_id=d.get("entreprise_id"), mode=d.get("mode") or "",
                             note_le=maintenant_utc(), **{k: d.get(k) if d.get(k) is not None else ""
                                                         for k in _CHAMPS_REPONSE if k != "candidats"},
-                            candidats=d.get("candidats") or [], actions=d.get("actions") or [])
+                            candidats=d.get("candidats") or [], actions=a_faire.de_la_decision(d, maintenant_utc()))
             db.add(r)
             db.flush()
             bilan["reponses"] += 1
             if d.get("entreprise_id"):
-                bilan["adresses_donnees"] += noter_adresses_donnees(db, user_id, d["entreprise_id"], r.actions)
-                bilan["proposees_au_fil"] += proposer_adresse_donnee(db, user_id, r)
+                # Adresse donnée : notée sur l'entreprise ; plus jamais envoyée par l'application (D280) :
+                # l'action « écrire à une autre adresse » laisse un brouillon dans Gmail
+                bilan["adresses_donnees"] += noter_adresses_donnees(db, user_id, d["entreprise_id"], d.get("actions"))
+                if not a_faire.action(r) and _rouvre(d):
+                    if rouverte := _derniere_fermee(db, user_id, d["entreprise_id"]):
+                        r.actions = [a_faire.rouvrir(rouverte, r.message_id, r.recu_le)]
+                        bilan["rouvertes"] = bilan.get("rouvertes", 0) + 1
             if d.get("invalider") and d.get("adresse"):
                 raison = d.get("raison_bounce") or d.get("raison_invalide") or ""
                 if invalider_adresse(db, user_id, d["adresse"], d.get("code_bounce", ""), raison, r.id,
@@ -395,6 +401,128 @@ def appliquer(user_id: int, decisions: list[dict]) -> dict:
         db.close()
 
 
+# ─── Actions à faire (D280) ───────────────────────────────────────────────────
+def _rouvre(d: dict) -> bool:
+    """Un nouveau mail de l'entreprise peut-il rouvrir son action fermée ?"""
+    return (d.get("type") == "humaine" and d.get("categorie") not in ("refus", "accuse")
+            and d.get("etat") == "traitee")
+
+
+def _derniere_fermee(db, user_id: int, entreprise_id: int) -> dict | None:
+    fermees = []
+    for r in db.query(ReponseMail).filter_by(user_id=user_id, entreprise_id=entreprise_id):
+        a = a_faire.action(r)
+        if a and a["etat"] == a_faire.FERMEE:
+            fermees.append((r.recu_le, a))
+    return max(fermees, key=lambda x: x[0])[1] if fermees else None
+
+
+def convertir_actions(user_id: int) -> int:
+    """Actions d'avant D280 écrites au nouveau format (une par réponse).
+    Déjà notifiées par l'ancien relevé : jamais renotifiées."""
+    n = 0
+    with SessionLocal() as db:
+        for r in db.query(ReponseMail).filter_by(user_id=user_id):
+            actions = r.actions or []
+            if actions and "etat" in actions[0]:
+                continue
+            a = a_faire.action(r)
+            extraites = [x for x in actions if x.get("type") in ("lien", "adresse", "site")]
+            if a is None and not extraites:
+                continue
+            r.actions = [{**a, "extraites": extraites}] if a else [{"type": "", "etat": "", "faite": True,
+                                                                    "extraites": extraites}]
+            if r.notifiee_le is None:
+                r.notifiee_le = maintenant_utc()
+            n += 1
+        db.commit()
+    return n
+
+
+def accuses_recus(user_id: int) -> list[dict]:
+    """Accusés de réception qui peuvent fermer une action « postuler » (D280) :
+      - rattachés à l'entreprise (catégorie « accusé », ou réponse
+        automatique dont l'objet est celui d'un accusé) ;
+      - envoyés par une plateforme de recrutement, non rattachés
+        (propositions de candidatures externes, D269), avec le nom de
+        l'entreprise et l'intitulé du poste tirés de l'objet.
+    [{"recu", "entreprise_id" | None, "textes": [...]}]."""
+    from boite.confirmations import ressemble_a_un_accuse
+    from database.models import PropositionExterne
+    out = []
+    with SessionLocal() as db:
+        for eid, recu, t, cat, objet in (db.query(ReponseMail.entreprise_id, ReponseMail.recu_le, ReponseMail.type,
+                                                  ReponseMail.categorie, ReponseMail.objet)
+                                         .filter(ReponseMail.user_id == user_id, ReponseMail.entreprise_id.isnot(None))):
+            if (t == "humaine" and cat == "accuse") or (t == "automatique" and ressemble_a_un_accuse(objet or "")):
+                out.append({"recu": depuis_base(recu), "entreprise_id": eid, "textes": []})
+        for p in db.query(PropositionExterne).filter_by(user_id=user_id, origine="accuse"):
+            out.append({"recu": depuis_base(p.recu_le), "entreprise_id": None,
+                        "entreprise": p.entreprise or "",
+                        "textes": [p.poste or "", p.objet or "", p.nom_expediteur or "",
+                                   (p.expediteur or "").partition("@")[0]]})
+    return out
+
+
+def noms_entreprises(user_id: int, ids) -> dict[int, str]:
+    ids = {i for i in ids if i}
+    if not ids:
+        return {}
+    with SessionLocal() as db:
+        return {e.id: e.nom_commercial or e.nom or "" for e in
+                db.query(Entreprise).filter(Entreprise.user_id == user_id, Entreprise.id.in_(ids))}
+
+
+def fermer_action(user_id: int, reponse_id: int, par: str, quand, adresse: str = "") -> bool:
+    """Action constatée faite (D280). Répondu dans le fil : la réponse passe
+    « répondue ». Écrit à l'adresse donnée : adresse notée contactée."""
+    from database.dedup_db import ajouter_emails_contactes
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        a = a_faire.action(r) if r else None
+        if a is None or a["etat"] != a_faire.OUVERTE:
+            return False
+        r.actions = [{**a_faire.fermer(a, par, quand), "extraites": a_faire.extraites(r)}]
+        if par == a_faire.PAR_REPONSE and r.type == "humaine" and r.etat == "traitee":
+            r.etat = "repondue"
+        db.commit()
+        mode = r.mode
+    if adresse and mode:
+        ajouter_emails_contactes(user_id, mode, [adresse])
+    return True
+
+
+def noter_fil(user_id: int, message_id: str, fil: str) -> None:
+    """Identifiant Gmail de la conversation (X-GM-THRID), pour « Ouvrir dans Gmail »."""
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, message_id=message_id).first()
+        if r and r.actions and r.actions[0].get("etat") and r.actions[0].get("fil") != fil:
+            r.actions = [{**r.actions[0], "fil": fil}]
+            db.commit()
+
+
+def actions_ouvertes(user_id: int, mode: str | None = None) -> list[dict]:
+    """Une ligne par action ouverte, la plus ancienne d'abord (liste « À faire »)."""
+    with SessionLocal() as db:
+        lignes = [r for r in db.query(ReponseMail).filter_by(user_id=user_id) if a_faire.ouverte(r)]
+        if mode:
+            lignes = [r for r in lignes if r.mode == mode
+                      or (not r.mode and any(c.get("mode") == mode for c in r.candidats or []))]
+        ids = {r.entreprise_id for r in lignes if r.entreprise_id}
+        noms = {e.id: e.nom_commercial or e.nom or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))}
+        out = []
+        for r in lignes:
+            a = a_faire.action(r)
+            out.append({"id": r.id, "type": a["type"], "libelle": a_faire.TYPES[a["type"]],
+                        "detail": (a_faire.DETAILS[a["type"]] if r.brouillon_gmail_le or a["type"]
+                                   not in a_faire.AVEC_BROUILLON else ""), "valeur": a.get("valeur", ""),
+                        "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
+                        "recu_le": en_texte(r.recu_le, JOUR_HEURE), "objet": r.objet, "message_id": r.message_id,
+                        "fil": a.get("fil", ""), "ouverte_le": a["ouverte_le"],
+                        "notifiee": r.notifiee_le is not None})
+        return sorted(out, key=lambda x: x["ouverte_le"])
+
+
 # ─── Interface ────────────────────────────────────────────────────────────────
 def _vers_dict(r: ReponseMail, noms: dict) -> dict:
     return {"id": r.id, "recu_le": en_texte(r.recu_le, JOUR_HEURE), "expediteur": r.expediteur, "objet": r.objet,
@@ -405,7 +533,7 @@ def _vers_dict(r: ReponseMail, noms: dict) -> dict:
             "adresse": r.adresse, "code_bounce": r.code_bounce, "raison_bounce": r.raison_bounce,
             "statut_avant": r.statut_avant, "statut_apres": r.statut_apres,
             "annulable": bool(r.statut_apres) or bool(r.adresse),
-            "actions": r.actions or [],
+            "actions": r.actions or [], "action": a_faire.action(r),
             "brouillon_gmail_le": en_texte(r.brouillon_gmail_le, JOUR_HEURE) if r.brouillon_gmail_le else ""}
 
 
@@ -423,7 +551,7 @@ def lire_reponses(user_id: int, mode: str | None = None, categorie: str | None =
             q = q.filter(ReponseMail.categorie == categorie)
         lignes = q.order_by(ReponseMail.recu_le.desc()).all()
         if categorie == "actions":   # actions à faire (D236) : il en reste au moins une
-            lignes = [r for r in lignes if any(not a.get("faite") for a in r.actions or [])]
+            lignes = [r for r in lignes if a_faire.ouverte(r)]
         if mode:
             lignes = [r for r in lignes if r.mode == mode
                       or (not r.mode and any(c.get("mode") == mode for c in r.candidats or []))]
@@ -448,19 +576,29 @@ def modifier_brouillon(user_id: int, reponse_id: int, texte: str) -> bool:
 
 
 def brouillons_a_deposer(user_id: int) -> list[dict]:
-    """Réponses humaines rattachées qui appellent une réponse (brouillon
-    proposé), pas encore répondues ni déposées dans Gmail (D267)."""
+    """Réponses dont l'action ouverte appelle un brouillon (D280) : répondre
+    (texte proposé par le tri) ou écrire à une autre adresse (candidature
+    du mode), pas encore déposées dans Gmail (D267 : jamais deux)."""
     db = SessionLocal()
     try:
         lignes = (db.query(ReponseMail)
-                  .filter(ReponseMail.user_id == user_id, ReponseMail.type == "humaine",
-                          ReponseMail.brouillon != "", ReponseMail.etat != "repondue",
-                          ReponseMail.etat != "a_trier", ReponseMail.brouillon_gmail_le.is_(None))
+                  .filter(ReponseMail.user_id == user_id, ReponseMail.type.in_(("humaine", "automatique")),
+                          ReponseMail.etat.notin_(("a_trier", "repondue")), ReponseMail.brouillon_gmail_le.is_(None))
                   .order_by(ReponseMail.recu_le).all())
-        lignes = [r for r in lignes if r.brouillon.strip()]
-        ids = {r.entreprise_id for r in lignes if r.entreprise_id}
+        garder = []
+        for r in lignes:
+            a = a_faire.action(r)
+            if not a or a["etat"] != a_faire.OUVERTE or a["type"] not in a_faire.AVEC_BROUILLON:
+                continue
+            if a["type"] == a_faire.REPONDRE and not (r.brouillon or "").strip():
+                continue
+            if a["type"] == a_faire.ECRIRE and not (a.get("valeur") and r.mode):
+                continue
+            garder.append((r, a))
+        ids = {r.entreprise_id for r, _ in garder if r.entreprise_id}
         noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
-        return [{**_vers_dict(r, noms), "message_id": r.message_id} for r in lignes]
+        return [{**_vers_dict(r, noms), "message_id": r.message_id, "type_action": a["type"],
+                 "adresse_action": a.get("valeur", "")} for r, a in garder]
     finally:
         db.close()
 
@@ -503,8 +641,12 @@ def rattacher_a_la_main(user_id: int, reponse_id: int, entreprise_id: int, mode:
                                 for c in r.candidats or []):
             return False
         r.entreprise_id, r.mode, r.etat, r.raison_a_trier = entreprise_id, mode, "traitee", ""
-        noter_adresses_donnees(db, user_id, entreprise_id, r.actions)
-        proposer_adresse_donnee(db, user_id, r)
+        extraites = a_faire.extraites(r)
+        noter_adresses_donnees(db, user_id, entreprise_id, extraites)
+        t = a_faire.type_pour(r.type, r.categorie, r.etat, extraites)       # « vérifier » remplacé (D280)
+        ancienne = a_faire.action(r)
+        r.actions = ([{**a_faire.nouvelle(*t, r.message_id, ancienne["ouverte_le"] if ancienne else r.recu_le),
+                       "extraites": extraites}] if t else [])
         db.commit()
         return True
     finally:
@@ -512,31 +654,19 @@ def rattacher_a_la_main(user_id: int, reponse_id: int, entreprise_id: int, mode:
 
 
 def marquer_action(user_id: int, reponse_id: int, index: int, faite: bool) -> bool:
-    """Action à faire (D236) cochée « faite » ou décochée. Adresse donnée
-    cochée « faite » (j'ai écrit moi-même) : sa proposition à la campagne
-    est retirée, si elle n'est pas déjà partie ; décochée : reproposée, aux
-    conditions de proposer_adresse_donnee (D248)."""
-    db = SessionLocal()
-    try:
+    """Ancienne case « fait » (D236), gardée jusqu'à la refonte du suivi :
+    ferme ou rouvre l'action (D280 : elle se constate d'elle-même)."""
+    from datetime import timezone
+    with SessionLocal() as db:
         r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
-        if r is None or not 0 <= index < len(r.actions or []):
+        a = a_faire.action(r) if r else None
+        if a is None or index != 0:
             return False
-        actions = [dict(a) for a in r.actions]
-        actions[index]["faite"] = bool(faite)
-        r.actions = actions
-        if actions[index].get("type") == "adresse":
-            if faite:
-                adresse = normaliser_email(actions[index].get("valeur") or "")
-                for m in db.query(EntrepriseMode).filter_by(user_id=user_id, adresse_donnee_reponse_id=r.id,
-                                                            adresse_donnee_envoyee_le=None):
-                    if normaliser_email(m.adresse_donnee or "") == adresse:
-                        m.adresse_donnee, m.adresse_donnee_reponse_id = None, None
-            else:
-                proposer_adresse_donnee(db, user_id, r)
+        a = a_faire.fermer(a, a_faire.PAR_MAIN, datetime.now(timezone.utc)) if faite else \
+            {**a, "etat": a_faire.OUVERTE, "faite": False, "fermee_par": "", "fermee_le": ""}
+        r.actions = [{**a, "extraites": a_faire.extraites(r)}]
         db.commit()
         return True
-    finally:
-        db.close()
 
 
 def annuler(user_id: int, reponse_id: int) -> dict:

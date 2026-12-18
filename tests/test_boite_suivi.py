@@ -190,7 +190,10 @@ def test_actions_dans_l_onglet_reponses_et_cochees(suivi):
     client = serveur.client
     client.mode = "stage"
     (rep,) = client.get("/api/reponses", params={"categorie": "actions"}).json()["reponses"]
-    assert rep["actions"] == [{"type": "lien", "valeur": "https://jobs.delta.fr", "faite": False}]
+    # D280 : une seule action, d'un seul type, ouverte ; les liens relevés sont gardés
+    assert (rep["action"]["type"], rep["action"]["valeur"], rep["action"]["etat"]) == (
+        "postuler", "https://jobs.delta.fr", "ouverte")
+    assert rep["actions"][0]["extraites"] == [{"type": "lien", "valeur": "https://jobs.delta.fr", "faite": False}]
     assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 0, "faite": True}).json()["ok"]
     assert client.get("/api/reponses", params={"categorie": "actions"}).json()["reponses"] == []
     assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 5, "faite": True}).status_code == 404
@@ -440,8 +443,8 @@ def test_releve_complet_actions_et_relance_une_fois(suivi):
     assert r["sauvegarde"].exists() and r["sauvegarde"].is_relative_to(config.DATA_DIR)
     assert not r["sauvegarde"].is_relative_to(config.BASE_DIR / "data")
     faire = a_faire(uid)
-    assert faire["Delta"][0] == "positive ou entretien" and faire["Delta"][1][0].startswith("répondre")
-    assert faire["Mc2i"] == ("réponse automatique", ["adresse de recrutement donnée : recrutement@mc2i.fr"])
+    assert faire["Delta"] == ("positive ou entretien", ["Répondre : brouillon prêt dans Gmail"])
+    assert faire["Mc2i"] == ("réponse automatique", ["Écrire à une autre adresse : recrutement@mc2i.fr"])
     assert len(r["relances"]) == 1
     r2 = lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
     assert r2["decisions"] == [] and r2["relances"] == []    # rien de neuf : ni réponse, ni relance déjà proposée
@@ -610,9 +613,8 @@ def test_ce_qui_demande_une_action_seulement(suivi):
     serveur.ajouter(mail("rh@inv.fr", "Re", "Une phrase inventée par l'IA ici", repond_a=ids["Inv"]["stage"]))
     lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
     faire = a_faire(uid)
-    assert faire["Red"] == ("redirection", ["suivre la redirection (brouillon prêt)",
-                                            "adresse de recrutement donnée : recrutement@gamma.fr"])
-    assert faire["Act"] == ("réponse automatique", ["site carrières : https://jobs.act.fr"])
+    assert faire["Red"] == ("redirection", ["Écrire à une autre adresse : recrutement@gamma.fr"])
+    assert faire["Act"] == ("réponse automatique", ["Postuler sur le site : https://jobs.act.fr"])
     assert "Pos" in faire and not {"Ref", "Abs", "Bnc", "Aut"} & set(faire)
 
 
@@ -622,7 +624,7 @@ def test_a_trier_demande_une_action(suivi):
     ia.__class__ = type("IAEnPanne", (IASuivi,), {"__call__": lambda self, corps: __import__("httpx").Response(500)})
     serveur.ajouter(mail("rh@gamma.fr", "Re", "Bonjour, une question.", repond_a=ids["stage"]))
     lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
-    assert a_faire(uid)["Gamma"] == ("à trier à la main", ["choisir la candidature ou la catégorie"])
+    assert a_faire(uid)["Gamma"] == ("à trier à la main", ["Vérifier : l'IA n'est pas sûre"])
 
 
 def test_plus_de_minuteur_le_planificateur_releve():
