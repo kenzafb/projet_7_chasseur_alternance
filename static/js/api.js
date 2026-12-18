@@ -256,7 +256,8 @@ export const api = {
   // Envoi programmé du mode (D274)
   programmation:        ()        => get("/api/programmation"),
   enregistrerProgrammation: (r)   => post("/api/programmation", r),
-  validerProgrammation: (ids)     => post("/api/programmation/valider", ids && ids.length ? { ids } : {}),
+  validerProgrammation: (ids, relances) => post("/api/programmation/valider", {
+    ...(ids && ids.length ? { ids } : {}), ...(relances && relances.length ? { relances } : {}) }),
   incertains:          ()        => get("/api/incertains"),
   incertainParti:      (id)      => post("/api/incertains/parti", { entreprise_id: id }),
   incertainRenvoyer:   (id)      => post("/api/incertains/renvoyer", { entreprise_id: id }),

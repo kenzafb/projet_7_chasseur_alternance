@@ -9,6 +9,7 @@ import pytest
 
 from shared import programmation as P
 from shared.erreurs import ErreurUtilisateur
+from tests.test_boite import boite  # noqa: F401  (fixture)
 
 PARIS = ZoneInfo("Europe/Paris")
 VENDREDI = date(2026, 12, 18)
@@ -671,6 +672,13 @@ class MondeRelances(Monde):
         self.relancees, self.issue_relance = [], "envoye"
         self.prog.relances = lambda uid, mode: list(self.relances)
         self.prog.relancer = self.relancer
+        monkeypatch.setattr(P, "relances_pretes", lambda uid, mode: list(self.relances))   # resume()
+
+    def prete(self, **reglages):
+        """Réglages, recherche de la nuit finie : la liste du jour attend la validation."""
+        self.regler(**reglages)
+        self.prog.ouvrir_recherche(P.Recherche(self.uid, [("stage", 30)], a("07:58")), a("00:00"))
+        self.prog.apres_recherche(self.uid, a("05:10"))
 
     def relancer(self, uid, rel_id):
         if isinstance(self.issue_relance, Exception):
@@ -686,20 +694,44 @@ def monde_rel(utilisateur, monkeypatch):
     return MondeRelances(monkeypatch, uid)
 
 
-def test_relances_validees_avec_la_liste_et_envoyees_dans_la_plage(monde_rel):
+def test_relances_cochees_seulement_validees_avec_la_liste(monde_rel):
     m = monde_rel
-    m.regler()
-    m.prog.ouvrir_recherche(P.Recherche(m.uid, [("stage", 30)], a("07:58")), a("00:00"))
-    m.prog.apres_recherche(m.uid, a("05:10"))
+    m.prete()
     assert m.journee().etat == "prete"
     assert m.prog.lignes_du_matin(m.uid, a("07:00")) == [
         ("liste_prete", "Stage : 2 entreprises et 2 relances à valider avant 20:00.", "/stage#spontanees")]
-    m.prog.valider(m.uid, "stage", a("09:00"), ids=[2])            # la sélection : les relances suivent
-    assert [x["id"] for x in m.journee().liste] == ["r1", "r2", 2]
+    d = P.resume(m.uid, "stage", a("08:30"))
+    assert d["relances_max"] == 10 and "2 relances à cocher" in d["texte"]
+    m.prog.valider(m.uid, "stage", a("09:00"), ids=[2], relances=[2])     # seulement la relance cochée
+    assert [x["id"] for x in m.journee().liste] == ["r2", 2]
     m.minutes("09:00", "20:30")
-    assert [r for _, r in m.relancees] == [1, 2] and [e for _, e, _ in m.envois] == [2]
+    assert [r for _, r in m.relancees] == [2] and [e for _, e, _ in m.envois] == [2]
     j = m.journee()
-    assert j.etat == "terminee" and j.envoyes == 3
+    assert j.etat == "terminee" and j.envoyes == 2
+
+
+def test_relances_jamais_d_office(monde_rel):
+    """Sans case cochée, ni à la validation, ni en envoi sans validation."""
+    m = monde_rel
+    m.prete()
+    m.prog.valider(m.uid, "stage", a("09:00"))
+    assert all(not x.get("relance") for x in m.journee().liste)
+    m.regler(prevenir=False)
+    m.minutes("09:00", "20:30", jour=date(2026, 12, 21))
+    assert m.relancees == []
+
+
+def test_dix_relances_par_jour_au_plus(monde_rel):
+    m = monde_rel
+    m.relances = [{"id": f"r{k}", "relance": k, "entreprise_id": 100 + k, "nom": f"Rel{k}",
+                   "adresses": [f"rh@rel{k}.fr"]} for k in range(1, 13)]
+    m.prete()
+    with pytest.raises(ErreurUtilisateur, match="10 relances par jour au plus"):
+        m.prog.valider(m.uid, "stage", a("09:00"), relances=list(range(1, 12)))
+    m.prog.valider(m.uid, "stage", a("09:00"), relances=list(range(1, 11)))
+    assert sum(1 for x in m.journee().liste if x.get("relance")) == 10
+    with pytest.raises(ErreurUtilisateur, match="il en reste 0"):
+        m.prog.valider(m.uid, "stage", a("09:05"), relances=[11])
 
 
 def test_relances_comptees_dans_le_plafond(monde_rel, monkeypatch):
@@ -707,30 +739,33 @@ def test_relances_comptees_dans_le_plafond(monde_rel, monkeypatch):
     monkeypatch.setattr(config, "PLAFOND_ENVOIS_JOUR", 3)
     m = monde_rel
     m.pretes["stage"] = [{"id": i, "adresses": [f"rh{i}@e.fr"]} for i in range(1, 6)]
-    m.regler(prevenir=False)
-    m.prog.ouvrir_recherche(P.Recherche(m.uid, [("stage", 30)], a("07:58")), a("00:00"))
-    m.prog.apres_recherche(m.uid, a("05:10"))
-    m.minutes("07:59", "08:01")
+    m.prete()
+    m.prog.valider(m.uid, "stage", a("08:00"), relances=[1, 2])
     assert [x["id"] for x in m.journee().liste] == ["r1", "r2", 1]
+
+
+def _une_relance_validee(m):
+    m.relances = m.relances[:1]
+    m.pretes["stage"] = []
+    m.prete()
+    m.prog.valider(m.uid, "stage", a("08:00"), relances=[1])
 
 
 def test_relance_plafond_atteint_fin_de_journee(monde_rel):
     from boite.relances import PlafondAtteint
     m = monde_rel
-    m.regler(prevenir=False)
+    _une_relance_validee(m)
     m.issue_relance = PlafondAtteint("Plafond de mails du jour atteint : relance à envoyer demain.")
-    m.minutes("07:59", "20:30")
+    m.minutes("08:00", "20:30")
     j = m.journee()
     assert j.etat == "terminee" and "plafond" in j.note and m.envois == []
 
 
 def test_relance_incertaine_jamais_renvoyee_et_dite(monde_rel):
     m = monde_rel
-    m.relances = m.relances[:1]
-    m.pretes["stage"] = []
-    m.regler(prevenir=False)
+    _une_relance_validee(m)
     m.issue_relance = "incertain"
-    m.minutes("07:59", "20:30")
+    m.minutes("08:00", "20:30")
     j = m.journee()
     assert j.liste[0]["issue"] == "incertaine" and len(m.relancees) == 1
     texte, _ = P.texte_envoi(j, P.lire(m.uid, "stage"), a("20:30"), False)
@@ -740,11 +775,9 @@ def test_relance_incertaine_jamais_renvoyee_et_dite(monde_rel):
 def test_relance_erreur_passagere_reprise_definitive_echec(monde_rel):
     from shared import smtp
     m = monde_rel
-    m.relances = m.relances[:1]
-    m.pretes["stage"] = []
-    m.regler(prevenir=False)
+    _une_relance_validee(m)
     m.issue_relance = smtp.ErreurSmtp("connexion", "Serveur injoignable", passagere=True, etape="connexion")
-    m.minutes("07:59", "09:00")
+    m.minutes("08:00", "09:00")
     assert m.journee().restants and m.journee().faits == []
     m.issue_relance = smtp.ErreurSmtp("refus", "Adresse refusée", passagere=False, etape="envoi")
     m.minutes("09:01", "20:30")
@@ -770,3 +803,48 @@ def test_a_programmer_une_par_entreprise_jamais_apres_une_reponse(utilisateur):
     (x,) = relances.a_programmer(uid, "stage")
     assert (x["nom"], x["adresses"]) == ("Delta", ["rh@delta.fr"]) and x["id"] == f"r{x['relance']}"
     assert relances.a_programmer(uid, "job") == []
+
+
+def _relance_en_base(uid):
+    from database.connexion import SessionLocal
+    from database.models import Relance
+    from tests.test_boite import entreprise
+    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"])
+    with SessionLocal() as db:
+        rel = Relance(user_id=uid, entreprise_id=eid, mode="stage", destinataire="rh@delta.fr", objet="Relance",
+                      brouillon="Bonjour, je me permets de revenir vers vous.", etat="proposee")
+        db.add(rel)
+        db.commit()
+        return rel.id
+
+
+@pytest.mark.parametrize("coupure", [False, True])
+def test_relance_en_mode_essai_jamais_notee_faite(boite, monkeypatch, coupure):  # noqa: F811
+    from boite import relances
+    from database.compte_envoi_db import definir_mode_test
+    from database.connexion import SessionLocal
+    from database.models import Relance
+    from shared import smtp
+    uid, _, _ = boite
+    definir_mode_test(uid, True)
+    rid = _relance_en_base(uid)
+    if coupure:
+        def coupe(*_a, **_k):
+            raise smtp.ErreurSmtp("connexion", "Connexion coupée", passagere=True, etape="envoi")
+        monkeypatch.setattr(smtp, "envoyer_message", coupe)
+    issue = relances.envoyer_programmee(uid, rid)
+    assert issue == ("incertain" if coupure else "envoye")
+    with SessionLocal() as db:
+        rel = db.get(Relance, rid)
+        assert (rel.etat, rel.envoyee_le, rel.message_id or "") == ("proposee", None, "")   # toujours à faire
+    assert [x["relance"] for x in relances.a_programmer(uid, "stage")] == [rid]
+
+
+
+def test_route_valider_accepte_les_relances_cochees(utilisateur):
+    client, uid = utilisateur("a@test.fr")
+    client.mode = "stage"
+    P.enregistrer(uid, "stage", {"actif": True})
+    r = client.post("/api/programmation/valider", json={"relances": [1, 2]})
+    assert r.status_code != 422 and "Aucune liste" in r.text          # le corps est accepté, pas de liste du jour
+    assert client.post("/api/programmation/valider", json={"relances": list(range(60))}).status_code == 422

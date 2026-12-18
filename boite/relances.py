@@ -219,12 +219,16 @@ def a_programmer(user_id: int, mode: str) -> list[dict]:
 
 def envoyer_programmee(user_id: int, relance_id: int) -> str:
     """Envoi programmé d'une relance validée (D280), avec son brouillon.
+    Mode essai du compte : elle part vers ma propre adresse et rien n'est
+    noté (relances.envoyer) ; elle reste proposée.
     Issue : "envoye", "incertain" (connexion coupée pendant l'envoi : notée
     incertaine, comptée dans le plafond, jamais renvoyée), "ecarte" (plus
     lieu d'être). Lève PlafondAtteint, ou smtp.ErreurSmtp (passagère avant
     l'envoi : à reprendre ; définitive : échec)."""
     from database.compte_envoi_db import reserver_envoi
     from shared import smtp
+    from shared.compte_envoi import _compte_complet
+    essai = bool(_compte_complet(user_id).get("mode_test"))   # mode essai : jamais notée faite, ni incertaine
     with SessionLocal() as db:
         rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id).first()
         texte = rel.brouillon if rel is not None else ""
@@ -237,6 +241,8 @@ def envoyer_programmee(user_id: int, relance_id: int) -> str:
     except smtp.ErreurSmtp as e:
         if not (e.passagere and e.etape == "envoi"):
             raise
+        if essai:
+            return "incertain"
         reserver_envoi(user_id, config.PLAFOND_ENVOIS_JOUR)          # il a pu partir : compté
         with SessionLocal() as db:
             rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id).first()

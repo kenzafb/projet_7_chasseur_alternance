@@ -37,6 +37,8 @@ class Validation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # Sélection cochée dans « Prêtes » ; None : les premières, jusqu'à l'objectif
     ids: list[int] | None = Field(None, max_length=500)
+    # Relances cochées (D280) : jamais d'office, 10 par jour au plus
+    relances: list[int] | None = Field(None, max_length=50)
 
 
 @router.get("/api/programmation")
@@ -54,7 +56,8 @@ def api_programmation_enregistrer(body: Reglages, user: User = Depends(utilisate
 @router.post("/api/programmation/valider")
 def api_programmation_valider(body: Validation | None = None, user: User = Depends(utilisateur_requis),
                               mode: str = Depends(mode_requis)):
-    programmation.Programmation().valider(user.id, mode, programmation.maintenant(), body.ids if body else None)
+    programmation.Programmation().valider(user.id, mode, programmation.maintenant(), body.ids if body else None,
+                                          body.relances if body else None)
     return programmation.resume(user.id, mode)
 
 

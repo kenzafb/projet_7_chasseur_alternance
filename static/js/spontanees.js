@@ -470,8 +470,10 @@ async function rendreJourProgramme() {
   bloc.querySelector("[data-prog-jour-texte]").textContent = `Envoi programmé : ${d.texte}`;
   const relances = d.relances || [];
   bloc.querySelector("[data-prog-relances]").hidden = !relances.length;
+  // Jamais cochées d'avance (D280) ; 10 par jour au plus
+  bloc.querySelector("[data-prog-relances-max]").textContent = d.relances_max ?? "";
   bloc.querySelector("[data-prog-relances-liste]").innerHTML = relances.map(r =>
-    `<li><strong>${esc(r.nom)}</strong> · ${esc(r.adresse)}</li>`).join("");
+    `<li><label><input type="checkbox" data-prog-relance="${r.id}"> <strong>${esc(r.nom)}</strong> · ${esc(r.adresse)}</label></li>`).join("");
   bloc.dataset.etat = d.etat_envoi || d.etat || "";
   jourCourant = d;
   bloc.querySelector("[data-prog-valider]").hidden = !d.a_valider;
@@ -483,13 +485,18 @@ async function rendreJourProgramme() {
     const annuler = e.target.closest("[data-prog-annuler]");
     if (!valider && !annuler) return;
     const ids = [...selection];
-    if (valider && !confirm(ids.length
-      ? `Programmer l'envoi aux ${ids.length} entreprise(s) cochée(s), étalé sur la plage du jour ?`
-      : "Valider la liste du jour ? Les mails partiront un par un, étalés sur la plage d'envoi.")
-      + (jourCourant?.mode_essai ? " Mode essai : cette validation ne vaudra pas pour un envoi réel." : "")) return;
+    const relances = [...bloc.querySelectorAll("[data-prog-relance]:checked")].map(c => parseInt(c.dataset.progRelance, 10));
+    if (valider && relances.length > (jourCourant?.relances_max ?? 10)) {
+      alert(`${jourCourant?.relances_max ?? 10} relance(s) au plus aujourd'hui : décoche-en.`); return;
+    }
+    const question = (relances.length ? `${relances.length} relance(s) cochée(s) partiront aussi. ` : "")
+      + (ids.length ? `Programmer l'envoi aux ${ids.length} entreprise(s) cochée(s), étalé sur la plage du jour ?`
+        : "Valider la liste du jour ? Les mails partiront un par un, étalés sur la plage d'envoi.")
+      + (jourCourant?.mode_essai ? " Mode essai : cette validation ne vaudra pas pour un envoi réel." : "");
+    if (valider && !confirm(question)) return;
     if (annuler && !confirm("Ne rien envoyer aujourd'hui ? Les entreprises restent prêtes pour le prochain jour d'envoi.")) return;
     try {
-      if (valider) { await api.validerProgrammation(ids); selection.clear(); rendreSelection(); }
+      if (valider) { await api.validerProgrammation(ids, relances); selection.clear(); rendreSelection(); }
       else await api.annulerProgrammation();
     } catch (err) { alert(err.message); }
     rendreJourProgramme();
