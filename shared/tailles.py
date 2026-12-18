@@ -52,6 +52,25 @@ TRANCHES_PAR_TAILLE = {
 TAILLES_250_PLUS = ["250_4999", "5000_plus"]
 
 
+# Tranches INSEE d'une unité sans salarié (D259, D276) : NN (non employeuse)
+# et 00 (0 salarié au 31 décembre, employeuse dans l'année). Le profil range
+# 00 dans « moins de 10 » et seulement NN dans « sans salarié » (D55).
+TRANCHES_ZERO = ("NN", "00")
+
+
+def sans_salarie_unite_legale(extra: dict) -> bool:
+    """L'unité légale n'a aucun salarié (D276), d'après sa tranche à elle,
+    jamais celle de l'établissement : extra["tranche_ul"] (code INSEE brut,
+    "" si inconnu, enregistré depuis D276). Entreprise enregistrée avant :
+    taille affichée « 0 », qui vient de la tranche de l'unité légale dès
+    qu'elle en a une, et toutes en ont une (19 717 sur 19 717 à la mesure de
+    D55 : aucune unité sans tranche). Effectif inconnu : jamais un 0."""
+    extra = extra or {}
+    if "tranche_ul" in extra:
+        return str(extra.get("tranche_ul") or "").upper() in TRANCHES_ZERO
+    return str(extra.get("taille") or "") == "0"
+
+
 def tailles_effectives(tailles) -> list[str]:
     """Tailles gardées : celles cochées, ou toutes sauf « sans salarié »."""
     return [c for c in CLES_TAILLES if (c in tailles if tailles else c != SANS_SALARIE)]

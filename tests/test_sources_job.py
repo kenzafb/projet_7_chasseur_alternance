@@ -79,8 +79,11 @@ def test_plan_job_paliers_departements_et_filtres(monkeypatch):
 def test_plan_hors_job_inchange(monkeypatch):
     monkeypatch.setenv("NOMENCLATURE_NAF", "NAFRev2")
     p = {"recherche": {"domaines": ["M18"], "departements": ["75", "92"]}}
-    assert fetch.plan_sirene(p, Journal()) == fetch.plan_sirene(p, Journal(), "stage")
-    plan = fetch.plan_sirene(p, Journal(), "stage")
+    assert fetch.plan_sirene(p, Journal()) == fetch.plan_sirene(p, Journal(), "alternance")
+    # Stage : même plan, sans les unités sans salarié (D276 : ni NN ni 00)
+    stage, defaut = fetch.plan_sirene(p, Journal(), "stage"), fetch.plan_sirene(p, Journal())
+    assert [q.replace("00 OR ", "") for _, q in defaut] == [q for _, q in stage] != [q for _, q in defaut]
+    plan = stage
     assert not plan.repartir and set(plan.paliers) == {0}
     assert not any("categorieJuridique" in q for _, q in plan)
     assert [x[2] for x in fetch._etapes(plan)] == [None] * len(plan)
@@ -166,7 +169,8 @@ def test_ecartee():
     assert fetch.ecartee({"categorie_juridique": "7361", "taille": "20-49"}, r) == "catégorie juridique 7361"
     assert fetch.ecartee({"categorie_juridique": "5710", "taille": "0"}, r) == "sans salarié"
     assert fetch.ecartee({"categorie_juridique": "5710", "taille": "1-2"}, r) == ""
-    assert fetch.reglages_sirene("stage") == {} and fetch.reglages_sirene(None) == {}
+    assert fetch.ecartee({"categorie_juridique": "5710", "taille": "0", "tranche_ul": ""}, r) == ""   # inconnu (D276)
+    assert fetch.reglages_sirene("stage") == {"sans_salarie_exclu": True} and fetch.reglages_sirene(None) == {}
 
 
 # ─── Moins de 10 salariés : recherche web réduite ────────────────────────────

@@ -25,6 +25,7 @@ from offres.pages_lba import page_entreprise
 from shared.geo import distances, lieu_entreprise, points_du_profil
 from shared.emails_exclus import email_exclu, filtrer as filtrer_emails_exclus
 from shared.modes import MODE_DEFAUT
+from shared.tailles import sans_salarie_unite_legale
 from shared.validation_emails import MANUELLE
 
 _TRES_ANCIEN = datetime.min.replace(tzinfo=timezone.utc)
@@ -327,6 +328,8 @@ _CHAMPS_EXTRA_SCRAPER = ("telephone", "url_scrapee", "source_recherche", "tentat
                          "validation_emails", "emails_ecartes_ia",
                          # Phase 15 : site vérifié (D160) et essais, formulaires de contact (D161)
                          "site_verifie", "essais_site", "formulaires_contact",
+                         "coupee",        # D276 : coupée par le plafond de temps
+
                          "autres_noms",   # D167 : sigle, dénominations usuelles, enseignes
                          "denomination",  # D192 : dénomination de l'unité légale (annuaire)
                          "adresse_siege",  # D173 : preuve du site par l'adresse
@@ -434,6 +437,7 @@ def _entreprise_vers_dict(e, m, ailleurs=()) -> dict:
     d["formulaires_contact"] = list(extra.get("formulaires_contact") or [])   # D161
     d["page_carrieres"] = extra.get("page_carrieres") or ""                     # D191
     d["erreur_recherche"] = extra.get("erreur_recherche")                      # D265 : None sans erreur
+    d["coupee"] = extra.get("coupee")                                          # D276 : None si jamais coupée
     # On garde extra complet aussi, au cas où
     d["_extra"] = extra
     d["_id"] = e.id   # id technique en base, pour réécrire précisément
@@ -448,6 +452,11 @@ def _jour_local() -> str:
     return maintenant_affichage().date().isoformat()
 
 
+# Plafond de temps par entreprise (D276) : une entreprise coupée repasse une
+# seule fois (reprise) ; coupée deux fois, elle est traitée comme un échec
+COUPURES_MAX = 2
+
+
 def en_erreur_bloquante(erreur: dict | None, jour: str | None = None) -> bool:
     """Recherche d'emails arrêtée sur une erreur (D265) : pas reprise le même
     jour, ni après ERREURS_RECHERCHE_MAX erreurs."""
@@ -456,23 +465,40 @@ def en_erreur_bloquante(erreur: dict | None, jour: str | None = None) -> bool:
     return int(erreur.get("nombre") or 0) >= ERREURS_RECHERCHE_MAX or erreur.get("jour") == (jour or _jour_local())
 
 
-def a_scraper(e: dict, jour: str | None = None) -> bool:
+def sans_salarie_exclu(mode: str | None) -> bool:
+    """Le mode écarte les unités sans salarié (stage et job, D259, D276)."""
+    from shared.modes import get_mode
+    return bool(mode) and bool((get_mode(mode).get("sirene") or {}).get("sans_salarie_exclu"))
+
+
+def a_scraper(e: dict, jour: str | None = None, mode: str | None = None, reprise: bool = False) -> bool:
     """Entreprise que le scraper doit encore traiter (données communes à
     tous les modes : une entreprise déjà scrapée ne l'est plus). En erreur
-    (D265) : reprise une fois, un autre jour."""
+    (D265) : reprise une fois, un autre jour. mode : unité sans salarié
+    écartée si le mode les exclut (D276). Coupée par le plafond de temps
+    (D276) : jamais au premier passage, une seule fois à la reprise
+    (reprise=True : seulement elles)."""
     if e.get("traite") or e.get("emails_trouves") or e.get("mail_envoye"):
+        return False
+    if mode and sans_salarie_exclu(mode) and sans_salarie_unite_legale(e.get("_extra") or {}):
+        return False
+    coupee = e.get("coupee") or (e.get("_extra") or {}).get("coupee") or {}
+    if reprise != bool(coupee) or int(coupee.get("nombre") or 0) >= COUPURES_MAX:
         return False
     return not en_erreur_bloquante(e.get("erreur_recherche"), jour)
 
 
-def compter_a_scraper(user_id: int, mode: str = MODE_DEFAUT) -> int:
-    """Nombre d'entreprises du mode à scraper : le maximum utile d'un lancement."""
+def compter_a_scraper(user_id: int, mode: str = MODE_DEFAUT, reprise: bool = False) -> int:
+    """Nombre d'entreprises du mode à scraper : le maximum utile d'un
+    lancement (reprise=True : celles coupées par le plafond de temps)."""
     db = SessionLocal()
     try:
         jour = _jour_local()
         return sum(1 for e, m in _du_mode(db, user_id, mode)
-                   if not (e.traite or e.emails_trouves or m.mail_envoye)
-                   and not en_erreur_bloquante((e.extra or {}).get("erreur_recherche"), jour))
+                   if a_scraper({"traite": e.traite, "emails_trouves": e.emails_trouves,
+                                 "mail_envoye": m.mail_envoye, "_extra": e.extra or {},
+                                 "erreur_recherche": (e.extra or {}).get("erreur_recherche")},
+                                jour, mode, reprise))
     finally:
         db.close()
 
@@ -846,6 +872,7 @@ def ajouter_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DEFAUT
                 "adresse":     d.get("adresse", ""),
                 "departement": d.get("departement", ""),
                 "taille":      d.get("taille", ""),
+                **({"tranche_ul": d["tranche_ul"]} if "tranche_ul" in d else {}),   # D276
                 "categorie":   d.get("categorie", ""),
                 "dirigeant":   d.get("dirigeant", ""),
                 # Sirene (D159) : catégorie juridique (7xxx : public), établissement siège ou non

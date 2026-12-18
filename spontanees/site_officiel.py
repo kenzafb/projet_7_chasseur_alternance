@@ -22,6 +22,7 @@ plafond de pages) ; les pages lues pour vérifier servent ensuite au scraper.
 """
 
 import re
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -259,13 +260,22 @@ def domaine_principal(url: str) -> str:
     return parties[-2] if len(parties) >= 2 else parties[0]
 
 
+# Suffixes admis après le nom dans le domaine (D276 : stimesas.com,
+# delsa-group.com, akema-it.com) ; l'adresse Sirene sur le site reste exigée
+SUFFIXES_DOMAINE = ("sas", "sa", "sarl", "eurl", "group", "groupe", "france", "fr", "it", "tech", "digital",
+                    "consulting", "conseil", "solutions", "technologies", "informatique", "services",
+                    "international", "global", "ingenierie")
+
+
 def domaine_au_nom(url: str, entreprise: dict) -> bool:
-    """Le domaine principal est exactement le nom distinctif (simplifié, sans espace ni tiret)."""
+    """Le domaine principal est le nom distinctif (simplifié, sans espace ni
+    tiret), seul ou suivi d'un de SUFFIXES_DOMAINE."""
     d = re.sub(r"[^a-z0-9]", "", domaine_principal(url))
     for nom in variantes_du_nom(entreprise):
         mots = mots_distinctifs(nom)
-        if mots and d in {"".join(mots), "".join(nom.split())}:
-            return True
+        for forme in {"".join(mots), "".join(nom.split())} if mots else ():
+            if d == forme or (d.startswith(forme) and d[len(forme):] in SUFFIXES_DOMAINE):
+                return True
     return False
 
 
@@ -444,17 +454,44 @@ def preferer_fr(v: Verification, entreprise: dict, essais: list[dict], lecteur_c
     return v
 
 
+class TempsDepasse(Exception):
+    """Plafond de temps de l'entreprise atteint (D276) : la recherche de son
+    site s'arrête là ; essais : vérifications faites jusque-là."""
+    def __init__(self, essais=()):
+        super().__init__("plafond de temps atteint")
+        self.essais = list(essais)
+
+
+def controler_temps(echeance: float | None, essais=(), horloge=time.monotonic):
+    """TempsDepasse si l'échéance (horloge monotone) est passée."""
+    if echeance is not None and horloge() >= echeance:
+        raise TempsDepasse(essais)
+
+
 def identifier(entreprise: dict, sites_france_travail: dict | None = None, recherche=None,
                lecteur_cls=L.LecteurSite, log=None, sites_export=None,
-               max_recherche: int | None = None) -> tuple[Verification | None, list[dict]]:
-    """(vérification retenue ou None, toutes les vérifications essayées)."""
+               max_recherche: int | None = None, echeance: float | None = None,
+               horloge=time.monotonic) -> tuple[Verification | None, list[dict]]:
+    """(vérification retenue ou None, toutes les vérifications essayées).
+    echeance (horloge monotone, D276) : contrôlée avant chaque site essayé ;
+    passée, TempsDepasse est levée."""
     essais = []
+    try:
+        return _identifier(entreprise, sites_france_travail, recherche, lecteur_cls, log, sites_export,
+                           max_recherche, echeance, horloge, essais)
+    except TempsDepasse:
+        raise TempsDepasse(essais) from None     # plafond atteint pendant une recherche web : essais joints
+
+
+def _identifier(entreprise, sites_france_travail, recherche, lecteur_cls, log, sites_export, max_recherche,
+                echeance, horloge, essais):
     for url, source in candidats(entreprise, sites_france_travail or {}, recherche, sites_export, max_recherche):
         # Domaine deviné : aussi avec « www. » (certains n'existent que sous ce nom)
         a_essayer = racines(url) + ([url.replace("https://", "https://www.", 1)] if source == DEVINE else [])
         for racine in a_essayer:
             if domaine_interdit(racine):
                 continue
+            controler_temps(echeance, essais, horloge)
             v = verifier(racine, entreprise, source, lecteur_cls)
             if source == WIKIDATA and not v.verifie and v.pages:
                 # Site déclaré dans Wikidata pour ce SIREN : vérifié dès que

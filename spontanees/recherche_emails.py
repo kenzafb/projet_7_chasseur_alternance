@@ -43,14 +43,21 @@ from database.entreprises_db import a_scraper, lire_entreprises, sauvegarder_enr
 from spontanees.lecture_site import (MAX_PAGES, categorie, derniere_page, formulaires, liens_du_sitemap, liens_utiles,
                                      oublier_derniere_page)
 from spontanees.noms_entreprise import completer as completer_noms
-from spontanees.site_officiel import (SOURCES, autres_noms, domaine_interdit, identifier, site_deja_verifie,
-                                      tres_petite)
+from spontanees.site_officiel import (SOURCES, TempsDepasse, autres_noms, controler_temps, domaine_interdit,
+                                      identifier, site_deja_verifie, tres_petite)
 from shared.journal import journaliser
 from shared.modes import MODE_DEFAUT, get_mode
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 
 SAUVEGARDE_TOUS = 5
+
+# Plafond de temps par entreprise (D276), contrôlé avant chaque site essayé
+# et chaque requête de recherche web : 90 s au premier passage (4 % des sites
+# vérifiés des journaux au-delà), 180 s à la seule reprise des coupées
+PLAFOND_S = 90
+PLAFOND_REPRISE_S = 180
+horloge = time.monotonic      # remplaçable dans les tests
 
 DEBUG = os.getenv("DEBUG_SCRAPER", "false").lower() == "true"
 
@@ -154,10 +161,9 @@ def pause_ddg():
 # ─── Utilitaires URL / domaine ────────────────────────────────────────────────
 
 def extraire_domaine(url):
-    try:
-        return urlparse(url).netloc.lower().replace("www.", "")
-    except Exception:
-        return ""
+    """Nom d'hôte sans « www. » ni port (D276)."""
+    from spontanees.lecture_site import domaine
+    return domaine(url)
 
 
 def domaine_parent(domaine):
@@ -280,17 +286,66 @@ def deobfusquer_emails_texte(texte):
     return emails
 
 
+_ADRESSE_BRUTE = r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}'
+# Extensions qu'une extension collée en minuscules peut cacher (« equasens.comt »)
+EXTENSIONS_COLLEES = ("com", "net", "org", "fr", "eu", "io")
+_ROT13 = str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                       "nopqrstuvwxyzabcdefghijklmNOPQRSTUVWXYZabcdefghijklm")
+
+
+def sans_encodage_en_tete(adresse: str) -> str:
+    """« %20contact@acme.fr » (lien mailto encodé) -> « contact@acme.fr » (D276)."""
+    return re.sub(r"^(?:%[0-9a-fA-F]{2})+", "", adresse or "")
+
+
+def couper_extension_du_site(adresse: str, parent_site: str) -> str:
+    """Adresse refusée par couper_extension, extension collée en minuscules
+    (« contact@equasens.comt », « wmaster@itlink.frhost ») : coupée après
+    l'extension seulement si le résultat est sur le domaine du site vérifié
+    (D276) ; "" sinon."""
+    if "@" not in adresse or not parent_site:
+        return ""
+    local, domaine = adresse.lower().rsplit("@", 1)
+    labels = domaine.split(".")
+    for ext in sorted(EXTENSIONS_COLLEES, key=len, reverse=True):
+        if labels[-1].startswith(ext) and labels[-1] != ext:
+            candidat = ".".join([*labels[:-1], ext])
+            if domaine_parent(candidat) == parent_site:
+                return f"{local}@{candidat}"
+    return ""
+
+
+def emails_rot13(bruts: list[str], parent_site: str) -> list[str]:
+    """Adresses écrites en ROT13 (« erpehgrzrag@trfgsbez.pbz » =
+    recrutement@gestform.com, D276) : gardées seulement si le décodage est
+    sur le domaine du site vérifié."""
+    out = []
+    for brut in bruts:
+        decode = couper_extension(brut.translate(_ROT13))
+        if decode and parent_site and domaine_parent(decode.split("@")[-1]) == parent_site:
+            out.append(decode)
+    return out
+
+
 def extraire_emails_html(html, domaine_entreprise=None):
     # Échappements JSON des scripts (« \u003edatenschutz@doctolib.de » donnait
     # « u003edatenschutz@... », D227) : remis en caractères avant la lecture
     html = re.sub(r"\\u00([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), html or "")
-    # D254 : extension collée au mot suivant coupée (« rh@acme.frNous »), casse d'origine lue
-    emails_texte  = [couper_extension(e) for e in re.findall(r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}', html)]
-    emails_mailto = [couper_extension(e) for e in re.findall(r'mailto:([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})',
-                                                             html)]
+    parent_site = domaine_parent(extraire_domaine("https://" + domaine_entreprise)) if domaine_entreprise else ""
+
+    def lire(brut):
+        # D254 : extension collée au mot suivant coupée (« rh@acme.frNous »), casse d'origine lue ;
+        # D276 : encodage en tête retiré, extension collée en minuscules coupée sur le domaine du site
+        brut = sans_encodage_en_tete(brut)
+        return couper_extension(brut) or couper_extension_du_site(brut, parent_site)
+    bruts_texte   = re.findall(_ADRESSE_BRUTE, html)
+    emails_texte  = [lire(e) for e in bruts_texte]
+    emails_mailto = [lire(e) for e in re.findall(r'mailto:(?:%20|\s)*(' + _ADRESSE_BRUTE + ')', html)]
     emails_cf     = extraire_emails_cf_protection(html)
     emails_obfs   = deobfusquer_emails_texte(html)
-    tous    = list(set(e.lower() for e in emails_texte + emails_mailto + emails_cf + emails_obfs if e))
+    emails_r13    = emails_rot13(bruts_texte, parent_site)
+    tous    = list(set(sans_encodage_en_tete(e).lower() for e in emails_texte + emails_mailto + emails_cf + emails_obfs
+                       + emails_r13 if e))
     valides = [e for e in tous if est_email_valide(e)]
     if domaine_entreprise:
         parent = domaine_parent(domaine_entreprise)
@@ -485,7 +540,11 @@ def resultat_pertinent(resultat: dict, entreprise: dict, analyse: dict) -> bool:
     return any(f" {v} " in texte for v in variantes_du_nom(entreprise)) or bool(siren and siren in texte.replace(" ", ""))
 
 
-def urls_recherche(entreprise):
+# Échéance de l'entreprise en cours (D276), lue par urls_recherche
+_echeance = {"valeur": None}
+
+
+def urls_recherche(entreprise, echeance=None):
     """URLs candidates proposées par la recherche web, requête après requête
     (générateur : les requêtes suivantes ne partent que si besoin), seulement
     les résultats pertinents (resultat_pertinent), ceux dont le domaine
@@ -494,6 +553,7 @@ def urls_recherche(entreprise):
     nom = entreprise.get("nom_commercial") or entreprise.get("nom", "")
     analyse = analyser_nom(nom)
     for requete in construire_requetes(entreprise, analyse):
+        controler_temps(echeance if echeance is not None else _echeance["valeur"], horloge=horloge)   # D276
         dbg(f"Requête DDG : {requete}")
         resultats = [r for r in _resultats_ddg(requete) if est_url_valide(r["href"], nom, analyse, strict=False)[0]
                      and resultat_pertinent(r, entreprise, analyse)]
@@ -659,15 +719,17 @@ def sauvegarder(user_id, entreprises):
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 def main(user_id, stop_event=None, log_fn=None, on_progress=None, max_scrapees=None, mode=MODE_DEFAUT,
-         reseau=None):
+         reseau=None, reprise=False):
     """Cherche site, emails et contact des entreprises pas encore traitées,
     au plus max_scrapees par lancement (None : toutes). reseau
     (shared.reseau.Reseau, campagne) : une entreprise lue pendant une coupure
-    est remise en l'état et refaite au retour de la connexion (D218)."""
+    est remise en l'état et refaite au retour de la connexion (D218).
+    reprise (D276) : seulement les entreprises coupées par le plafond de
+    temps, une seule fois, avec PLAFOND_REPRISE_S."""
     global _reseau
     _reseau = reseau
     try:
-        _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode)
+        _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode, reprise)
     finally:
         _reseau = None
 
@@ -693,7 +755,25 @@ def noter_erreur(e: dict, exc: Exception, nom: str, log):
         f"     Dernière page demandée : {page or 'aucune'}\n{trace}")
 
 
-def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
+def noter_coupee(e: dict, essais: list, plafond: int, log):
+    """Entreprise coupée par le plafond de temps (D276) : pas un échec au
+    premier passage, elle repassera une fois (reprise) ; coupée à la
+    reprise, échec : site non vérifié, traitée."""
+    from database.entreprises_db import COUPURES_MAX
+    nombre = int((e.get("coupee") or {}).get("nombre") or 0) + 1
+    e["coupee"] = {"nombre": nombre, "le": maintenant_utc().isoformat(timespec="seconds"), "plafond_s": plafond,
+                   "essais": len(essais)}
+    if nombre < COUPURES_MAX:
+        log(f"  ⏱️  Coupée après {plafond} s ({len(essais)} site(s) essayé(s)) : reprise une fois en fin de recherche")
+        return
+    log(f"  ❌ Coupée à nouveau après {plafond} s ({len(essais)} essayé(s)) : site non vérifié, aucun email gardé")
+    e["essais_site"] = essais[-6:]
+    _sans_resultat(e)
+    e["site_verifie"] = {"verifie": False, "essais": len(essais), "temps_depasse": True,
+                         "le": maintenant_utc().isoformat(timespec="seconds")}
+
+
+def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode, reprise=False):
     _log = log_fn or journaliser
     reinitialiser_recherche()
     ia_configuree = analyse_ia_active()   # ANALYSE_IA=false : lecture directe seulement
@@ -709,10 +789,12 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
     deja_emails  = sum(1 for e in entreprises if e.get("emails_trouves"))
     deja_traites = sum(1 for e in entreprises if e.get("traite"))
 
-    a_traiter = [e for e in entreprises if a_scraper(e)]
+    a_traiter = [e for e in entreprises if a_scraper(e, mode=mode, reprise=reprise)]
+    plafond = PLAFOND_REPRISE_S if reprise else PLAFOND_S
 
     _log(f"Total : {total} | Déjà traités : {deja_traites} | Avec emails : {deja_emails} | Envoyés : {deja_envoyes}")
-    _log(f"Queue : {len(a_traiter)} à traiter")
+    _log(f"Queue : {len(a_traiter)} à traiter"
+         + (f" (reprise des entreprises coupées, {plafond} s chacune)" if reprise else f", {plafond} s au plus chacune"))
     if max_scrapees and len(a_traiter) > max_scrapees:
         _log(f"Limite du lancement : {max_scrapees} entreprises, les autres au prochain lancement")
         a_traiter = a_traiter[:max_scrapees]
@@ -762,9 +844,22 @@ def _main(user_id, stop_event, log_fn, on_progress, max_scrapees, mode):
         connexion n'est pas revenue (e remise en l'état)."""
         while True:
             completer_noms(e)   # sigle, dénominations usuelles, enseignes (D167)
-            verification, essais = identifier(e, sites_offres, recherche=urls_recherche,
-                                              log=_log if DEBUG else None,
-                                              max_recherche=sites_tpe if tres_petite(e) else None)
+            echeance = horloge() + plafond
+            try:
+                _echeance["valeur"] = echeance
+                verification, essais = identifier(e, sites_offres, recherche=urls_recherche, horloge=horloge,
+                                                  log=_log if DEBUG else None,
+                                                  max_recherche=sites_tpe if tres_petite(e) else None,
+                                                  echeance=echeance)
+            except TempsDepasse as t:
+                if coupure(e, avant):          # la coupure réseau prime : refaite au retour
+                    if not _reseau.attendre("recherche d'emails"):
+                        return False
+                    continue
+                noter_coupee(e, t.essais, plafond, _log)
+                return True
+            finally:
+                _echeance["valeur"] = None
             try:
                 resultat = extraire(verification, nom, dirigeant) if verification else None
             except Exception:

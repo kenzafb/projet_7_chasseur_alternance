@@ -745,6 +745,7 @@ class Campagne:
                 self.notifier(f"⚠️ {mode} : une recherche ou un envoi tourne dans l'interface, préparation passée.")
             return
         examinees, raison = 0, "cible atteinte"
+        plus_de_nouvelles = False      # Sirene et LBA n'ont plus rien donné pendant ce passage
         avant = len(envoi.pretes(self.user_id, mode))
         try:
             arret = _ArretRecherche(self, *self._echeance(mode, debut))
@@ -763,12 +764,27 @@ class Campagne:
                 try:
                     file = compter_a_scraper(self.user_id, mode)
                     if not file:
-                        if not self._nouvelles_entreprises(mode, arret):
-                            if not self.reseau.en_ligne():
-                                continue                 # coupure : attendue en haut de la boucle
-                            raison = arret.raison() or self._raison_vide.get(mode) or "plus d'entreprise à trouver"
-                            break
-                        continue
+                        if not plus_de_nouvelles and self._nouvelles_entreprises(mode, arret):
+                            continue
+                        if not self.reseau.en_ligne():
+                            continue                     # coupure : attendue en haut de la boucle
+                        plus_de_nouvelles = True
+                        # Fin de la recherche : les entreprises coupées par le plafond de
+                        # temps repassent une seule fois, dans le temps qui reste (D276)
+                        coupees = compter_a_scraper(self.user_id, mode, reprise=True)
+                        if coupees and not arret.is_set():
+                            suivi.etape = "reprise des entreprises coupées"
+                            recherche_emails.main(self.user_id, stop_event=arret, log_fn=self.log,
+                                                  max_scrapees=min(LOT, reste), mode=mode, reseau=self.reseau,
+                                                  reprise=True)
+                            faites = coupees - compter_a_scraper(self.user_id, mode, reprise=True)
+                            examinees += faites
+                            if faites <= 0 and not arret.is_set():
+                                raison = "recherche d'emails sans progrès"
+                                break
+                            continue
+                        raison = arret.raison() or self._raison_vide.get(mode) or "plus d'entreprise à trouver"
+                        break
                     suivi.etape = "recherche des emails"
                     recherche_emails.main(self.user_id, stop_event=arret, log_fn=self.log,
                                           max_scrapees=min(LOT, reste), mode=mode, reseau=self.reseau)

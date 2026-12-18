@@ -60,6 +60,9 @@ MODES = {
         "ft_sans_domaine": True,          # domaines du profil : pour l'IA seulement
         "ft_exclure_alternance": True,    # natures E2 et FS : champ « alternance » de l'offre
         "ft_intitules_stage": True,       # « stage » doit désigner le poste
+        # Sirene (D276) : ni unité sans salarié (tranche NN ou 00 de l'unité
+        # légale : 4 adresses validées sur 92 examinées, 3 h de recherche)
+        "sirene": {"sans_salarie_exclu": True},
     },
 }
 
