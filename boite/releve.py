@@ -32,7 +32,7 @@ from datetime import timedelta
 
 from boite import actions, mail, tri
 from boite.imap import ErreurImap, Ecriture, Lecture, chaine, date_imap, ou
-from boite.rattachement import AMBIGU, AUCUN, Rattacheur, adresse_repondue, adresse_visee
+from boite.rattachement import AMBIGU, AUCUN, Rattacheur, adresse_repondue, adresse_visee, lien_verifiable
 from database import boite_db
 from database.dates import maintenant_utc
 from shared import config
@@ -185,6 +185,11 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
     profils = {}
     for uid, r in retenus:
         msg = mail.lire(corps.get(uid, b""))
+        # Règle D280 : critère vérifiable par le code, jamais l'IA seule ; sinon le mail reste intact
+        if lien_verifiable(r, msg, mail.objet(msg), mail.texte(msg)):
+            compteurs["non_rattaches"] += 1
+            compteurs["sans_lien_verifiable"] = compteurs.get("sans_lien_verifiable", 0) + 1
+            continue
         compteurs["rattaches"] += 1
         type_ = mail.AUTOMATIQUE if mail.est_automatique(msg) else mail.HUMAINE
         d = _base(uid, msg, type_, r, maintenant)

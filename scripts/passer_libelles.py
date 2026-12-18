@@ -11,7 +11,16 @@ candidatures d'avant le Message-ID noté) : ceux-là prennent le libellé du
 mode et ne bougent pas.
     venv/bin/python scripts/passer_libelles.py --utilisateur 1              # lecture seule : la liste et les volumes
     venv/bin/python scripts/passer_libelles.py --utilisateur 1 --volumes    # lecture seule : les volumes seuls
-    venv/bin/python scripts/passer_libelles.py --utilisateur 1 --appliquer  # après validation seulement
+    venv/bin/python scripts/passer_libelles.py --utilisateur 1 --revenir 11,12  # lecture seule : avec ce choix
+    venv/bin/python scripts/passer_libelles.py --utilisateur 1 --revenir 11,12 --appliquer  # après validation
+Mails « À faire » que l'application avait sortis de la boîte de réception
+avant D280 : jamais remis tout seuls. --revenir nomme (numéros de réponse
+de la liste) ceux dont l'action est encore utile : ils reviennent dans la
+boîte de réception ; les autres ont leur action fermée, jugée sans objet,
+et restent dehors. --revenir aucun : aucun ne revient. Sans --revenir, ils
+sont listés « à choisir » et rien ne leur est fait.
+Mails non rattachés qui portent un ancien libellé : touchés seulement s'ils
+sont dans la conversation d'un mail rattaché, jamais déplacés.
 Lecture seule par défaut (EXAMINE, SEARCH, FETCH X-GM-LABELS X-GM-THRID).
 --appliquer : X-GM-LABELS seulement, comme le rangement (D250) ; jamais de
 suppression d'un mail, d'un brouillon ni d'un libellé ; les anciens
@@ -42,7 +51,11 @@ def _avant(m: dict) -> str:
 
 def _boite(m: dict) -> str:
     if m.get("remettre"):
-        return "remis dans la boîte de réception (sorti par l'application)"
+        return "remis dans la boîte de réception (choisi, sorti par l'application)"
+    if m.get("fermer") == "sans_objet":
+        return "reste dehors, action jugée sans objet (fermée)"
+    if m.get("a_choisir"):
+        return f"à choisir (--revenir), réponse n° {m['reponse_id']}"
     if m.get("archive"):
         return "sorti de la boîte de réception"
     if m.get("garde"):
@@ -71,6 +84,8 @@ def main(argv=None, fabrique=None) -> int:
     analyse = argparse.ArgumentParser(description="Passage aux libellés D280 (lecture seule par défaut)")
     analyse.add_argument("--utilisateur", type=int, required=True)
     analyse.add_argument("--volumes", action="store_true", help="les volumes seuls, sans la liste")
+    analyse.add_argument("--revenir", default=None,
+                         help="numéros de réponse dont le mail revient dans la boîte de réception, ou « aucun »")
     analyse.add_argument("--appliquer", action="store_true", help="changer les libellés (après validation)")
     args = analyse.parse_args(argv)
     from boite import libelles
@@ -80,8 +95,11 @@ def main(argv=None, fabrique=None) -> int:
         return 3
     try:
         try:
-            plan = libelles.planifier(args.utilisateur, fabrique=fabrique, passage=True)
-        except (ErreurImap, ErreurUtilisateur) as e:
+            revenir = None if args.revenir is None else (
+                set() if args.revenir.strip().lower() == "aucun"
+                else {int(x) for x in args.revenir.replace(" ", "").split(",") if x})
+            plan = libelles.planifier(args.utilisateur, fabrique=fabrique, passage=True, revenir=revenir)
+        except (ErreurImap, ErreurUtilisateur, ValueError) as e:
             print(f"❌ {e}", file=sys.stderr)
             return 1
         traites = [m for m in plan["mails"] if not m["exclu"]]

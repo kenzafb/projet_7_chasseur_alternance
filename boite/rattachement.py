@@ -20,14 +20,57 @@ Message-ID de l'original qu'il contient, sinon par l'adresse en échec
 (exacte seulement).
 
 Le mode vient toujours de la candidature rattachée, jamais de l'IA.
+
+Règle de D280 (la boîte est aussi la boîte personnelle) : un mail n'est
+retenu que s'il est lié à une candidature par un critère vérifiable par le
+code, jamais par l'avis de l'IA seul (lien_verifiable, appelé par le relevé
+une fois le texte lu) :
+  - fil (Message-ID cité) : toujours ;
+  - adresse exacte contactée : sauf lettre d'information (List-Unsubscribe,
+    List-Id) ;
+  - domaine contacté, candidature externe : en plus, un vocabulaire de
+    candidature dans l'objet ou le texte (banque, opérateur, école d'un
+    domaine contacté : écartés sinon).
+Écarté, le mail reste intact : ni gardé, ni libellé, ni archivé, ni
+brouillon, ni notification.
 """
 
+import re
 from datetime import timedelta
 
 from boite import mail
 from shared import config
 
 UNIQUE, AMBIGU, AUCUN = "unique", "ambigu", "aucun"
+
+# Vocabulaire d'une candidature (français, anglais), cherché par le code : jamais l'IA
+_CANDIDATURE = re.compile(
+    r"candidat|stagiaire|\bstages?\b|alternan|apprenti|\bcv\b|curriculum|recrut|recruit|embauche|"
+    r"offres? d'emploi|postes? à pourvoir|carri[eè]res?|careers?|internship|\binterns?\b|\bjobs?\b|"
+    r"\bapply\b|hiring|talent acquisition|ressources humaines|\brh\b",
+    re.IGNORECASE)
+
+
+def lettre_d_information(msg) -> bool:
+    """Envoi de masse déclaré (List-Unsubscribe, List-Id). Precedence: bulk
+    n'en est pas un signe : les réponses automatiques d'Exchange le posent."""
+    return bool(msg.get("List-Unsubscribe") or msg.get("List-Id"))
+
+
+def contexte_de_candidature(objet: str, texte: str) -> bool:
+    return bool(_CANDIDATURE.search(f"{objet or ''}\n{texte or ''}"))
+
+
+def lien_verifiable(r: dict, msg, objet: str, texte: str) -> str:
+    """"" si le rattachement r tient (règle D280), sinon la raison de l'écarter."""
+    par = r.get("par", "")
+    if par == "message_id":
+        return ""
+    if lettre_d_information(msg):
+        return "lettre d'information"
+    if par in ("domaine", "externe") and not contexte_de_candidature(objet, texte):
+        return "domaine contacté sans contexte de candidature"
+    return ""
 
 
 class Rattacheur:

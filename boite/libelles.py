@@ -74,6 +74,7 @@ def categorie_reponse(r) -> str:
 A_FAIRE_LIBELLE = f"{RACINE_LIBELLES}/À faire"
 A_RATTACHER_LIBELLE = f"{RACINE_LIBELLES}/À rattacher"     # posé par la personne (D269) : jamais retiré ici
 VU_EN_RECEPTION, HORS_RECEPTION = "a_faire", "a_faire_hors"
+PAR_ARCHIVE, PAR_SANS_OBJET = "archive", "sans_objet"          # boite.a_faire (raisons de fermeture)
 
 
 def libelle_vise(mode: str, action_ouverte: bool) -> str:
@@ -204,12 +205,13 @@ def _orphelins(lecture: Lecture, connus: set[int]) -> list[dict]:
         out.append({"uid": u, "message_id": "", "date": None, "entreprise": "", "mode": "", "sens": "non rattaché",
                     "libelle": nouveaux[0], "ajouter": [x for x in nouveaux if x not in actuels], "retirer": vieux,
                     "archive": False, "garde": "", "exclu": "", "libelles_avant": actuels, "orphelin": True,
-                    "etat": "range", "fermer": False, "remettre": False, "reponse_id": None, "fil": ""})
+                    "etat": "range", "fermer": "", "remettre": False, "reponse_id": None,
+                    "fil": (infos.get(u) or {}).get("fil", "")})
     return out
 
 
 def planifier(user_id: int, *, compte: dict | None = None, fabrique=None, seulement_a_faire: bool = False,
-              passage: bool = False) -> dict:
+              passage: bool = False, revenir=None) -> dict:
     """Ce que le rangement ferait, sans rien changer (EXAMINE, FETCH
     X-GM-LABELS). seulement_a_faire : les seuls mails dont le libellé visé
     n'est pas encore noté (relevé horaire) ; aucune connexion s'il n'y en a
@@ -262,7 +264,14 @@ def planifier(user_id: int, *, compte: dict | None = None, fabrique=None, seulem
         i = dict(infos.get(uid) or {})
         i["libelles"] = [depuis_utf7_imap(x) for x in i.get("libelles", [])]
         m["libelles_avant"], m["fil"] = i["libelles"], i.get("fil", "")
+        m["revenir"] = frozenset(revenir) if passage and revenir is not None else None
         m.update(changement(m, i))
+    # Non rattaché (D280) : touché seulement dans la conversation d'un mail rattaché (critère du fil),
+    # jamais déplacé ; sinon laissé intact
+    fils = {m["fil"] for m in mails if m.get("fil") and not m["exclu"]}
+    for o in orphelins:
+        if not o["fil"] or o["fil"] not in fils:
+            o.update(exclu="non rattaché, hors d'une conversation suivie : laissé intact", ajouter=[], retirer=[])
     plan["mails"] += orphelins
     return plan
 
@@ -271,27 +280,36 @@ def changement(m: dict, infos: dict) -> dict:
     """{ajouter, retirer, archive, garde, etat, fermer, remettre} pour ce
     mail, d'après ses libellés actuels (D280).
     « À faire » : il reste dans la boîte de réception. Vu dedans par
-    l'application, puis absent sans qu'elle l'en ait sorti : la personne l'a
+    l'application avec le libellé « Chasseur/À faire », puis absent sans
+    qu'elle l'en ait sorti et portant toujours ce libellé : la personne l'a
     archivé, l'action est fermée (fermer) et il prend le libellé du mode.
-    Sorti par l'application avant D280 : remis dans la boîte de réception
-    (remettre). Jamais vu dedans (filtre de la personne, archivé avant le
-    relevé) : laissé où il est, l'action reste ouverte.
+    Un archivage ne ferme rien sans ce libellé.
+    Sorti par l'application avant D280 : jamais remis tout seul. Au passage
+    (scripts/passer_libelles.py), remis dans la boîte de réception s'il est
+    choisi (revenir), sinon son action est jugée sans objet et fermée ; sans
+    choix, laissé où il est. Jamais vu dedans (filtre de la personne,
+    archivé avant le relevé) : laissé où il est, l'action reste ouverte.
     Libellé du mode : sorti de la boîte de réception, sauf étoilé,
     important, libellé personnel ou remis dedans par la personne après un
     premier rangement."""
     actuels = list(infos.get("libelles") or [])
     deja = m.get("deja") or {}
     vise = m["libelle"]
-    sortie = {"etat": "range", "fermer": False, "remettre": False}
+    sortie = {"etat": "range", "fermer": "", "remettre": False, "a_choisir": False}
     dans_reception = BOITE_DE_RECEPTION in actuels
     if vise == A_FAIRE_LIBELLE and not dans_reception:
-        if deja.get("etat") == VU_EN_RECEPTION and not deja.get("archive") and m.get("reponse_id"):
+        if (deja.get("etat") == VU_EN_RECEPTION and deja.get("libelle") == A_FAIRE_LIBELLE
+                and A_FAIRE_LIBELLE in actuels and not deja.get("archive") and m.get("reponse_id")):
             vise = libelle_vise(m["mode"], False)               # archivé par la personne : c'est fait
-            sortie["fermer"] = True
-        elif deja.get("archive"):
-            sortie.update(remettre=True, etat=VU_EN_RECEPTION)
+            sortie["fermer"] = PAR_ARCHIVE
+        elif deja.get("archive") and m.get("reponse_id") and m.get("revenir") is not None:
+            if m["reponse_id"] in m["revenir"]:                 # passage : choisie, elle revient
+                sortie.update(remettre=True, etat=VU_EN_RECEPTION)
+            else:                                               # passage : jugée sans objet
+                vise = libelle_vise(m["mode"], False)
+                sortie["fermer"] = PAR_SANS_OBJET
         else:
-            sortie["etat"] = HORS_RECEPTION
+            sortie.update(etat=HORS_RECEPTION, a_choisir=bool(deja.get("archive") and m.get("reponse_id")))
     elif vise == A_FAIRE_LIBELLE:
         sortie["etat"] = VU_EN_RECEPTION
     m["libelle"] = vise
@@ -360,12 +378,11 @@ def appliquer(user_id: int, plan: dict, *, compte: dict | None = None, fabrique=
                                 "etat": par_uid[u].get("etat", "range"), "archive": False})
     sortie["gardes"] = sum(1 for m in par_uid.values() if m["garde"])
     # Archivé par la personne (D280) : l'action est faite ; conversation notée pour « Ouvrir dans Gmail »
-    from boite import a_faire
     from database import boite_db
     from database.dates import maintenant_utc
     sortie["fermees"] = 0
     for m in par_uid.values():
-        if m.get("fermer") and boite_db.fermer_action(user_id, m["reponse_id"], a_faire.PAR_ARCHIVE, maintenant_utc()):
+        if m.get("fermer") and boite_db.fermer_action(user_id, m["reponse_id"], m["fermer"], maintenant_utc()):
             sortie["fermees"] += 1
         if m.get("fil") and m.get("reponse_id"):
             boite_db.noter_fil(user_id, m["message_id"], m["fil"])

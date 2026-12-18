@@ -314,13 +314,21 @@ def test_a_faire_reste_en_reception_puis_archive_par_kenza_ferme(monde):
 
 
 def test_archivage_par_l_application_jamais_un_geste_de_kenza(monde):
-    """Mail sorti par l'application avant D280 : remis dans la boîte de réception, pas fermé."""
+    """Mail sorti par l'application avant D280 : jamais remis tout seul ni fermé ;
+    au passage, remis s'il est choisi, et son archivage suivant est celui de Kenza."""
     s = monde.serveur
     L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
     assert libelles_de(s, monde.refus) == [REFUS]                     # archivé par l'application
     _ouvrir_action(monde.uid)
-    r = L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    plan = L.planifier(monde.uid, fabrique=s.fabrique)
+    assert next(m for m in plan["mails"] if m["uid"] == monde.refus)["a_choisir"]
+    r = L.appliquer(monde.uid, plan, fabrique=s.fabrique)
     assert r["fermees"] == 0 and _action(monde.uid)["etat"] == "ouverte"
+    assert INBOX not in libelles_de(s, monde.refus)                   # jamais remis tout seul
+    with SessionLocal() as db:
+        rid = db.query(ReponseMail.id).scalar()
+    plan = L.planifier(monde.uid, fabrique=s.fabrique, passage=True, revenir={rid})
+    assert L.appliquer(monde.uid, plan, fabrique=s.fabrique)["fermees"] == 0
     assert sorted(libelles_de(s, monde.refus)) == sorted([INBOX, A_FAIRE])
     with SessionLocal() as db:
         assert db.query(LibelleGmail).filter_by(message_id=_mid(s, monde.refus)).one().archive is False
@@ -329,6 +337,24 @@ def test_archivage_par_l_application_jamais_un_geste_de_kenza(monde):
     assert L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)["fermees"] == 1
 
 
+def test_passage_sans_le_choisir_action_sans_objet_reste_dehors(monde):
+    s = monde.serveur
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    _ouvrir_action(monde.uid)
+    plan = L.planifier(monde.uid, fabrique=s.fabrique, passage=True, revenir=set())
+    assert L.appliquer(monde.uid, plan, fabrique=s.fabrique)["fermees"] == 1
+    assert _action(monde.uid)["fermee_par"] == "sans_objet" and libelles_de(s, monde.refus) == [REFUS]
+
+
+def test_archive_sans_le_libelle_a_faire_ne_ferme_rien(monde):
+    """D280 : un archivage ne ferme une action que si le mail portait « Chasseur/À faire »."""
+    s = monde.serveur
+    _ouvrir_action(monde.uid)
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
+    m["libelles"] = []                                                # libellé retiré puis archivé par Kenza
+    r = L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert r["fermees"] == 0 and _action(monde.uid)["etat"] == "ouverte"
 def test_a_faire_jamais_vu_en_reception_reste_ouverte(monde):
     s = monde.serveur
     m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
@@ -365,19 +391,31 @@ def test_anciens_libelles_de_categorie_et_doubles_retires(monde):
 
 def test_passage_lecture_seule_puis_appliquer(monde, capsys):
     """scripts/passer_libelles.py : liste et volumes sans rien changer ; --appliquer
-    retire aussi les anciens libellés d'un mail non rattaché, sans le déplacer."""
+    retire l'ancien libellé d'un mail non rattaché de la même conversation, sans
+    le déplacer ; un mail personnel hors des conversations suivies reste intact."""
     from scripts import passer_libelles as script
     s = monde.serveur
+    ancien = utf7_imap("Chasseur/Stage/Refus")
     for uid in (monde.refus, monde.perso):
-        m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == uid)
-        m["libelles"].append(utf7_imap("Chasseur/Stage/Refus"))
-    s.libelles_crees.append(utf7_imap("Chasseur/Stage/Refus"))
+        next(x for x in s.dossiers[RECEPTION] if x["uid"] == uid)["libelles"].append(ancien)
+    candidature = s.ajouter(envoye("<vieille@gmail.com>"), libelles=["\\Sent", ancien])   # d'avant le Message-ID noté
+    fil_refus = 1000 + monde.refus
+    next(x for x in s.dossiers[RECEPTION] if x["uid"] == candidature)["fil"] = fil_refus
+    next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)["fil"] = fil_refus
+    s.libelles_crees.append(ancien)
     assert script.main(["--utilisateur", str(monde.uid)], fabrique=s.fabrique) == 0
     out = capsys.readouterr().out
     assert "Chasseur/Stage/Refus → Chasseur/Stage : 2" in out and "dont 1 non rattaché(s)" in out
+    assert "hors d'une conversation suivie : laissé intact 1" in out
     assert "Lecture seule" in out and "ne donnerons" not in out and "Samedi" not in out
     assert ecritures(s) == []
     assert script.main(["--utilisateur", str(monde.uid), "--appliquer"], fabrique=s.fabrique) == 0
     assert libelles_de(s, monde.refus) == [REFUS]
-    assert libelles_de(s, monde.perso) == [INBOX, REFUS]               # non rattaché : jamais déplacé
+    assert libelles_de(s, candidature) == ["\\Sent", REFUS]               # même conversation : jamais déplacé
+    assert libelles_de(s, monde.perso) == [INBOX, "Chasseur/Stage/Refus"]   # hors conversation : intact
     assert not any(c in ("EXPUNGE", "UID MOVE", "DELETE", "UID COPY") for c, _ in s.commandes)
+
+
+def test_raisons_de_fermeture_communes():
+    from boite import a_faire
+    assert (L.PAR_ARCHIVE, L.PAR_SANS_OBJET) == (a_faire.PAR_ARCHIVE, a_faire.PAR_SANS_OBJET)
