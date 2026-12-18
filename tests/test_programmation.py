@@ -260,7 +260,8 @@ def test_routes_reglages_validation_annulation(utilisateur, monkeypatch):
     r = client.get("/api/programmation?mode=stage").json()
     assert r["a_valider"] and r["texte"] == "2 mails prêts, à valider avant 20:00."
     r = client.post("/api/programmation/valider?mode=stage", json={"ids": [2]}).json()
-    assert r["en_cours"] and r["total"] == 1 and r["texte"].startswith("Envoi en cours : 0 sur 1, jusqu'à 20:00")
+    assert r["en_cours"] and r["total"] == 1 and r["etat_envoi"] == "validee_en_attente"
+    assert r["texte"].startswith("1 mail validé. Premier envoi à partir de 10 h, dernier vers 20 h.")
     r = client.post("/api/programmation/annuler?mode=stage").json()
     assert r["etat"] == "annulee"
     autre, _ = utilisateur("b@test.fr")
@@ -522,3 +523,66 @@ def test_notification_regroupee_du_matin(utilisateur, monkeypatch):
 def P_notif(type_, texte, url):
     from shared.notifications import Notification
     return Notification(type_, "Chasseur", texte, url)
+
+
+
+# ─── Écran d'envoi : cinq états (D278) ────────────────────────────────────────
+def _ecran(monde, quand, jour=VENDREDI):
+    j = P.journee(monde.uid, "stage", jour)
+    return P.texte_envoi(j, P.lire(monde.uid, "stage"), quand, monde.essai)
+
+
+def test_ecran_cinq_etats(monde):
+    monde.pretes = {"stage": [{"id": i, "adresses": [f"rh{i}@e{i}.fr"]} for i in range(1, 31)]}
+    monde.regler()
+    _nuit(monde, VENDREDI)
+    monde.prog.valider(monde.uid, "stage", a("02:51"))
+    # Le défaut du 18/12 à 2 h 51 : « envoi en cours 0/30 jusqu'à 20 h »
+    assert _ecran(monde, a("02:51")) == ("30 mails validés. Premier envoi à partir de 8 h, dernier vers 20 h.",
+                                         "validee_en_attente")
+    monde.minutes("08:00", "08:00")
+    j = monde.journee()
+    assert _ecran(monde, a("08:00")) == (f"30 mails validés. Premier envoi vers {P.heure_parlee(j.prochain_le)}, "
+                                         "dernier vers 20 h.", "validee_en_attente")
+    monde.minutes("08:01", "13:00")
+    j = monde.journee()
+    n = len(monde.envois)
+    assert _ecran(monde, a("13:00")) == (f"{n} mails envoyés sur 30. Prochain vers {P.heure_parlee(j.prochain_le)}.",
+                                         "en_cours")
+    monde.en_ligne = False
+    monde.minutes("13:01", "14:00")
+    assert _ecran(monde, a("14:00")) == (f"Envoi en pause : pas de connexion. Il reprendra tout seul. "
+                                         f"{n} mails envoyés sur 30.", "en_pause")
+    monde.minutes("14:01", "20:00")
+    texte, etat = _ecran(monde, a("20:00"))
+    assert etat == "plage_finie" and texte == f"{n} mails envoyés sur 30. Les {30 - n} autres partiront lundi à partir de 8 h."
+    _nuit(monde, LUNDI)                                                           # ce que l'écran annonçait
+    assert len(monde.journee(LUNDI).restants) == 30 - n and monde.journee(LUNDI).etat == "validee"
+
+
+def test_ecran_termine_et_mode_essai(monde, monkeypatch):
+    monde.regler(prevenir=False)
+    _nuit(monde, VENDREDI)
+    monde.minutes("08:00", "20:01")
+    assert _ecran(monde, a("20:01")) == ("3 mails envoyés.", "termine")
+    monkeypatch.setattr(P, "_mode_essai", lambda uid: True)
+    r = P.resume(monde.uid, "stage", a("20:01"))
+    assert r["texte"] == "Mode essai : les mails partent vers ton adresse. 3 mails envoyés." and r["mode_essai"]
+
+
+def test_ecran_reste_valide_en_essai_annonce_a_revalider(monde):
+    monde.essai = True
+    monde.regler()
+    _nuit(monde, VENDREDI)
+    monde.prog.valider(monde.uid, "stage", a("02:51"))
+    monde.en_ligne = False
+    monde.minutes("08:00", "20:00")
+    monde.essai = False
+    assert _ecran(monde, a("20:00"))[0] == ("0 mail envoyé sur 3. 3 mails validés en mode essai : à valider de "
+                                            "nouveau pour l'envoi réel.")
+
+
+def test_interface_montre_les_cinq_etats():
+    from shared import config
+    js = (config.STATIC_DIR / "js" / "spontanees.js").read_text(encoding="utf-8")
+    assert "Boolean(d.etat_envoi)" in js and "jourCourant?.mode_essai" in js

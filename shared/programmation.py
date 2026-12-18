@@ -48,10 +48,11 @@ NOMS_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dima
 PLAGE_MIN = timedelta(hours=1)
 MARGE_RECHERCHE = timedelta(minutes=2)    # la recherche s'arrête juste avant le début de la plage
 FIN_RECHERCHE_MAX = time(7, 0)            # et à 7 h au plus tard (D277) : la liste est proposée en l'état
-REPRISE_APRES_COUPURE = timedelta(minutes=30)
-ECART_MIN = timedelta(minutes=3)
-HEURES_CALMES = (time(22, 0), time(7, 0))  # aucune notification automatique (D278), tous les jours          # jamais deux mails du même compte plus près (D278), tous modes   # compte d'envoi injoignable : nouvel essai
+REPRISE_APRES_COUPURE = timedelta(minutes=30)   # compte d'envoi injoignable : nouvel essai
+ECART_MIN = timedelta(minutes=3)                # jamais deux mails du même compte plus près (D278), tous modes
+HEURES_CALMES = (time(22, 0), time(7, 0))       # aucune notification automatique (D278), tous les jours
 EN_COURS = ("recherche", "prete", "validee")
+PAUSE_CONNEXION = "pause : pas de connexion"   # note d'une journée validée que le planificateur ne peut envoyer
 
 
 def fuseau() -> ZoneInfo:
@@ -60,6 +61,13 @@ def fuseau() -> ZoneInfo:
 
 def maintenant() -> datetime:
     return datetime.now(fuseau())
+
+
+def heure_parlee(h: datetime | time) -> str:
+    """« 8 h », « 13 h 10 » (écran d'envoi et notifications, D278)."""
+    if isinstance(h, datetime):
+        h = h.astimezone(fuseau())
+    return f"{h.hour} h" if h.minute == 0 else f"{h.hour} h {h.minute:02d}"
 
 
 def heure_lisible(h: datetime | time) -> str:
@@ -173,6 +181,20 @@ def prochaine_recherche(r: dict, quand: datetime) -> datetime | None:
         if jour_d_envoi(r, d) and minuit(d) > quand:
             return minuit(d)
     return None
+
+
+def prochain_jour_d_envoi(r: dict, jour: date) -> date | None:
+    """Premier jour d'envoi du mode après `jour`."""
+    for k in range(1, 8):
+        d = jour + timedelta(days=k)
+        if jour_d_envoi(r, d):
+            return d
+    return None
+
+
+def jour_parle(d: date, jour: date) -> str:
+    """« demain », sinon le nom du jour (« lundi »)."""
+    return "demain" if d == jour + timedelta(days=1) else NOMS_JOURS[d.weekday()]
 
 
 def nuit_en_lettres(debut: datetime, quand: datetime) -> str:
@@ -349,7 +371,7 @@ def nom_mode(mode: str) -> str:
 
 
 def _pluriel(n: int, mot: str, mots: str | None = None) -> str:
-    return f"{n} {mot if n == 1 else (mots or mot + 's')}"
+    return f"{n} {mot if n <= 1 else (mots or mot + 's')}"
 
 
 # ─── Moteur ───────────────────────────────────────────────────────────────────
@@ -473,6 +495,14 @@ class Programmation:
             return
         j, fin = max(actives, key=lambda x: _priorite(x[0], x[1], quand))
         issue = self._envoyer(j, fin, quand)
+        if issue == "hors_ligne":               # écran d'envoi : « en pause » (D278)
+            for x, _ in actives:
+                if x.note != PAUSE_CONNEXION:
+                    maj(x.id, note=PAUSE_CONNEXION)
+            return
+        for x, _ in self._en_cours_d_envoi(uid, modes, quand):
+            if x.note == PAUSE_CONNEXION:
+                maj(x.id, note="")
         if issue == "attendre":
             return
         if issue == "reprise":
@@ -606,7 +636,7 @@ class Programmation:
         from shared.verrous import Verrou, nom_pipeline
         from spontanees.envoi import EnvoiInterrompu
         if not self.en_ligne():
-            return "attendre"               # connexion coupée : nouvel essai à la minute suivante
+            return "hors_ligne"             # connexion coupée : nouvel essai à la minute suivante
         x = j.restants[0]
         if controle := self._controle(j, x, quand):
             return controle
@@ -685,7 +715,7 @@ class Programmation:
         return ""
 
     def _terminer(self, j: Journee, quand: datetime, arret: bool = False):
-        maj(j.id, etat="terminee", prochain_le=None)
+        maj(j.id, etat="terminee", prochain_le=None, **({"note": ""} if j.note == PAUSE_CONNEXION else {}))
         reste = len(pretes(j.user_id, j.mode))
         if arret:
             texte = f"Envoi programmé arrêté en {nom_mode(j.mode)} : vérifie ton compte d'envoi dans Paramètres."
@@ -759,6 +789,60 @@ class Programmation:
         return journee(user_id, mode, j.jour)
 
 
+# ─── Écran d'envoi (D278) ─────────────────────────────────────────────────────
+def _comptes(j: Journee) -> dict:
+    valides = [x for x in j.liste if x.get("valide", True)]
+    issues = [x.get("issue") for x in valides]
+    return {"total": sum(1 for i in issues if i != "ecarte"), "envoyes": issues.count("envoye"),
+            "incertains": issues.count("incertain"), "ecartes": issues.count("ecarte")}
+
+
+def texte_envoi(j: Journee, r: dict, quand: datetime, essai: bool) -> tuple[str, str]:
+    """(phrase, état) de l'écran d'envoi d'une journée validée ou terminée :
+    validee_en_attente, en_cours, en_pause, plage_finie (avec un reste),
+    termine. Heures et jours tirés de ce que le planificateur fera : heure
+    du prochain mail enregistrée, plage, prochain jour d'envoi, mails qui
+    seront reportés (valide_pour)."""
+    c = _comptes(j)
+    n, total = c["envoyes"], c["total"]
+    debut, fin = plage(r, j.jour)
+    incertains = (f" {_pluriel(c['incertains'], 'mail a pu partir', 'mails ont pu partir')} pendant une coupure "
+                  "(à vérifier dans les messages envoyés)." if c["incertains"] else "")
+    envoyes = f"{_pluriel(n, 'mail envoyé', 'mails envoyés')} sur {total}."
+    if j.etat == "validee":
+        if j.note == PAUSE_CONNEXION:
+            return f"Envoi en pause : pas de connexion. Il reprendra tout seul. {envoyes}{incertains}", "en_pause"
+        if not n and not c["incertains"]:      # rien n'est encore parti
+            premier = j.prochain_le if j.prochain_le and j.prochain_le > quand else None
+            debut_txt = (f"Premier envoi vers {heure_parlee(premier)}" if premier
+                         else f"Premier envoi à partir de {heure_parlee(max(debut, quand))}")
+            return (f"{_pluriel(total, 'mail validé', 'mails validés')}. {debut_txt}, dernier vers "
+                    f"{heure_parlee(fin)}.", "validee_en_attente")
+        prochain = f" Prochain vers {heure_parlee(j.prochain_le)}." if j.prochain_le and j.prochain_le < fin else ""
+        return f"{envoyes}{prochain}{incertains}", "en_cours"
+    # Journée terminée
+    if j.note and j.note != PAUSE_CONNEXION and "plafond" not in j.note:
+        return f"Envoi arrêté : {j.note} {envoyes}", "plage_finie"
+    reste = [x for x in j.restants]
+    if not reste:
+        return (f"{_pluriel(n, 'mail envoyé', 'mails envoyés')}." if n == total
+                else envoyes) + incertains, "termine"
+    partiront = [x for x in reste if valide_pour(x, essai)]
+    suite = ""
+    if partiront:
+        d = prochain_jour_d_envoi(r, j.jour) if r["actif"] else None
+        quand_txt = (f"{jour_parle(d, jour_local(quand))} à partir de {heure_parlee(plage(r, d)[0])}" if d
+                     else "au prochain jour d'envoi")
+        autres = "L'autre partira" if len(partiront) == 1 else f"Les {len(partiront)} autres partiront"
+        suite += f" {autres} {quand_txt}."
+    if len(reste) > len(partiront):
+        k = len(reste) - len(partiront)
+        suite += (f" {_pluriel(k, 'mail validé', 'mails validés')} en mode essai : à valider de nouveau pour "
+                  "l'envoi réel.")
+    plafond = f" Plafond de {config.PLAFOND_ENVOIS_JOUR} mails par jour atteint." if "plafond" in (j.note or "") else ""
+    return f"{envoyes}{plafond}{suite}{incertains}", "plage_finie"
+
+
 # ─── Résumé (accueil, Paramètres, Spontanées) ─────────────────────────────────
 def resume(user_id: int, mode: str, quand: datetime | None = None) -> dict:
     """État du mode pour l'interface : réglages, journée du jour, une phrase."""
@@ -774,12 +858,18 @@ def resume(user_id: int, mode: str, quand: datetime | None = None) -> dict:
     if not r["actif"]:
         out["texte"] = "Envoi programmé désactivé."
         return out
-    if j and j.etat == "validee":
-        out["en_cours"] = True
-        out.update(total=len(j.liste), envoyes=len(j.faits), fin=heure_lisible(fin),
-                   prochain=heure_lisible(j.prochain_le.astimezone(fuseau())) if j.prochain_le else "")
-        out["texte"] = (f"Envoi en cours : {len(j.faits)} sur {len(j.liste)}, jusqu'à {heure_lisible(fin)}"
-                        + (f" (prochain vers {out['prochain']})" if out["prochain"] and quand >= debut else "") + ".")
+    essai = _mode_essai(user_id)
+    out["mode_essai"] = essai
+    if j and j.etat in ("validee", "terminee"):
+        texte, etat_envoi = texte_envoi(j, r, quand, essai)
+        out.update(en_cours=j.etat == "validee", etat_envoi=etat_envoi, total=_comptes(j)["total"],
+                   envoyes=_comptes(j)["envoyes"])
+        if j.etat == "validee" and (nouvelles := Programmation(essai=lambda _u: essai).a_valider(j, r)) \
+                and r["prevenir"] and quand < fin:
+            out.update(a_valider=True, nombre=len(nouvelles), fin=heure_lisible(fin))
+            texte += f" {_pluriel(len(nouvelles), 'nouvelle entreprise', 'nouvelles entreprises')} à valider " \
+                     f"avant {heure_parlee(fin)}."
+        out["texte"] = ("Mode essai : les mails partent vers ton adresse. " if essai else "") + texte
         return out
     if j and j.etat == "prete" and quand < fin:
         n = min(n_pretes, r["objectif"])
