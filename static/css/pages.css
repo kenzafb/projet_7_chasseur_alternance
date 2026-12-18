@@ -781,6 +781,12 @@
 .prog__attention { color: var(--attention); }
 .prog-jour { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--accent-doux); }
 .prog-jour__texte { font-size: 14px; margin: 0 0 8px; }
+.incertains { margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--bordure); }
+.incertains__titre { font-weight: 600; margin: 0 0 4px; }
+.incertains__aide { font-size: 13px; margin: 0 0 8px; color: var(--texte-3); }
+.incertains__liste { list-style: none; margin: 0; padding: 0; }
+.incertains__ligne { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0; }
+.incertains__boutons { display: flex; gap: 8px; }
 .accueil__prog { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .accueil__prog-ligne a { display: block; padding: 10px 12px; border-radius: 10px; background: var(--accent-doux); color: inherit; text-decoration: none; font-size: 14px; }
 .accueil__prog-ligne.is-a-valider a { outline: 2px solid var(--accent); }

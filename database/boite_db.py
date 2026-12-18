@@ -32,6 +32,46 @@ INVALIDE, VALIDE_CONFIRMEE = "invalide", "valide_confirmee"
 
 
 # ─── Envois ───────────────────────────────────────────────────────────────────
+# Mail coupé pendant sa remise : il a pu partir (D279). Son Message-ID est
+# noté sous cette origine jusqu'à ce que le contrôle dans « Envoyés » ou un
+# clic tranche : origine changée (parti) ou ligne supprimée (remis en file).
+ORIGINE_INCERTAIN = "incertain"
+
+
+def entreprises_incertaines(user_id: int, mode: str) -> set[int]:
+    """Entreprises dont un mail a pu partir, pas encore tranché : hors de la file."""
+    with SessionLocal() as db:
+        return {i for (i,) in db.query(Envoi.entreprise_id).filter_by(user_id=user_id, mode=mode,
+                                                                       origine=ORIGINE_INCERTAIN)}
+
+
+def envois_incertains(user_id: int, mode: str | None = None) -> list[dict]:
+    """[{message_id, entreprise_id, mode, destinataires, le, nom}] des mails qui ont pu partir."""
+    with SessionLocal() as db:
+        q = (db.query(Envoi, Entreprise).join(Entreprise, Entreprise.id == Envoi.entreprise_id)
+               .filter(Envoi.user_id == user_id, Envoi.origine == ORIGINE_INCERTAIN))
+        if mode:
+            q = q.filter(Envoi.mode == mode)
+        return [{"message_id": v.message_id, "entreprise_id": v.entreprise_id, "mode": v.mode,
+                 "destinataires": list(v.destinataires or []), "le": depuis_base(v.envoye_le),
+                 "nom": (e.nom_commercial or e.nom or "?")[:50]} for v, e in q.order_by(Envoi.envoye_le)]
+
+
+def changer_origine_envoi(user_id: int, message_id: str, origine: str) -> bool:
+    with SessionLocal() as db:
+        n = (db.query(Envoi).filter_by(user_id=user_id, message_id=message_id, origine=ORIGINE_INCERTAIN)
+               .update({"origine": origine}))
+        db.commit()
+        return bool(n)
+
+
+def supprimer_envoi_incertain(user_id: int, message_id: str) -> bool:
+    with SessionLocal() as db:
+        n = db.query(Envoi).filter_by(user_id=user_id, message_id=message_id, origine=ORIGINE_INCERTAIN).delete()
+        db.commit()
+        return bool(n)
+
+
 def enregistrer_envoi(user_id: int, entreprise_id: int, mode: str, message_id: str, destinataires,
                       instant: datetime | None = None, origine: str = "application", db=None) -> bool:
     """Note un mail de candidature envoyé et son Message-ID. False si ce

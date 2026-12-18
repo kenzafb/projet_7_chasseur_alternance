@@ -674,8 +674,10 @@ class Programmation:
             return "fin"
         issue = ("envoye" if bilan.get("envoyes") else "incertain" if bilan.get("incertains")
                  else "echec" if bilan.get("echecs") else "ecarte")
-        liste = [{**y, "issue": issue, "le": quand.astimezone(UTC).isoformat()} if y["id"] == x["id"] else y
-                 for y in j.liste]
+        trace = {"issue": issue, "le": quand.astimezone(UTC).isoformat()}
+        if issue == "incertain" and bilan.get("incertains_ids"):
+            trace["message_id"] = bilan["incertains_ids"][0]       # cherché dans « Envoyés » (D279)
+        liste = [{**y, **trace} if y["id"] == x["id"] else y for y in j.liste]
         maj(j.id, liste=liste, faits=j.faits + [x["id"]], envoyes=j.envoyes + bilan.get("envoyes", 0),
             echecs=j.echecs + bilan.get("echecs", 0))
         j = journee(j.user_id, j.mode, j.jour)
@@ -863,7 +865,7 @@ def texte_envoi(j: Journee, r: dict, quand: datetime, essai: bool) -> tuple[str,
     n, total = c["envoyes"], c["total"]
     debut, fin = plage(r, j.jour)
     incertains = (f" {_pluriel(c['incertains'], 'mail a pu partir', 'mails ont pu partir')} pendant une coupure "
-                  "(à vérifier dans les messages envoyés)." if c["incertains"] else "")
+                  "(cherchés dans tes messages envoyés)." if c["incertains"] else "")
     envoyes = f"{_pluriel(n, 'mail envoyé', 'mails envoyés')} sur {total}."
     if j.etat == "validee":
         if j.note == PAUSE_CONNEXION:

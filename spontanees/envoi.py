@@ -53,7 +53,7 @@ from shared.compte_envoi import exiger_compte_verifie
 from shared.erreurs import ErreurUtilisateur
 from shared.destinataire import RAISON_SECOURS, choisir, confirmees_de, donnees_de, suivante
 from shared.validation_emails import emails_douteux, emails_valides
-from database.boite_db import adresses_invalides, enregistrer_envoi
+from database.boite_db import ORIGINE_INCERTAIN, adresses_invalides, enregistrer_envoi, entreprises_incertaines
 from database.compte_envoi_db import liberer_envoi, marquer_verification, reserver_envoi
 from database.dedup_db import ajouter_emails_contactes, lire_emails_contactes, normaliser_email
 from database.entreprises_db import etat_envoi, lire_entreprises, sauvegarder_entreprises
@@ -178,7 +178,9 @@ def choix_destinataire(entreprise) -> dict:
 # Adresse donnée par l'entreprise dans une réponse (D247)
 RAISON_DONNEE = "adresse donnée par l'entreprise"
 # Connexion coupée pendant la remise du message (D265) : il a pu partir ;
-# jamais renvoyé automatiquement, à vérifier dans les messages envoyés
+# jamais renvoyé automatiquement. Son Message-ID est noté (envois, origine
+# « incertain ») et l'entreprise reste à l'écart de la file jusqu'à ce que le
+# contrôle dans « Envoyés » ou un clic tranche (shared/incertains.py, D279)
 NOTE_INCERTAIN = "envoi incertain : connexion coupée pendant l'envoi, à vérifier dans Envoyés"
 INTRO_DONNEE = "Suite à votre réponse, je vous transmets ma candidature."
 
@@ -277,8 +279,9 @@ def compter_a_envoyer(user_id, mode) -> int:
     entreprises = charger_json(user_id, mode)
     deja = adresses_deja_contactees(user_id, mode, entreprises)
     invalides = adresses_invalides(user_id)
+    incertaines = entreprises_incertaines(user_id, mode)
     return sum(1 for e in entreprises
-               if envoyable(e) and adresses_nouvelles(e, deja, invalides))
+               if envoyable(e) and e["_id"] not in incertaines and adresses_nouvelles(e, deja, invalides))
 
 
 def pretes(user_id, mode, maximum=None, invalides_en_plus=frozenset()) -> list[dict]:
@@ -290,11 +293,12 @@ def pretes(user_id, mode, maximum=None, invalides_en_plus=frozenset()) -> list[d
     entreprises = charger_json(user_id, mode)
     deja = adresses_deja_contactees(user_id, mode, entreprises)
     invalides = adresses_invalides(user_id) | set(invalides_en_plus)
+    incertaines = entreprises_incertaines(user_id, mode)
     out = []
     for e in entreprises:
         if maximum is not None and len(out) >= maximum:
             break
-        nouvelles = adresses_nouvelles(e, deja, invalides) if envoyable(e) else []
+        nouvelles = adresses_nouvelles(e, deja, invalides) if envoyable(e) and e["_id"] not in incertaines else []
         if nouvelles:
             deja.update(nouvelles)
             choix = choix_destinataire(e)
@@ -447,8 +451,48 @@ def envoyer_mail(compte: dict, destinataires: list[str], objet: str, corps: str,
     if essai:          # mode essai (D278) : reconnu et laissé de côté par le relevé de la boîte
         from boite.mail import ENTETE_ESSAI
         message[ENTETE_ESSAI] = "1"
-    smtp.envoyer_message(compte, message, destinataires)
+    try:
+        smtp.envoyer_message(compte, message, destinataires)
+    except smtp.ErreurSmtp as erreur:      # fixé avant l'envoi : le mail a pu partir sous cet identifiant (D279)
+        erreur.message_id = str(message["Message-ID"])
+        raise
     return str(message["Message-ID"])
+
+
+def noter_envoye(user_id, e: dict, mode: str, destinataires: list[str], message_id: str, *, donnee: bool,
+                 renvoi: bool, instant=None, enregistrer_message: bool = True):
+    """Candidature partie : l'entreprise (dict de charger_json, modifié ici,
+    à réécrire par sauvegarder_json), la déduplication et le Message-ID.
+    instant : heure de l'envoi (celle de la tentative pour un mail retrouvé
+    dans « Envoyés », D279). enregistrer_message faux : le Message-ID est
+    déjà noté, son origine est changée par l'appelant."""
+    instant = instant or maintenant_utc()
+    if donnee:
+        # Candidature reprise à l'adresse donnée : une seule fois, statut inchangé
+        e["mail_destinataires"] = [*(e.get("mail_destinataires") or []), *destinataires]
+        e["adresse_donnee_envoyee_le"] = instant
+        e["mail_note"] = RAISON_DONNEE
+    elif renvoi:
+        # Secours après un bounce : l'adresse invalide reste notée
+        e["mail_destinataires"] = [*(e.get("mail_destinataires") or []), *destinataires]
+        e["statut_suivi_nouveau"] = "envoye"
+        e["mail_note"] = RAISON_SECOURS
+    else:
+        e["mail_destinataires"] = destinataires
+    e["mail_envoye"] = True
+    if not donnee:   # la date de la candidature reste celle du premier envoi (relances, D238)
+        e["mail_envoye_le"] = instant
+    # Mise à jour immédiate de la déduplication (en base)
+    ajouter_emails_contactes(user_id, mode, destinataires)
+    # Message-ID noté : une réponse s'y rattachera (D229)
+    if enregistrer_message:
+        enregistrer_envoi(user_id, e["_id"], mode, message_id, destinataires,
+                          e.get("adresse_donnee_envoyee_le") if donnee else e["mail_envoye_le"],
+                          origine=origine_envoi(donnee))
+
+
+def origine_envoi(donnee: bool) -> str:
+    return "adresse_donnee" if donnee else "application"
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
@@ -502,7 +546,10 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
          f"= {len(emails_deja_envoyes)} total")
 
     # ── Queue ─────────────────────────────────────────────────────────────────
-    a_envoyer = [e for e in entreprises if envoyable(e) and (autorises is None or e["_id"] in autorises)]
+    # « A pu partir » (D279) : à l'écart tant que ce n'est pas tranché, jamais deux fois
+    incertaines = entreprises_incertaines(user_id, mode)
+    a_envoyer = [e for e in entreprises if envoyable(e) and e["_id"] not in incertaines
+                 and (autorises is None or e["_id"] in autorises)]
     non_valides = sum(1 for e in entreprises
                       if emails_douteux(e) and not emails_valides(e) and not e.get("mail_envoye"))
     if non_valides:
@@ -541,7 +588,7 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
             bilan["arret"] = "limite"
             break
 
-        if not envoyable(e) or (autorises is not None and e["_id"] not in autorises):
+        if not envoyable(e) or e["_id"] in incertaines or (autorises is not None and e["_id"] not in autorises):
             continue
         envoyee, statut = etat_envoi(user_id, e["_id"], mode)
         renvoi = a_renvoyer(e)
@@ -631,7 +678,7 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
                 # Coupure pendant l'étape « envoi » : le mail a pu partir. Jamais
                 # renvoyé automatiquement, quel que soit le lancement (D265, D278)
                 if erreur.categorie == smtp.SERVEUR and erreur.passagere and erreur.etape == "envoi":
-                    ok = None
+                    ok, message_id = None, getattr(erreur, "message_id", "")
                     break
                 # Connexion coupée (campagne, D218) : pause, puis le même mail
                 if erreur.categorie == smtp.SERVEUR and reseau is not None and not reseau.en_ligne():
@@ -662,44 +709,28 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
                 break
 
         if ok is None:
-            # Le mail a pu partir : compté dans le plafond, jamais renvoyé automatiquement (D265)
+            # Le mail a pu partir : compté dans le plafond, jamais renvoyé
+            # automatiquement. Son Message-ID est noté ; l'entreprise n'est pas
+            # marquée, mais elle reste à l'écart de la file (D265, D279)
             _log(f"  ❔ {nom} : connexion coupée pendant l'envoi, le mail a pu partir. Pas renvoyé : "
-                 "à vérifier dans les messages envoyés.")
+                 "il sera cherché dans les messages envoyés.")
             bilan["incertains"] = bilan.get("incertains", 0) + 1
+            bilan.setdefault("incertains_ids", []).append(message_id)
             if not test:
-                e["mail_destinataires"] = destinataires
-                e["mail_envoye"] = True
-                e["mail_envoye_le"] = maintenant_utc()
-                e["mail_note"] = NOTE_INCERTAIN
                 ajouter_emails_contactes(user_id, mode, destinataires)
-                touchees.append(e)
-                enregistrer()
+                if not enregistrer_envoi(user_id, e["_id"], mode, message_id, destinataires, maintenant_utc(),
+                                         origine=ORIGINE_INCERTAIN):
+                    # Sans Message-ID, rien à chercher : marquée comme avant D279, à vérifier à la main
+                    e.update(mail_destinataires=destinataires, mail_envoye=True, mail_envoye_le=maintenant_utc(),
+                             mail_note=NOTE_INCERTAIN)
+                    touchees.append(e)
+                    enregistrer()
+                incertaines.add(e["_id"])
             emails_deja_envoyes.update(emails_nouveaux)
         elif ok:
             _log(f"  ✅ Envoyé à {len(destinataires)} adresse(s)")
             if not test:
-                if donnee:
-                    # Candidature reprise à l'adresse donnée : une seule fois, statut inchangé
-                    e["mail_destinataires"] = [*(e.get("mail_destinataires") or []), *destinataires]
-                    e["adresse_donnee_envoyee_le"] = maintenant_utc()
-                    e["mail_note"] = RAISON_DONNEE
-                elif renvoi:
-                    # Secours après un bounce : l'adresse invalide reste notée
-                    e["mail_destinataires"] = [*(e.get("mail_destinataires") or []), *destinataires]
-                    e["statut_suivi_nouveau"] = "envoye"
-                    e["mail_note"] = RAISON_SECOURS
-                else:
-                    e["mail_destinataires"] = destinataires
-                e["mail_envoye"]        = True
-                if not donnee:   # la date de la candidature reste celle du premier envoi (relances, D238)
-                    e["mail_envoye_le"] = maintenant_utc()
-
-                # Mise à jour immédiate de la déduplication (en base)
-                ajouter_emails_contactes(user_id, mode, destinataires)
-                # Message-ID noté : une réponse s'y rattachera (D229)
-                enregistrer_envoi(user_id, e["_id"], mode, message_id, destinataires,
-                                  e.get("adresse_donnee_envoyee_le") if donnee else e["mail_envoye_le"],
-                                  origine="adresse_donnee" if donnee else "application")
+                noter_envoye(user_id, e, mode, destinataires, message_id, donnee=donnee, renvoi=renvoi)
                 touchees.append(e)
                 enregistrer()
             # En mémoire seulement en mode test : le lancement reste fidèle à un

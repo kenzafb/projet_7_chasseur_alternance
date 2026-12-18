@@ -6,6 +6,7 @@ from datetime import datetime
 
 import pytest
 
+import database.boite_db as envoi_db
 import spontanees.envoi as envoi
 import spontanees.recherche_emails as se
 from database.entreprises_db import (a_scraper, ajouter_entreprises, compter_a_scraper, lire_entreprises,
@@ -192,8 +193,10 @@ def test_coupure_pendant_la_remise_jamais_renvoye(envoyeur, monkeypatch):
     logs = []
     r = envoi.main(user_id, log_fn=logs.append, reprise=lambda err, n: pytest.fail("pas de nouvel essai"))
     assert r["envoyes"] == 2 and r["incertains"] == 1
-    incertaine = next(e for e in lire_entreprises(user_id) if e["mail_note"] == envoi.NOTE_INCERTAIN)
-    assert incertaine["mail_envoye"] and incertaine["mail_destinataires"]
+    # D279 : Message-ID noté avant l'envoi, entreprise pas marquée mais hors de la file
+    (inc,) = envoi_db.envois_incertains(user_id)
+    assert r["incertains_ids"] == [inc["message_id"]] and inc["message_id"].startswith("<")
+    assert not next(e for e in lire_entreprises(user_id) if e["_id"] == inc["entreprise_id"])["mail_envoye"]
     assert any("le mail a pu partir" in m for m in logs)
     assert envoi.pretes(user_id, "alternance") == []
     serveur.messages.clear()
@@ -266,6 +269,6 @@ def test_coupure_pendant_la_remise_sans_reprise_jamais_renvoye(envoyeur, monkeyp
     premiere = envoi.pretes(user_id, "alternance")[0]                  # comme l'envoi programmé : une seule
     r = envoi.main(user_id, log_fn=lambda m: None, autorises={premiere["id"]: premiere["adresses"]})
     assert r["incertains"] == 1 and serveur.messages == []
-    incertaine = next(e for e in lire_entreprises(user_id) if e["mail_note"] == envoi.NOTE_INCERTAIN)
-    envoi.main(user_id, log_fn=lambda m: None, autorises={incertaine["_id"]: incertaine["mail_destinataires"]})
+    (inc,) = envoi_db.envois_incertains(user_id)
+    envoi.main(user_id, log_fn=lambda m: None, autorises={inc["entreprise_id"]: inc["destinataires"]})
     assert serveur.messages == []                            # jamais renvoyé
