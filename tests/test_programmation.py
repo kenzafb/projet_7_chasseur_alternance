@@ -660,3 +660,113 @@ def test_fin_de_journee_aux_heures_calmes_dans_la_notification_du_matin(monde):
     assert not [n for n in monde.notifs if n[0] == "envoi_termine"]               # 23:00 : heures calmes
     lignes = monde.prog.lignes_du_matin(monde.uid, a("07:00", date(2026, 12, 19)))
     assert lignes == [("envoi_termine", "Hier : Stage : 3 sur 3.", "/stage#spontanees")]
+
+
+# ─── Relances dans la liste du jour (D280) ────────────────────────────────────
+class MondeRelances(Monde):
+    def __init__(self, monkeypatch, uid, n=2, relances=2):
+        super().__init__(monkeypatch, uid, n=n)
+        self.relances = [{"id": f"r{k}", "relance": k, "entreprise_id": 100 + k, "nom": f"Rel{k}",
+                          "adresses": [f"rh@rel{k}.fr"]} for k in range(1, relances + 1)]
+        self.relancees, self.issue_relance = [], "envoye"
+        self.prog.relances = lambda uid, mode: list(self.relances)
+        self.prog.relancer = self.relancer
+
+    def relancer(self, uid, rel_id):
+        if isinstance(self.issue_relance, Exception):
+            raise self.issue_relance
+        self.relancees.append((self.quand, rel_id))
+        self.relances = [x for x in self.relances if x["relance"] != rel_id]
+        return self.issue_relance
+
+
+@pytest.fixture
+def monde_rel(utilisateur, monkeypatch):
+    _, uid = utilisateur("a@test.fr")
+    return MondeRelances(monkeypatch, uid)
+
+
+def test_relances_validees_avec_la_liste_et_envoyees_dans_la_plage(monde_rel):
+    m = monde_rel
+    m.regler()
+    m.prog.ouvrir_recherche(P.Recherche(m.uid, [("stage", 30)], a("07:58")), a("00:00"))
+    m.prog.apres_recherche(m.uid, a("05:10"))
+    assert m.journee().etat == "prete"
+    assert m.prog.lignes_du_matin(m.uid, a("07:00")) == [
+        ("liste_prete", "Stage : 2 entreprises et 2 relances à valider avant 20:00.", "/stage#spontanees")]
+    m.prog.valider(m.uid, "stage", a("09:00"), ids=[2])            # la sélection : les relances suivent
+    assert [x["id"] for x in m.journee().liste] == ["r1", "r2", 2]
+    m.minutes("09:00", "20:30")
+    assert [r for _, r in m.relancees] == [1, 2] and [e for _, e, _ in m.envois] == [2]
+    j = m.journee()
+    assert j.etat == "terminee" and j.envoyes == 3
+
+
+def test_relances_comptees_dans_le_plafond(monde_rel, monkeypatch):
+    from shared import config
+    monkeypatch.setattr(config, "PLAFOND_ENVOIS_JOUR", 3)
+    m = monde_rel
+    m.pretes["stage"] = [{"id": i, "adresses": [f"rh{i}@e.fr"]} for i in range(1, 6)]
+    m.regler(prevenir=False)
+    m.prog.ouvrir_recherche(P.Recherche(m.uid, [("stage", 30)], a("07:58")), a("00:00"))
+    m.prog.apres_recherche(m.uid, a("05:10"))
+    m.minutes("07:59", "08:01")
+    assert [x["id"] for x in m.journee().liste] == ["r1", "r2", 1]
+
+
+def test_relance_plafond_atteint_fin_de_journee(monde_rel):
+    from boite.relances import PlafondAtteint
+    m = monde_rel
+    m.regler(prevenir=False)
+    m.issue_relance = PlafondAtteint("Plafond de mails du jour atteint : relance à envoyer demain.")
+    m.minutes("07:59", "20:30")
+    j = m.journee()
+    assert j.etat == "terminee" and "plafond" in j.note and m.envois == []
+
+
+def test_relance_incertaine_jamais_renvoyee_et_dite(monde_rel):
+    m = monde_rel
+    m.relances = m.relances[:1]
+    m.pretes["stage"] = []
+    m.regler(prevenir=False)
+    m.issue_relance = "incertain"
+    m.minutes("07:59", "20:30")
+    j = m.journee()
+    assert j.liste[0]["issue"] == "incertaine" and len(m.relancees) == 1
+    texte, _ = P.texte_envoi(j, P.lire(m.uid, "stage"), a("20:30"), False)
+    assert "relance a pu partir" in texte and "ne sera pas renvoyée" in texte
+
+
+def test_relance_erreur_passagere_reprise_definitive_echec(monde_rel):
+    from shared import smtp
+    m = monde_rel
+    m.relances = m.relances[:1]
+    m.pretes["stage"] = []
+    m.regler(prevenir=False)
+    m.issue_relance = smtp.ErreurSmtp("connexion", "Serveur injoignable", passagere=True, etape="connexion")
+    m.minutes("07:59", "09:00")
+    assert m.journee().restants and m.journee().faits == []
+    m.issue_relance = smtp.ErreurSmtp("refus", "Adresse refusée", passagere=False, etape="envoi")
+    m.minutes("09:01", "20:30")
+    j = m.journee()
+    assert j.liste[0]["issue"] == "echec" and j.echecs == 1
+
+
+def test_a_programmer_une_par_entreprise_jamais_apres_une_reponse(utilisateur):
+    from boite import relances
+    from database.connexion import SessionLocal
+    from database.models import Relance, ReponseMail
+    from tests.test_boite import entreprise
+    _, uid = utilisateur("a@test.fr")
+    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"])
+    autre, _ = entreprise(uid, "Gamma", ["rh@gamma.fr"])
+    with SessionLocal() as db:
+        for e, dest in ((eid, "rh@delta.fr"), (autre, "rh@gamma.fr")):
+            db.add(Relance(user_id=uid, entreprise_id=e, mode="stage", destinataire=dest, objet="Relance",
+                           brouillon="Bonjour, je me permets de revenir vers vous.", etat="proposee"))
+        db.add(ReponseMail(user_id=uid, message_id="<r@gamma.fr>", entreprise_id=autre, mode="stage",
+                           type="humaine", categorie="refus", recu_le=datetime(2026, 12, 17, tzinfo=UTC)))
+        db.commit()
+    (x,) = relances.a_programmer(uid, "stage")
+    assert (x["nom"], x["adresses"]) == ("Delta", ["rh@delta.fr"]) and x["id"] == f"r{x['relance']}"
+    assert relances.a_programmer(uid, "job") == []

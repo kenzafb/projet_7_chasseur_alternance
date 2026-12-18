@@ -468,6 +468,10 @@ async function rendreJourProgramme() {
   bloc.hidden = !visible;
   if (!visible) return;
   bloc.querySelector("[data-prog-jour-texte]").textContent = `Envoi programmé : ${d.texte}`;
+  const relances = d.relances || [];
+  bloc.querySelector("[data-prog-relances]").hidden = !relances.length;
+  bloc.querySelector("[data-prog-relances-liste]").innerHTML = relances.map(r =>
+    `<li><strong>${esc(r.nom)}</strong> · ${esc(r.adresse)}</li>`).join("");
   bloc.dataset.etat = d.etat_envoi || d.etat || "";
   jourCourant = d;
   bloc.querySelector("[data-prog-valider]").hidden = !d.a_valider;
