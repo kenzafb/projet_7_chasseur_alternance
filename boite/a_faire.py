@@ -41,9 +41,10 @@ DETAILS = {REPONDRE: "brouillon prêt dans Gmail", ECRIRE: "brouillon prêt dans
 AVEC_BROUILLON = (REPONDRE, ECRIRE)     # brouillon déposé dans Gmail au relevé (D280), jamais envoyé
 OUVERTE, FERMEE = "ouverte", "fermee"
 PAR_REPONSE, PAR_ADRESSE, PAR_ACCUSE, PAR_ARCHIVE, PAR_MAIN = "reponse", "adresse", "accuse", "archive", "main"
+PAR_SANS_OBJET = "sans_objet"     # jugée sans objet au passage des libellés (D280)
 FERMETURES = {PAR_REPONSE: "tu as répondu dans le fil", PAR_ADRESSE: "tu as écrit à l'adresse indiquée",
               PAR_ACCUSE: "accusé de réception reçu", PAR_ARCHIVE: "tu as archivé le mail dans Gmail",
-              PAR_MAIN: "noté à la main (avant D280)"}
+              PAR_MAIN: "noté à la main (avant D280)", PAR_SANS_OBJET: "jugée sans objet au passage des libellés"}
 _ANCIENS = ("lien", "adresse", "site")
 _A_REPONDRE = ("positive", "demande_infos")
 
@@ -162,6 +163,37 @@ def a_constater(user_id: int) -> list:
     return [r for r in lignes if ouverte(r)]
 
 
+def _correspond(accuse: dict, r, nom: str, depuis) -> bool:
+    """L'accusé peut-il être celui de cette action « postuler » ? Reçu après
+    l'ouverture ; rattaché à la même entreprise, ou, venu d'une plateforme,
+    le nom de l'entreprise dans le nom extrait, l'intitulé du poste,
+    l'objet ou l'expéditeur."""
+    from database.externes_db import cle_nom, memes_noms
+    if accuse["recu"] is None or accuse["recu"] <= depuis:
+        return False
+    if accuse["entreprise_id"] is not None:
+        return accuse["entreprise_id"] == r.entreprise_id
+    cle = cle_nom(nom)
+    return bool(nom) and (memes_noms(accuse.get("entreprise", ""), nom)
+                          or (len(cle) >= 4 and any(cle in cle_nom(t) for t in accuse["textes"])))
+
+
+def _postuler_par_accuse(user_id: int, postuler: dict, quand) -> set[int]:
+    """Réponses dont l'action « postuler » est fermée par un accusé : un
+    accusé qui peut correspondre à plusieurs actions n'en ferme aucune."""
+    from database import boite_db
+    if not postuler:
+        return set()
+    noms = boite_db.noms_entreprises(user_id, {r.entreprise_id for r, _ in postuler.values()})
+    fermees = set()
+    for accuse in boite_db.accuses_recus(user_id):
+        possibles = [rid for rid, (r, a) in postuler.items()
+                     if _correspond(accuse, r, noms.get(r.entreprise_id, ""), date(a["ouverte_le"]) or quand)]
+        if len(possibles) == 1:
+            fermees.add(possibles[0])
+    return fermees
+
+
 def constater(user_id: int, lecture, quand, journal=print) -> dict:
     """Ferme les actions faites (réponse, écrit à l'adresse, accusé), avec
     une connexion de lecture déjà ouverte (« Envoyés » en lecture seule).
@@ -178,7 +210,8 @@ def constater(user_id: int, lecture, quand, journal=print) -> dict:
         journal("Dossier « Envoyés » introuvable : actions non constatées.")
         return bilan
     lecture.examiner(envoyes)
-    accuses = boite_db.accuses_par_entreprise(user_id)
+    postuler = {r.id: (r, action(r)) for r in ouvertes if action(r)["type"] == POSTULER}
+    par_accuse = _postuler_par_accuse(user_id, postuler, quand)
     for r in ouvertes:
         a = action(r)
         depuis = date(a["ouverte_le"]) or quand
@@ -191,8 +224,7 @@ def constater(user_id: int, lecture, quand, journal=print) -> dict:
         elif mails and lecture.chercher("SINCE", date_imap(depuis), ou(
                 [f"HEADER In-Reply-To {chaine(m)}" for m in mails] + [f"HEADER References {chaine(m)}" for m in mails])):
             par = PAR_REPONSE
-        elif a["type"] == POSTULER and r.entreprise_id and any(
-                recu > depuis for recu in accuses.get(r.entreprise_id, [])):
+        elif a["type"] == POSTULER and r.id in par_accuse:
             par = PAR_ACCUSE
         if par:
             boite_db.fermer_action(user_id, r.id, par, quand, adresse=a.get("valeur") if par == PAR_ADRESSE else "")

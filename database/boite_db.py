@@ -439,16 +439,38 @@ def convertir_actions(user_id: int) -> int:
     return n
 
 
-def accuses_par_entreprise(user_id: int) -> dict[int, list[datetime]]:
-    """Accusés de réception reçus (automatiques ou humains « accusé »), par entreprise."""
-    out: dict[int, list[datetime]] = {}
+def accuses_recus(user_id: int) -> list[dict]:
+    """Accusés de réception qui peuvent fermer une action « postuler » (D280) :
+      - rattachés à l'entreprise (catégorie « accusé », ou réponse
+        automatique dont l'objet est celui d'un accusé) ;
+      - envoyés par une plateforme de recrutement, non rattachés
+        (propositions de candidatures externes, D269), avec le nom de
+        l'entreprise et l'intitulé du poste tirés de l'objet.
+    [{"recu", "entreprise_id" | None, "textes": [...]}]."""
+    from boite.confirmations import ressemble_a_un_accuse
+    from database.models import PropositionExterne
+    out = []
     with SessionLocal() as db:
-        for eid, recu, t, cat in (db.query(ReponseMail.entreprise_id, ReponseMail.recu_le, ReponseMail.type,
-                                           ReponseMail.categorie).filter(ReponseMail.user_id == user_id,
-                                                                         ReponseMail.entreprise_id.isnot(None))):
-            if t == "automatique" or (t == "humaine" and cat == "accuse"):
-                out.setdefault(eid, []).append(depuis_base(recu))
+        for eid, recu, t, cat, objet in (db.query(ReponseMail.entreprise_id, ReponseMail.recu_le, ReponseMail.type,
+                                                  ReponseMail.categorie, ReponseMail.objet)
+                                         .filter(ReponseMail.user_id == user_id, ReponseMail.entreprise_id.isnot(None))):
+            if (t == "humaine" and cat == "accuse") or (t == "automatique" and ressemble_a_un_accuse(objet or "")):
+                out.append({"recu": depuis_base(recu), "entreprise_id": eid, "textes": []})
+        for p in db.query(PropositionExterne).filter_by(user_id=user_id, origine="accuse"):
+            out.append({"recu": depuis_base(p.recu_le), "entreprise_id": None,
+                        "entreprise": p.entreprise or "",
+                        "textes": [p.poste or "", p.objet or "", p.nom_expediteur or "",
+                                   (p.expediteur or "").partition("@")[0]]})
     return out
+
+
+def noms_entreprises(user_id: int, ids) -> dict[int, str]:
+    ids = {i for i in ids if i}
+    if not ids:
+        return {}
+    with SessionLocal() as db:
+        return {e.id: e.nom_commercial or e.nom or "" for e in
+                db.query(Entreprise).filter(Entreprise.user_id == user_id, Entreprise.id.in_(ids))}
 
 
 def fermer_action(user_id: int, reponse_id: int, par: str, quand, adresse: str = "") -> bool:

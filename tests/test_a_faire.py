@@ -3,6 +3,7 @@ dans Gmail (réponse dans le fil, mail à l'adresse indiquée, accusé après
 « postuler »), rouverte par un nouveau mail de l'entreprise. Faux IMAP."""
 
 from email.message import EmailMessage
+from datetime import timedelta
 from email.utils import format_datetime, make_msgid
 
 from boite import a_faire
@@ -159,3 +160,83 @@ def test_lien_des_notifications_mene_a_la_liste():
     from pathlib import Path
     app = (Path(__file__).resolve().parent.parent / "static/js/app.js").read_text(encoding="utf-8")
     assert '"a-faire"].includes(ancre) ? "candidatures"' in app and 'getElementById("a-faire")' in app
+
+
+# ─── Accusés des plateformes de recrutement (D280) ────────────────────────────
+def _postuler(uid, nom, quand=IL_Y_A_2J):
+    eid, _ = entreprise(uid, nom, [f"rh@{nom.lower().replace(' ', '')}.fr"])
+    mid = make_msgid(domain="x.fr")
+    with SessionLocal() as db:
+        db.add(ReponseMail(user_id=uid, message_id=mid, entreprise_id=eid, mode="stage", recu_le=quand,
+                           type="automatique", etat="traitee", notifiee_le=quand,
+                           actions=[a_faire.nouvelle("postuler", "https://jobs.x.fr", mid, quand)]))
+        db.commit()
+    return mid
+
+
+def _accuse_plateforme(uid, *, entreprise="", poste="", objet="Votre candidature", quand=MAINTENANT):
+    from database.models import PropositionExterne
+    with SessionLocal() as db:
+        db.add(PropositionExterne(user_id=uid, message_id=make_msgid(domain="ats.fr"), origine="accuse",
+                                  recu_le=quand, expediteur="noreply@ats.fr", nom_expediteur="Plateforme",
+                                  objet=objet, plateforme="ats", entreprise=entreprise, poste=poste,
+                                  type_mail="automatique"))
+        db.commit()
+
+
+def test_accuse_d_une_plateforme_par_le_nom_ou_l_intitule(suivi):
+    uid, serveur, _ = suivi
+    infomil = _postuler(uid, "Infomil")
+    balmain = _postuler(uid, "Balmain")
+    autre = _postuler(uid, "Gamma")
+    _accuse_plateforme(uid, entreprise="INFOMIL")                       # nom extrait de l'objet
+    _accuse_plateforme(uid, poste="Stage développeur web - Balmain")     # nom dans l'intitulé du poste
+    _constater(uid, serveur)
+    a = _actions(uid)
+    assert a[infomil]["fermee_par"] == "accuse" and a[balmain]["fermee_par"] == "accuse"
+    assert a[autre]["etat"] == "ouverte"
+
+
+def test_accuse_qui_peut_correspondre_a_plusieurs_actions_n_en_ferme_aucune(suivi):
+    uid, serveur, _ = suivi
+    un = _postuler(uid, "Delta")
+    deux = _postuler(uid, "Delta Conseil")
+    _accuse_plateforme(uid, entreprise="Delta")
+    _accuse_plateforme(uid, entreprise="Gamma")
+    _accuse_plateforme(uid, entreprise="Delta", quand=IL_Y_A_2J - timedelta(days=1))   # avant : jamais
+    _constater(uid, serveur)
+    a = _actions(uid)
+    assert a[un]["etat"] == a[deux]["etat"] == "ouverte"
+
+
+def test_accuse_rattache_ambigu_entre_deux_actions_de_la_meme_entreprise(suivi):
+    uid, serveur, _ = suivi
+    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"])
+    mids = []
+    with SessionLocal() as db:
+        for k in range(2):
+            mid = make_msgid(domain="delta.fr")
+            mids.append(mid)
+            db.add(ReponseMail(user_id=uid, message_id=mid, entreprise_id=eid, mode="stage", recu_le=IL_Y_A_2J,
+                               type="automatique", etat="traitee", notifiee_le=IL_Y_A_2J,
+                               actions=[a_faire.nouvelle("postuler", f"https://jobs{k}.delta.fr", mid, IL_Y_A_2J)]))
+        db.add(ReponseMail(user_id=uid, message_id="<acc@delta.fr>", entreprise_id=eid, mode="stage",
+                           recu_le=MAINTENANT, type="automatique", objet="Accusé de réception de votre candidature",
+                           etat="traitee", actions=[]))
+        db.commit()
+    _constater(uid, serveur)
+    assert all(_actions(uid)[m]["etat"] == "ouverte" for m in mids)
+
+
+def test_reponse_automatique_qui_n_est_pas_un_accuse_ne_ferme_pas(suivi):
+    uid, serveur, _ = suivi
+    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"])
+    mid = _postuler(uid, "Epsilon")
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).filter_by(message_id=mid).one()
+        db.add(ReponseMail(user_id=uid, message_id="<abs@eps.fr>", entreprise_id=r.entreprise_id, mode="stage",
+                           recu_le=MAINTENANT, type="automatique", objet="Absence du bureau", etat="traitee",
+                           actions=[]))
+        db.commit()
+    _constater(uid, serveur)
+    assert _actions(uid)[mid]["etat"] == "ouverte"
