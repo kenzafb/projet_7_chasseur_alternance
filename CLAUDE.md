@@ -66,12 +66,19 @@ la main. L'envoi programmé se règle dans Paramètres (désactivé par défaut)
   toujours par l'API de sauvegarde de SQLite (jamais `cp` d'une base en WAL).
 - **SELinux** (Fedora, Enforcing) : `:z` sur les dossiers de l'hôte montés
   dans un conteneur, jamais sur un dossier système (`label=disable` alors).
+- `git branch -d` échoue tant que la branche est extraite dans un worktree :
+  toujours `git worktree remove` d'abord, puis `git branch -d`. Une branche
+  partie d'une autre non encore fusionnée garde le worktree de la première
+  jusqu'à sa propre fusion.
 - Une copie par l'API de sauvegarde garde le mode WAL : la passer en
   `journal_mode=DELETE` avant de la monter en lecture seule.
 
 ## Étapes
 
-- **En cours** : suite de l'envoi programmé, trois branches, une à la fois,
+- **En cours** : branche `envoi` (D278) : rythme commun aux modes, reprise
+  sans rafale, heures calmes, mails validés gardés, contrôle avant chaque
+  mail, écran d'envoi, notifications.
+- **Avant** : suite de l'envoi programmé, trois branches, une à la fois,
   arrêt pour validation après chacune : `scraper` (D276 : plafond de temps,
   sans les unités sans salarié, faux négatifs), puis `nuit` (verrou IA
   commun, fin de recherche à 7 h, ordre des modes, relevé de la boîte,

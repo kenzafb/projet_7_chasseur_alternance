@@ -169,6 +169,8 @@ def reperer(user_id: int, *, compte: dict | None = None, fabrique=None, avec_ia:
         entetes = lecture.entetes(uids, ENTETES)
         for uid in uids:
             msg = mail.lire(entetes.get(uid, b""))
+            if mail.est_essai(msg):          # mail d'essai de l'application (D278), même libellé
+                continue
             ident = _identifiant(msg, uid)
             if uid in uids_l:
                 r = _a_rattacher(msg, ident, mon_adresse, connus)

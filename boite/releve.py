@@ -54,7 +54,7 @@ def _identifiant(msg, uid: int) -> str:
 def criteres(index: dict, depuis, mon_adresse: str) -> tuple[list[str], list[str]]:
     """(préfixe commun, termes) de la recherche côté serveur."""
     prefixe = ["SINCE", date_imap(depuis)]
-    if mon_adresse:
+    if mon_adresse:      # mes propres mails (envoyés, dans « Tous les messages ») ne sont pas des réponses
         prefixe += ["NOT", "FROM", chaine(mon_adresse)]
     termes = []
     for v in index["envois"]:
@@ -104,6 +104,9 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
         retenus, a_lire_bounce = [], []
         for uid in uids:
             msg = mail.lire(entetes.get(uid, b""))
+            if mail.est_essai(msg):          # mail d'essai de l'application (D278) : jamais une réponse
+                compteurs["essais"] = compteurs.get("essais", 0) + 1
+                continue
             if mail.adresse(msg.get("From")) == mon_adresse:
                 compteurs["non_rattaches"] += 1
                 continue

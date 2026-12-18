@@ -417,7 +417,13 @@ recherche de la nuit et envoi programmé (Paramètres), notifications. Il
 tourne tant que le PC est allumé (avec le linger ; sans lui, tant que la
 session est ouverte) (une mise en veille
 suspend la recherche de la nuit et l'envoi ; rien n'est rattrapé hors de la
-plage). Jamais en même temps que la pile de la tour sur la même base.
+plage). **Écran rabattu = veille** : le 18 décembre 2026, l'écran rabattu à
+16 h 02 a arrêté l'envoi jusqu'à 20 h 24 (D278). Pendant une plage d'envoi,
+laisser l'écran ouvert, ou régler dans KDE (Configuration du système, Gestion
+de l'énergie) « Lorsque l'écran est rabattu : ne rien faire » sur secteur. Le
+planificateur note au journal chaque trou de plus de 5 min entre deux tours.
+Les mails validés qui ne sont pas partis restent validés pour le jour d'envoi
+suivant. Jamais en même temps que la pile de la tour sur la même base.
 
 ```bash
 cd ~/Bureau/workspace/chasseur

@@ -456,15 +456,20 @@ async function arreterCampagne() {
 /* Envoi programmé (D274) : la liste du jour, à valider (la sélection cochée,
    sinon les premières jusqu'à l'objectif) ou à annuler ; l'envoi en cours */
 let jourBranche = false;
+let jourCourant = null;          // dernier état lu : le clic le relit (attaché une seule fois)
 async function rendreJourProgramme() {
   const bloc = document.querySelector("[data-prog-jour]");
   if (!bloc) return;
   let d;
   try { d = await api.programmation(); } catch (_) { bloc.hidden = true; return; }
-  const visible = d.reglages.actif && (d.a_valider || d.en_cours || d.etat === "prete" || d.etat === "recherche");
+  // Cinq états de l'envoi (D278) : validé en attente, en cours, en pause, plage finie avec un reste, terminé
+  const visible = d.reglages.actif && (d.a_valider || d.en_cours || Boolean(d.etat_envoi)
+    || d.etat === "prete" || d.etat === "recherche");
   bloc.hidden = !visible;
   if (!visible) return;
   bloc.querySelector("[data-prog-jour-texte]").textContent = `Envoi programmé : ${d.texte}`;
+  bloc.dataset.etat = d.etat_envoi || d.etat || "";
+  jourCourant = d;
   bloc.querySelector("[data-prog-valider]").hidden = !d.a_valider;
   bloc.querySelector("[data-prog-annuler]").hidden = !(d.a_valider || d.en_cours || d.etat === "prete");
   if (jourBranche) return;
@@ -476,7 +481,8 @@ async function rendreJourProgramme() {
     const ids = [...selection];
     if (valider && !confirm(ids.length
       ? `Programmer l'envoi aux ${ids.length} entreprise(s) cochée(s), étalé sur la plage du jour ?`
-      : "Valider la liste du jour ? Les mails partiront un par un, étalés sur la plage d'envoi.")) return;
+      : "Valider la liste du jour ? Les mails partiront un par un, étalés sur la plage d'envoi.")
+      + (jourCourant?.mode_essai ? " Mode essai : cette validation ne vaudra pas pour un envoi réel." : "")) return;
     if (annuler && !confirm("Ne rien envoyer aujourd'hui ? Les entreprises restent prêtes pour le prochain jour d'envoi.")) return;
     try {
       if (valider) { await api.validerProgrammation(ids); selection.clear(); rendreSelection(); }

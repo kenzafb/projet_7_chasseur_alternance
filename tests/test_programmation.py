@@ -44,14 +44,6 @@ def test_calendrier():
     assert P.prochaine_recherche(P.normaliser({"jours": []}), a("15:00")) is None
 
 
-def test_etalement_toujours_dans_la_plage():
-    debut, fin = a("08:00"), a("20:00")
-    assert P.premier_envoi(a("06:00"), debut, fin, 30, lambda x, y: 0) == debut
-    assert P.premier_envoi(a("14:00"), debut, fin, 6, lambda x, y: 0) == a("14:00")
-    assert P.envoi_suivant(a("08:00"), fin, 24, lambda x, y: 1.0) == a("08:30")
-    assert P.envoi_suivant(a("20:00"), fin, 3) is None and P.envoi_suivant(a("10:00"), fin, 0) is None
-
-
 # ─── Monde simulé ─────────────────────────────────────────────────────────────
 class Monde:
     """Entreprises prêtes (en mémoire), envois et notifications notés."""
@@ -60,10 +52,16 @@ class Monde:
         self.uid, self.mode = uid, mode
         self.pretes = {mode: [{"id": i, "adresses": [f"rh{i}@ent{i}.fr"]} for i in range(1, n + 1)]}
         self.envois, self.notifs, self.en_ligne, self.erreur, self.occupe = [], [], True, None, False
+        self.essai, self.titres = False, []
         monkeypatch.setattr(P, "pretes", lambda uid, mode, maximum=None: self.pretes.get(mode, [])[:maximum])
         self.prog = P.Programmation(envoyer=self.envoyer, en_ligne=lambda: self.en_ligne,
-                                    notifier=lambda uid, n: self.notifs.append((n.type, n.texte, n.url)),
-                                    alea=lambda x, y: (x + y) / 2, journal=lambda _t: None)
+                                    notifier=self.noter,
+                                    alea=lambda x, y: (x + y) / 2, journal=lambda _t: None,
+                                    essai=lambda uid: self.essai)
+
+    def noter(self, uid, n):
+        self.notifs.append((n.type, n.texte, n.url))
+        self.titres.append(n.titre)
 
     def envoyer(self, uid, mode, autorises, log):
         if self.erreur:
@@ -129,11 +127,14 @@ def test_liste_prete_rappel_validation_puis_envoi_etale(monde):
     assert monde.journee().etat == "recherche"                    # recherche en cours : rien
     monde.prog.apres_recherche(monde.uid, a("05:10"))
     assert monde.journee().etat == "prete"
-    assert monde.notifs == [("liste_prete", "3 entreprises prêtes en stage, à valider avant 20:00.", "/stage#spontanees")]
+    assert monde.notifs == []                                     # heures calmes : rien avant 7 h (D278)
+    assert monde.prog.lignes_du_matin(monde.uid, a("07:00")) == [
+        ("liste_prete", "Stage : 3 entreprises à valider avant 20:00.", "/stage#spontanees")]
+    assert monde.prog.lignes_du_matin(monde.uid, a("07:01")) == []                 # une fois
     monde.minutes("05:10", "14:05")
     assert monde.envois == []                                     # rien ne part sans validation
-    assert [n[0] for n in monde.notifs] == ["liste_prete", "rappel"]
-    assert monde.notifs[1][1] == "La liste de stage attend ta validation (envoi jusqu'à 20:00)."
+    assert [n[0] for n in monde.notifs] == ["rappel"]
+    assert monde.notifs[0][1] == "La liste de stage attend ta validation (envoi jusqu'à 20:00)."
     monde.prog.valider(monde.uid, "stage", a("14:06"), ids=[1, 3])
     assert monde.journee().etat == "validee" and [x["id"] for x in monde.journee().liste] == [1, 3]
     monde.minutes("14:06", "20:30")
@@ -142,8 +143,7 @@ def test_liste_prete_rappel_validation_puis_envoi_etale(monde):
     assert quand[1] - quand[0] > timedelta(hours=2)               # étalés, pas d'un coup
     j = monde.journee()
     assert j.etat == "terminee" and j.envoyes == 2
-    assert monde.notifs[-1] == ("envoi_termine", "2 mails envoyés aujourd'hui en stage ; 1 encore prête.",
-                                "/stage#candidatures")
+    assert monde.notifs[-1] == ("envoi_termine", "Stage : 2 sur 2.", "/stage#spontanees")
 
 
 def test_pas_validee_a_temps_rien_ne_part(monde):
@@ -165,7 +165,7 @@ def test_sans_validation_l_envoi_demarre_au_debut_de_la_plage(monde):
     quand = [q for q, _, _ in monde.envois]
     assert len(quand) == 2 and a("09:00") <= quand[0] < a("10:00") and quand[1] < a("12:00")
     assert [n[0] for n in monde.notifs] == ["envoi_termine"]
-    assert monde.notifs[0][1] == "2 mails envoyés aujourd'hui en stage ; 1 encore prête."
+    assert monde.notifs[0][1] == "Stage : 2 sur 2."
 
 
 def test_planificateur_arrete_la_nuit_ce_qui_est_pret_part(monde):
@@ -196,8 +196,9 @@ def test_compte_d_envoi_a_verifier_arrete_la_journee(monde):
     monde.minutes("08:00", "09:00")                               # premier mail prévu à 8:36
     j = monde.journee()
     assert j.etat == "terminee" and "compte d'envoi" in j.note
-    assert monde.notifs == [("envoi_termine", "Envoi programmé arrêté en stage : vérifie ton compte d'envoi "
-                             "dans Paramètres.", "/stage#parametres")]
+    assert monde.notifs == [("envoi_termine", "Stage : vérifie ton compte d'envoi dans Paramètres.",
+                             "/stage#parametres")]
+    assert monde.titres == ["Envoi programmé arrêté"]
 
 
 def test_serveur_injoignable_nouvel_essai_dans_30_minutes(monde):
@@ -263,7 +264,8 @@ def test_routes_reglages_validation_annulation(utilisateur, monkeypatch):
     r = client.get("/api/programmation?mode=stage").json()
     assert r["a_valider"] and r["texte"] == "2 mails prêts, à valider avant 20:00."
     r = client.post("/api/programmation/valider?mode=stage", json={"ids": [2]}).json()
-    assert r["en_cours"] and r["total"] == 1 and r["texte"].startswith("Envoi en cours : 0 sur 1, jusqu'à 20:00")
+    assert r["en_cours"] and r["total"] == 1 and r["etat_envoi"] == "validee_en_attente"
+    assert r["texte"].startswith("1 mail validé. Premier envoi à partir de 10 h, dernier vers 20 h.")
     r = client.post("/api/programmation/annuler?mode=stage").json()
     assert r["etat"] == "annulee"
     autre, _ = utilisateur("b@test.fr")
@@ -350,3 +352,277 @@ def test_offres_au_dessus_du_seuil_du_mode(utilisateur):
     assert textes == ["1 nouvelle offre très bonne en stage.", "2 nouvelles offres bonnes en job."]
     assert all("Secret" not in n.texte for n in vues)
     assert evenements.offres(uid, t, notifier=lambda u, n: vues.append(n)) == {}   # jamais deux fois
+
+
+# ─── Rythme commun aux modes, reprise sans rafale (D278) ──────────────────────
+def test_ecart_commun():
+    fin = a("20:00")
+    assert P.ecart_commun([(24, fin)], a("08:00")) == timedelta(minutes=30)
+    assert P.ecart_commun([(12, fin), (12, fin)], a("08:00")) == timedelta(minutes=30)   # cadences additionnées
+    assert P.ecart_commun([(500, fin)], a("19:00")) == P.ECART_MIN
+    assert P.ecart_commun([], a("08:00")) == P.ECART_MIN
+
+
+def test_journee_du_18_decembre_rejouee(monde):
+    """Stage validé à 2 h 51, job à 15 h 39 ; coupures pendant l'envoi à 10 h 46 et 13 h 03
+    (le mail a pu partir), plus de connexion de 13 h 04 à 15 h 00 ; PC en veille de 16 h 02
+    à 20 h 24. Jamais deux mails à moins de ECART_MIN, aucun renvoi, pas de rafale."""
+    monde.pretes = {m: [{"id": (100 if m == "job" else 0) + i, "adresses": [f"rh{i}@{m}{i}.fr"]} for i in range(1, 31)]
+                    for m in ("stage", "job")}
+    for mode in ("stage", "job"):
+        P.enregistrer(monde.uid, mode, {"actif": True})
+    monde.prog.ouvrir_recherche(P.Recherche(monde.uid, [("stage", 30), ("job", 30)], a("07:00")), a("00:00"))
+    monde.prog.apres_recherche(monde.uid, a("02:50"))
+    monde.prog.valider(monde.uid, "stage", a("02:51"))
+    coupures = [a("10:40"), a("12:45")]           # le premier mail après chacune : coupé pendant l'envoi
+    incertains = []
+    vrai = monde.envoyer
+
+    def envoyer(uid, mode, autorises, log):
+        if coupures and monde.quand >= coupures[0]:   # coupure pendant l'étape « envoi » : incertain
+            coupures.pop(0)
+            (eid,) = autorises
+            incertains.append(eid)
+            monde.pretes[mode] = [x for x in monde.pretes[mode] if x["id"] != eid]
+            return {"envoyes": 0, "echecs": 0, "incertains": 1, "arret": None}
+        return vrai(uid, mode, autorises, log)
+    monde.prog.envoyer = envoyer
+    monde.minutes("02:52", "13:03")
+    monde.en_ligne = False
+    monde.minutes("13:04", "15:00")
+    monde.en_ligne = True
+    monde.minutes("15:01", "15:38")
+    monde.prog.valider(monde.uid, "job", a("15:39"))
+    monde.minutes("15:39", "16:02")
+    monde.minutes("20:24", "20:30")                 # réveil après la veille
+
+    quand = [q for q, _, _ in monde.envois]
+    ids = [e for _, e, _ in monde.envois]
+    assert len(ids) == len(set(ids)) and not set(ids) & set(incertains)          # aucun renvoi
+    assert all(b - a_ >= P.ECART_MIN for a_, b in zip(quand, quand[1:], strict=False))         # 4 s le 18/12
+    assert not [q for q in quand if a("13:04") <= q <= a("15:00")]
+    apres = [q for q in quand if q > a("15:00")]
+    assert apres[0] == a("15:01")                                                # reprise tout de suite
+    assert apres[1] - apres[0] >= timedelta(minutes=10)                          # puis le rythme, pas de rafale
+    job = [q for q, e, _ in monde.envois if e > 100]
+    stage_apres = [q for q, e, _ in monde.envois if e < 100 and q > a("15:39")]
+    assert job and stage_apres and min(job) > a("15:39")                         # les deux modes alternent
+    assert not [q for q in quand if q >= a("16:03")]
+    for mode in ("stage", "job"):
+        assert P.journee(monde.uid, mode, VENDREDI).etat == "terminee"
+    j = P.journee(monde.uid, "stage", VENDREDI)
+    assert {x["issue"] for x in j.liste if x.get("issue")} == {"envoye", "incertain"} and len(incertains) == 2
+    # Une seule notification de fin pour les deux modes, au réveil (20:24, pas une heure calme)
+    fins = [(t, n) for t, n in zip(monde.titres, monde.notifs, strict=True) if n[0] == "envoi_termine"]
+    s = P.journee(monde.uid, "stage", VENDREDI)
+    jb = P.journee(monde.uid, "job", VENDREDI)
+    texte = (f"Stage : {P._comptes(s)['envoyes']} sur 30. Job : {P._comptes(jb)['envoyes']} sur 30. "
+             "Le reste partira lundi.")
+    assert fins == [("Envoi du jour terminé", ("envoi_termine", texte, "/stage#spontanees"))]
+
+
+# ─── Mails validés gardés, validation d'essai, contrôle avant l'envoi (D278) ──
+LUNDI = date(2026, 12, 21)
+
+
+def _nuit(monde, jour, objectif=30):
+    monde.prog.ouvrir_recherche(P.Recherche(monde.uid, [("stage", objectif)], a("07:00", jour)), a("00:00", jour))
+    monde.prog.apres_recherche(monde.uid, a("02:00", jour))
+
+
+def test_valides_non_partis_en_tete_du_jour_suivant_sans_validation(monde):
+    monde.pretes = {"stage": [{"id": i, "adresses": [f"rh{i}@e{i}.fr"]} for i in range(1, 7)]}
+    monde.regler(objectif=4, debut="08:00", fin="09:00")
+    _nuit(monde, VENDREDI)
+    monde.prog.valider(monde.uid, "stage", a("02:05"))                # 1 à 4 validées
+    monde.minutes("08:00", "08:20")
+    partis = [e for _, e, _ in monde.envois]
+    assert 1 <= len(partis) < 4
+    monde.en_ligne = False                                                      # coupure jusqu'à la fin
+    monde.minutes("08:21", "09:01")
+    monde.en_ligne = True
+    reste = [i for i in (1, 2, 3, 4) if i not in {e for _, e, _ in monde.envois}]
+    assert reste and monde.journee().etat == "terminee"
+    monde.notifs.clear()
+    _nuit(monde, LUNDI)
+    j = monde.journee(LUNDI)
+    assert j.etat == "validee" and [x["id"] for x in j.liste] == reste            # en tête, sans validation
+    assert monde.prog.a_valider(j, P.lire(monde.uid, "stage"))                   # seules les nouvelles attendent
+    assert monde.notifs == []                                                    # heures calmes
+    (ligne,) = monde.prog.lignes_du_matin(monde.uid, a("07:00", LUNDI))
+    assert ligne[1] == f"Stage : {6 - 4} entreprises à valider avant 9:00."
+    monde.minutes("08:00", "08:05", jour=LUNDI)
+    assert monde.envois[-1][1] == reste[0]                                       # le premier parti lundi
+    monde.prog.valider(monde.uid, "stage", a("08:06", LUNDI))
+    j = monde.journee(LUNDI)
+    assert [x["id"] for x in j.liste][:len(reste)] == reste and len(j.liste) == 4
+
+
+def test_validation_d_essai_jamais_pour_un_envoi_reel(monde):
+    monde.essai = True
+    monde.regler()
+    _nuit(monde, VENDREDI)
+    monde.prog.valider(monde.uid, "stage", a("02:05"))
+    assert all(x["essai"] for x in monde.journee().liste)
+    monde.essai = False                                                         # passé en réel avant 8 h
+    monde.minutes("08:00", "10:00")
+    assert monde.envois == [] and monde.journee().etat == "prete"
+    assert monde.notifs[-1][0] == "revalider"
+    monde.prog.valider(monde.uid, "stage", a("10:01"))
+    assert not any(x.get("essai") for x in monde.journee().restants)
+    monde.minutes("10:01", "20:00")
+    assert len(monde.envois) == 3
+
+
+def test_validation_d_essai_pas_reportee_sur_un_jour_reel(monde):
+    monde.essai = True
+    monde.regler(objectif=3, debut="08:00", fin="09:00")
+    _nuit(monde, VENDREDI)
+    monde.prog.valider(monde.uid, "stage", a("02:05"))
+    monde.en_ligne = False
+    monde.minutes("08:00", "09:01")
+    monde.en_ligne = True
+    assert monde.journee().etat == "terminee" and monde.journee().restants
+    monde.essai = False
+    _nuit(monde, LUNDI)
+    assert monde.journee(LUNDI).etat == "prete"                                 # tout est à valider
+
+
+def test_controle_juste_avant_l_envoi(monde):
+    monde.regler(prevenir=False)
+    _nuit(monde, VENDREDI)
+    monde.minutes("08:00", "08:00")
+    monde.pretes["stage"] = [x for x in monde.pretes["stage"] if x["id"] != 1]            # contactée entre-temps
+    monde.pretes["stage"][0] = {**monde.pretes["stage"][0], "adresses": ["autre@ent2.fr"]}   # adresse changée
+    monde.minutes("08:01", "20:00")
+    assert [e for _, e, _ in monde.envois] == [3]
+    issues = {x["id"]: (x.get("issue"), x.get("raison")) for x in monde.journee().liste}
+    assert issues[1] == ("ecarte", "déjà contactée entre-temps")
+    assert issues[2] == ("ecarte", "adresse qui n'est plus valable")
+
+
+
+# ─── Heures calmes (D278) ─────────────────────────────────────────────────────
+def test_heures_calmes():
+    assert P.calme(a("22:00")) and P.calme(a("03:00")) and P.calme(a("06:59"))
+    assert not P.calme(a("07:00")) and not P.calme(a("21:59"))
+    assert P.calme(a("23:30", date(2026, 12, 19)))                             # samedi aussi
+
+
+def test_notification_regroupee_du_matin(utilisateur, monkeypatch):
+    from shared import evenements
+    _, uid = utilisateur("a@test.fr")
+    envoyees = []
+    monkeypatch.setattr(evenements, "reponses", lambda u, q, notifier: notifier(u, P_notif("reponse_action",
+                        "2 réponses demandent une action.", "/stage#candidatures")))
+    monkeypatch.setattr(evenements, "offres", lambda u, q, notifier: 0)
+    n = evenements.matin(uid, a("07:00"), [("liste_prete", "Stage : 30 entreprises à valider avant 20:00.",
+                                            "/stage#spontanees")], notifier=lambda u, x: envoyees.append(x))
+    (x,) = envoyees
+    assert n == 2 and x.titre == "Pendant la nuit" and x.url == "/stage#spontanees"
+    assert x.texte == "Stage : 30 entreprises à valider avant 20:00. 2 réponses demandent une action."
+    from database.connexion import SessionLocal
+    from database.models import User
+    with SessionLocal() as db:
+        db.get(User, uid).notifications_coupees = ["reponse_action"]
+        db.commit()
+    envoyees.clear()
+    evenements.matin(uid, a("07:00"), [], notifier=lambda u, x: envoyees.append(x))
+    assert envoyees == []                                                       # type coupé : rien
+
+
+def P_notif(type_, texte, url):
+    from shared.notifications import Notification
+    return Notification(type_, "Chasseur", texte, url)
+
+
+
+# ─── Écran d'envoi : cinq états (D278) ────────────────────────────────────────
+def _ecran(monde, quand, jour=VENDREDI):
+    j = P.journee(monde.uid, "stage", jour)
+    return P.texte_envoi(j, P.lire(monde.uid, "stage"), quand, monde.essai)
+
+
+def test_ecran_cinq_etats(monde):
+    monde.pretes = {"stage": [{"id": i, "adresses": [f"rh{i}@e{i}.fr"]} for i in range(1, 31)]}
+    monde.regler()
+    _nuit(monde, VENDREDI)
+    monde.prog.valider(monde.uid, "stage", a("02:51"))
+    # Le défaut du 18/12 à 2 h 51 : « envoi en cours 0/30 jusqu'à 20 h »
+    assert _ecran(monde, a("02:51")) == ("30 mails validés. Premier envoi à partir de 8 h, dernier vers 20 h.",
+                                         "validee_en_attente")
+    monde.minutes("08:00", "08:00")
+    j = monde.journee()
+    assert _ecran(monde, a("08:00")) == (f"30 mails validés. Premier envoi vers {P.heure_parlee(j.prochain_le)}, "
+                                         "dernier vers 20 h.", "validee_en_attente")
+    monde.minutes("08:01", "13:00")
+    j = monde.journee()
+    n = len(monde.envois)
+    assert _ecran(monde, a("13:00")) == (f"{n} mails envoyés sur 30. Prochain vers {P.heure_parlee(j.prochain_le)}.",
+                                         "en_cours")
+    monde.en_ligne = False
+    monde.minutes("13:01", "14:00")
+    assert _ecran(monde, a("14:00")) == (f"Envoi en pause : pas de connexion. Il reprendra tout seul. "
+                                         f"{n} mails envoyés sur 30.", "en_pause")
+    monde.minutes("14:01", "20:00")
+    texte, etat = _ecran(monde, a("20:00"))
+    assert etat == "plage_finie" and texte == f"{n} mails envoyés sur 30. Les {30 - n} autres partiront lundi à partir de 8 h."
+    _nuit(monde, LUNDI)                                                           # ce que l'écran annonçait
+    assert len(monde.journee(LUNDI).restants) == 30 - n and monde.journee(LUNDI).etat == "validee"
+
+
+def test_ecran_termine_et_mode_essai(monde, monkeypatch):
+    monde.regler(prevenir=False)
+    _nuit(monde, VENDREDI)
+    monde.minutes("08:00", "20:01")
+    assert _ecran(monde, a("20:01")) == ("3 mails envoyés.", "termine")
+    monkeypatch.setattr(P, "_mode_essai", lambda uid: True)
+    r = P.resume(monde.uid, "stage", a("20:01"))
+    assert r["texte"] == "Mode essai : les mails partent vers ton adresse. 3 mails envoyés." and r["mode_essai"]
+
+
+def test_ecran_reste_valide_en_essai_annonce_a_revalider(monde):
+    monde.essai = True
+    monde.regler()
+    _nuit(monde, VENDREDI)
+    monde.prog.valider(monde.uid, "stage", a("02:51"))
+    monde.en_ligne = False
+    monde.minutes("08:00", "20:00")
+    monde.essai = False
+    assert _ecran(monde, a("20:00"))[0] == ("0 mail envoyé sur 3. 3 mails validés en mode essai : à valider de "
+                                            "nouveau pour l'envoi réel.")
+
+
+def test_interface_montre_les_cinq_etats():
+    from shared import config
+    js = (config.STATIC_DIR / "js" / "spontanees.js").read_text(encoding="utf-8")
+    assert "Boolean(d.etat_envoi)" in js and "jourCourant?.mode_essai" in js
+
+
+
+def test_fin_de_journee_essai_et_jours_differents(monde):
+    """Titre « (essai) » ; deux modes aux jours d'envoi différents : une phrase chacun."""
+    monde.essai = True
+    monde.pretes = {m: [{"id": (100 if m == "job" else 0) + i, "adresses": [f"rh{i}@{m}.fr"]} for i in range(1, 4)]
+                    for m in ("stage", "job")}
+    P.enregistrer(monde.uid, "stage", {"actif": True})
+    P.enregistrer(monde.uid, "job", {"actif": True, "jours": [1, 4]})            # mardi et vendredi
+    monde.prog.ouvrir_recherche(P.Recherche(monde.uid, [("stage", 30), ("job", 30)], a("07:00")), a("00:00"))
+    monde.prog.apres_recherche(monde.uid, a("02:50"))
+    monde.prog.valider(monde.uid, "stage", a("02:51"))
+    monde.prog.valider(monde.uid, "job", a("02:52"))
+    monde.en_ligne = False
+    monde.minutes("08:00", "20:01")
+    (i,) = [k for k, n in enumerate(monde.notifs) if n[0] == "envoi_termine"]
+    assert monde.titres[i] == "Envoi du jour terminé (essai)"
+    assert monde.notifs[i][1] == ("Stage : 0 sur 3. Job : 0 sur 3. Le reste du stage partira lundi. "
+                                  "Le reste du job partira mardi.")
+
+
+def test_fin_de_journee_aux_heures_calmes_dans_la_notification_du_matin(monde):
+    monde.regler(prevenir=False, debut="21:00", fin="23:00")
+    _nuit(monde, VENDREDI)
+    monde.minutes("21:00", "23:01")
+    assert not [n for n in monde.notifs if n[0] == "envoi_termine"]               # 23:00 : heures calmes
+    lignes = monde.prog.lignes_du_matin(monde.uid, a("07:00", date(2026, 12, 19)))
+    assert lignes == [("envoi_termine", "Hier : Stage : 3 sur 3.", "/stage#spontanees")]

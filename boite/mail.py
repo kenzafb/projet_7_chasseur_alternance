@@ -17,7 +17,17 @@ from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from datetime import timezone
 
 # En-têtes lus avant tout rattachement : jamais le corps
-ENTETES = ("FROM", "TO", "DATE", "SUBJECT", "MESSAGE-ID", "IN-REPLY-TO", "REFERENCES",
+# Mails d'essai de l'application (D278) : en-tête posé par l'envoi en mode
+# essai, reconnu par toutes les lectures de la boîte (jamais une réponse,
+# jamais trié, jamais rattaché ni libellé)
+ENTETE_ESSAI = "X-Chasseur-Essai"
+
+
+def est_essai(msg) -> bool:
+    return msg.get(ENTETE_ESSAI) is not None
+
+
+ENTETES = ("X-CHASSEUR-ESSAI", "FROM", "TO", "DATE", "SUBJECT", "MESSAGE-ID", "IN-REPLY-TO", "REFERENCES",
            "AUTO-SUBMITTED", "X-AUTOREPLY", "X-AUTORESPOND", "X-AUTORESPONDER", "PRECEDENCE",
            "X-FAILED-RECIPIENTS", "CONTENT-TYPE", "LIST-ID", "LIST-UNSUBSCRIBE")
 

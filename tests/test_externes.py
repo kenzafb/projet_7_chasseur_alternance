@@ -241,3 +241,15 @@ def test_mesure_lecture_seule(b):
     (p,) = [l for l in m["lignes"] if l["statut"] == "propose"]
     assert (p["entreprise"], p["statut_propose"]) == ("acme", "refus")
     assert propositions(uid) == []                                           # rien d'écrit
+
+
+def test_mail_d_essai_libelle_a_rattacher_jamais_propose(b):
+    """D278 : un mail d'essai de l'application, même libellé « À rattacher », n'est pas proposé."""
+    uid, serveur, _ = b
+    serveur.ajouter(mail(MOI, "[TEST → rh@zeta.fr] Candidature", "Essai.", a=MOI,
+                         entetes={"X-Chasseur-Essai": "1"}), libelles=[A_RATTACHER])
+    serveur.ajouter(mail(MOI, "Candidature alternance", "Bonjour, je vous écris...", a="rh@zeta.fr"),
+                    libelles=[A_RATTACHER])
+    assert reperer(uid, serveur)["proposees"] == 1
+    (p,) = propositions(uid)
+    assert p.destinataires == ["rh@zeta.fr"]
