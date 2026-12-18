@@ -219,8 +219,9 @@ class Journee:
 
     @property
     def restants(self) -> list[dict]:
+        """Mails validés pas encore traités (un mail à revalider n'en est pas un)."""
         faits = set(self.faits)
-        return [x for x in self.liste if x["id"] not in faits]
+        return [x for x in self.liste if x["id"] not in faits and x.get("valide", True)]
 
 
 def _vers_journee(j) -> Journee:
@@ -256,6 +257,41 @@ def _priorite(j: "Journee", fin: datetime, quand: datetime) -> float:
     if not heures:
         return 1e9 + cadence
     return (quand - max(heures)).total_seconds() * cadence
+
+
+def _mode_essai(user_id: int) -> bool:
+    from database.compte_envoi_db import lire_compte
+    c = lire_compte(user_id)
+    return bool(c and c.get("mode_test"))
+
+
+def valide_pour(x: dict, essai: bool) -> bool:
+    """Un mail validé compte-t-il pour un envoi dans ce mode (D278) ? Validé
+    en essai : jamais pour un envoi réel. Une liste d'avant D278 ne dit pas
+    dans quel mode elle a été validée : comptée comme validée en essai."""
+    return x.get("valide", True) and (essai or not x.get("essai", True))
+
+
+def reportes(user_id: int, mode: str, jour: date, essai: bool, maximum: int) -> list[dict]:
+    """Mails validés de la dernière journée terminée du mode, pas partis,
+    encore prêts avec la même adresse et valables dans ce mode d'envoi : ils
+    passent en tête du jour d'envoi suivant, sans nouvelle validation (D278)."""
+    from database.connexion import SessionLocal
+    from database.models import JourneeEnvoi
+    with SessionLocal() as db:
+        j = (db.query(JourneeEnvoi).filter(JourneeEnvoi.user_id == user_id, JourneeEnvoi.mode == mode,
+                                           JourneeEnvoi.jour < jour).order_by(JourneeEnvoi.jour.desc()).first())
+        j = _vers_journee(j) if j else None
+    if j is None or j.etat != "terminee":
+        return []
+    prets = {p["id"]: p for p in pretes(user_id, mode)}
+    out = []
+    for x in j.restants:
+        p = prets.get(x["id"])
+        if p and set(x["adresses"]) <= set(p["adresses"]) and valide_pour(x, essai):
+            out.append({"id": x["id"], "adresses": x["adresses"], "valide": True, "essai": x.get("essai", True),
+                        "reporte": True})
+    return out[:maximum]
 
 
 def dernier_envoi(user_id: int, jour: date) -> datetime | None:
@@ -339,12 +375,13 @@ def _notifier(user_id: int, notif) -> None:
 class Programmation:
     """Avance les journées d'envoi. Tout est remplaçable pour les tests :
     envoyer(user_id, mode, autorises, log) -> bilan de spontanees.envoi.main ;
-    en_ligne() ; notifier(user_id, Notification) ; alea(a, b) ; journal(texte)."""
+    en_ligne() ; notifier(user_id, Notification) ; alea(a, b) ; journal(texte) ;
+    essai(user_id) : le compte d'envoi est-il en mode essai."""
 
     def __init__(self, *, envoyer=_envoyer_un_mail, en_ligne=_en_ligne, notifier=_notifier,
-                 alea=random.uniform, journal=print):
+                 alea=random.uniform, journal=print, essai=_mode_essai):
         self.envoyer, self.en_ligne, self.notifier = envoyer, en_ligne, notifier
-        self.alea, self.journal = alea, journal
+        self.alea, self.journal, self.essai = alea, journal, essai
 
     # ─── Recherche de la nuit ────────────────────────────────────────────────
     def recherches_dues(self, quand: datetime) -> list[Recherche]:
@@ -468,45 +505,87 @@ class Programmation:
                 maj(j.id, etat="expiree", note="liste non validée avant la fin de la plage")
             elif not r["prevenir"]:
                 if quand >= debut:
-                    self._valider(j, r, quand)
+                    maj(j.id, notifiees=j.notifiees + ["auto"])
+                    self._valider(journee(uid, mode, jour), r, quand)
             elif quand >= debut + (fin - debut) / 2 and "rappel" not in j.notifiees:
                 self._notifier_une_fois(j, "rappel", "Chasseur", f"La liste de {nom_mode(mode)} attend ta validation "
                                         f"(envoi jusqu'à {heure_lisible(fin)}).", f"/{mode}#spontanees")
             return
+        if j.etat == "validee" and not r["prevenir"] and debut <= quand < fin and "auto" not in j.notifiees:
+            maj(j.id, notifiees=j.notifiees + ["auto"])     # sans validation : les nouvelles suivent les reportées
+            j = self._valider(journee(uid, mode, jour), r, quand)
         if j.etat == "validee" and (quand >= fin or not j.restants):
             self._terminer(j, quand)
 
     # ─── Étapes ──────────────────────────────────────────────────────────────
     def _preparer(self, j: Journee, r: dict, quand: datetime) -> Journee:
-        n = len(pretes(j.user_id, j.mode, r["objectif"]))
-        maj(j.id, etat="prete" if n else "vide", pretes=n)
+        """Recherche finie : les mails validés restés d'un jour d'envoi passé
+        partent en tête sans nouvelle validation (journée « validée ») ; les
+        nouvelles entreprises attendent la validation (ou l'envoi automatique)."""
+        essai = self.essai(j.user_id)
+        rep = reportes(j.user_id, j.mode, j.jour, essai, r["objectif"])
+        nouvelles = self._nouvelles(j.user_id, j.mode, [x["id"] for x in rep], r["objectif"] - len(rep))
+        n = len(rep) + len(nouvelles)
+        debut, fin = plage(r, j.jour)
+        if rep:
+            from database.dates import maintenant_utc
+            maj(j.id, etat="validee", liste=rep, faits=[], valide_le=maintenant_utc(), prochain_le=None, pretes=n)
+            self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : {len(rep)} mail(s) validé(s) reporté(s) "
+                         f"d'un jour d'envoi passé, en tête.")
+        else:
+            maj(j.id, etat="prete" if n else "vide", pretes=n)
         j = journee(j.user_id, j.mode, j.jour)
-        if n and r["prevenir"]:
-            _, fin = plage(r, j.jour)
+        if nouvelles and r["prevenir"]:
+            deja = (f"{_pluriel(len(rep), 'mail déjà validé partira', 'mails déjà validés partiront')} à partir de "
+                    f"{heure_lisible(debut)} ; " if rep else "")
             self._notifier_une_fois(j, "liste_prete", "Chasseur",
-                                    f"{_pluriel(n, 'entreprise prête', 'entreprises prêtes')} en {nom_mode(j.mode)}, "
-                                    f"à valider avant {heure_lisible(fin)}.", f"/{j.mode}#spontanees")
+                                    deja + f"{_pluriel(len(nouvelles), 'entreprise prête', 'entreprises prêtes')} en "
+                                    f"{nom_mode(j.mode)}, à valider avant {heure_lisible(fin)}.", f"/{j.mode}#spontanees")
         return journee(j.user_id, j.mode, j.jour)
 
+    @staticmethod
+    def _nouvelles(user_id: int, mode: str, exclues, maximum: int) -> list[dict]:
+        """Entreprises prêtes pas encore dans la liste validée du jour."""
+        if maximum <= 0:
+            return []
+        exclues = set(exclues)
+        return [x for x in pretes(user_id, mode) if x["id"] not in exclues][:maximum]
+
+    def a_valider(self, j: Journee, r: dict) -> list[dict]:
+        """Ce qui attend la validation dans la journée (interface, D278)."""
+        validees = [x for x in j.liste if x.get("valide", True)]
+        return self._nouvelles(j.user_id, j.mode, [x["id"] for x in validees], r["objectif"] - len(validees))
+
     def _valider(self, j: Journee, r: dict, quand: datetime, ids=None) -> Journee:
-        tout = pretes(j.user_id, j.mode)
+        """Valide les nouvelles entreprises (ou la sélection cochée) ; les mails
+        déjà validés restent, en tête. Chaque mail note le mode d'envoi de sa
+        validation : validé en essai, il ne partira jamais en réel (D278)."""
+        essai = self.essai(j.user_id)
+        gardes = [x for x in j.liste if x.get("valide", True)]
+        tout = self._nouvelles(j.user_id, j.mode, [x["id"] for x in gardes], 10_000)
         if ids is not None:
             choisies = set(ids)
-            liste = [x for x in tout if x["id"] in choisies]
-            if not liste:
+            nouvelles = [x for x in tout if x["id"] in choisies]
+            if not nouvelles:
                 raise ErreurUtilisateur("Aucune des entreprises cochées n'est encore prête dans ce mode.")
         else:
-            liste = tout[:r["objectif"]]
-        liste = [{"id": x["id"], "adresses": x["adresses"]} for x in liste[:config.PLAFOND_ENVOIS_JOUR]]
-        if not liste:
-            maj(j.id, etat="vide", pretes=0)
+            nouvelles = tout[:max(0, r["objectif"] - len(gardes))]
+        if not nouvelles and j.etat == "validee":
+            return j                        # rien de nouveau : la liste et son rythme restent
+        liste = gardes + [{"id": x["id"], "adresses": x["adresses"], "valide": True, "essai": essai}
+                          for x in nouvelles]
+        liste = liste[:config.PLAFOND_ENVOIS_JOUR]
+        if not [x for x in liste if x["id"] not in set(j.faits)]:
+            if j.etat != "validee":
+                maj(j.id, etat="vide", pretes=0)
             return journee(j.user_id, j.mode, j.jour)
         debut, fin = plage(r, j.jour)
         from database.dates import maintenant_utc
         # Heure du premier mail : au tour suivant, dans le rythme commun du compte (D278)
-        maj(j.id, etat="validee", liste=liste, faits=[], valide_le=maintenant_utc(), prochain_le=None)
-        self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : {len(liste)} entreprise(s), "
-                     f"de {heure_lisible(max(quand, debut))} à {heure_lisible(fin)}.")
+        maj(j.id, etat="validee", liste=liste, valide_le=maintenant_utc(), prochain_le=None)
+        self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : {len(nouvelles)} entreprise(s) validée(s)"
+                     f"{' en mode essai' if essai else ''}, {len(liste) - len(j.faits)} à envoyer de "
+                     f"{heure_lisible(max(quand, debut))} à {heure_lisible(fin)}.")
         return journee(j.user_id, j.mode, j.jour)
 
     def _envoyer(self, j: Journee, fin: datetime, quand: datetime) -> str:
@@ -520,6 +599,8 @@ class Programmation:
         if not self.en_ligne():
             return "attendre"               # connexion coupée : nouvel essai à la minute suivante
         x = j.restants[0]
+        if controle := self._controle(j, x, quand):
+            return controle
         verrou = Verrou(nom_pipeline(SPONTANEES, j.user_id))
         if not verrou.prendre():
             return "attendre"               # recherche ou envoi dans l'interface : minute suivante
@@ -561,6 +642,39 @@ class Programmation:
             self._terminer(j, quand)
         return "fait"
 
+    def _controle(self, j: Journee, x: dict, quand: datetime) -> str:
+        """Contrôle juste avant le mail (D278) ; "" s'il peut partir. Validé
+        en essai et compte passé en réel : à revalider. Entreprise contactée
+        entre-temps, ou adresse qui n'est plus celle qui partirait (invalidée,
+        retirée) : écartée, jamais envoyée."""
+        if not valide_pour(x, self.essai(j.user_id)):
+            liste = [{**y, "valide": False} if y["id"] == x["id"] else y for y in j.liste]
+            maj(j.id, liste=liste)
+            j = journee(j.user_id, j.mode, j.jour)
+            self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : validé en mode essai, le compte est passé "
+                         "en envoi réel : à valider de nouveau.")
+            if not j.restants:
+                maj(j.id, etat="prete", prochain_le=None)
+                r = lire(j.user_id, j.mode)
+                _, fin = plage(r, j.jour)
+                self._notifier_une_fois(j, "revalider", "Liste à valider de nouveau",
+                                        f"La liste de {nom_mode(j.mode)} avait été validée en mode essai : à valider "
+                                        f"de nouveau pour l'envoi réel, avant {heure_lisible(fin)}.",
+                                        f"/{j.mode}#spontanees")
+            return "attendre"
+        p = next((p for p in pretes(j.user_id, j.mode) if p["id"] == x["id"]), None)
+        if p is None or not set(x["adresses"]) <= set(p["adresses"]):
+            raison = "déjà contactée entre-temps" if p is None else "adresse qui n'est plus valable"
+            liste = [{**y, "issue": "ecarte", "raison": raison} if y["id"] == x["id"] else y for y in j.liste]
+            maj(j.id, liste=liste, faits=j.faits + [x["id"]])
+            self.journal(f"Envoi programmé, compte {j.user_id}, {j.mode} : entreprise {x['id']} écartée juste avant "
+                         f"l'envoi ({raison}).")
+            j = journee(j.user_id, j.mode, j.jour)
+            if not j.restants:
+                self._terminer(j, quand)
+            return "attendre"
+        return ""
+
     def _terminer(self, j: Journee, quand: datetime, arret: bool = False):
         maj(j.id, etat="terminee", prochain_le=None)
         reste = len(pretes(j.user_id, j.mode))
@@ -595,7 +709,7 @@ class Programmation:
         jour = jour_local(quand)
         _, fin = plage(r, jour)
         j = journee(user_id, mode, jour)
-        if j is None or j.etat != "prete":
+        if j is None or j.etat not in ("prete", "validee") or (j.etat == "validee" and not self.a_valider(j, r)):
             raise ErreurUtilisateur("Aucune liste du jour n'attend de validation dans ce mode.")
         if quand >= fin:
             raise ErreurUtilisateur(f"La plage d'envoi est finie ({heure_lisible(fin)}) : la liste reste prête "
