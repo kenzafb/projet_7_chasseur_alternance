@@ -540,6 +540,7 @@ class Campagne:
                 self._releve_entre_lots()
                 self._un_mode(mode)
             self._retour_au_premier_mode()
+            self._reprise_de_fin_de_nuit()
             self._attendre_envois()
             etat = "arretee" if self.arret else "terminee"
             campagnes_db.enregistrer_bilan(self._id, self.bilan, etat)
@@ -578,6 +579,7 @@ class Campagne:
     def _ordonner_modes(self):
         """Nuit (D277) : le mode le plus rapide d'abord (rendement le plus haut)."""
         ordre = sorted(self.modes, key=lambda m: -self.rendement(m))
+        self._modes_nuit = list(ordre)
         if len(ordre) > 1:
             self.log("Ordre de la nuit : " + ", ".join(f"{m} ({self.rendement(m):.1f} adresses/h)" for m in ordre))
         self.modes = ordre
@@ -603,6 +605,49 @@ class Campagne:
                 break
             self._releve_entre_lots()
             self._un_mode(mode)
+
+    def _reprise_de_fin_de_nuit(self):
+        """Nuit (D276, D277) : les entreprises coupées par le plafond de 90 s
+        repassent une fois (plafond 180 s) dans le temps qui reste avant la
+        fin de la recherche, mode le plus rapide d'abord, objectif atteint ou
+        non (une adresse de plus reste prête pour le jour d'envoi suivant).
+        Préparation seule, ni envoi ni nouvelle validation."""
+        if self.fin_recherche is None or self.reglages.validation != "interface":
+            return
+        for mode in getattr(self, "_modes_nuit", self.modes):
+            if self.arret or self.hors_ligne or self.horloge.maintenant() >= self.fin_recherche - timedelta(minutes=5):
+                return
+            if not compter_a_scraper(self.user_id, mode, reprise=True):
+                continue
+            verrou = self._verrou_spontanees()
+            if verrou is None:
+                return
+            avant, faites_total = len(envoi.pretes(self.user_id, mode)), 0
+            try:
+                self.log(f"🔁 {mode} : reprise des entreprises coupées jusqu'à {self.fin_recherche:%H:%M}.")
+                arret = _ArretRecherche(self, self.fin_recherche, "heure de fin de recherche atteinte",
+                                        f"{self.fin_recherche:%H:%M}")
+                while (file := compter_a_scraper(self.user_id, mode, reprise=True)) and not arret.is_set():
+                    self.reseau.attendre("reprise")
+                    self._releve_entre_lots()
+                    try:
+                        recherche_emails.main(self.user_id, stop_event=arret, log_fn=self.log, max_scrapees=LOT,
+                                              mode=mode, reseau=self.reseau, reprise=True)
+                    except Exception as e:      # jamais bloquant : ce qui est prêt reste prêt
+                        self.log(f"❌ {mode} : reprise interrompue ({type(e).__name__} : {e})")
+                        break
+                    faites = file - compter_a_scraper(self.user_id, mode, reprise=True)
+                    faites_total += faites
+                    if faites <= 0:
+                        break
+            finally:
+                verrou.liberer()
+            gagnees = max(0, len(envoi.pretes(self.user_id, mode)) - avant)
+            self.log(f"{mode} : reprise, {faites_total} entreprises coupées reprises, {gagnees} prête(s) de plus.")
+            prec = self.bilan.get(mode, {})
+            self._noter(mode, reprises=prec.get("reprises", 0) + faites_total,
+                        pretes=len(envoi.pretes(self.user_id, mode)),
+                        emails_trouves=prec.get("emails_trouves", 0) + gagnees)
 
     def _releve_entre_lots(self):
         """Relevé de la nuit (D277) : une seule fois, à HEURE_RELEVE_NUIT ou
