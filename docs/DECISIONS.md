@@ -1838,3 +1838,9 @@ Analyse du 18 décembre 2026 sur une copie de la base (lecture seule) et les jou
 - Gains recalculés sur les journaux : 18 entreprises « aucun email » sur 123 gagnent une adresse si le DNS répond (9 validées par les règles, 9 à valider) ; extraction : 4 entreprises (GESTFORM, UBISOFT EMEA, SYNCHRONE, DANS LA RUCHE) ; suffixes : 15 sites non vérifiés deviennent vérifiables (adresse Sirene à trouver sur le site).
 - En attente : les mots des mentions légales (`legal`, `imprint`, `cgu`...), qui demandent un essai sur de vrais sites.
 - Tests : `tests/test_scraper_d276.py` ; `tests/test_sources_job.py` mis à jour (le stage a maintenant ses réglages Sirene).
+
+### D277. Nuit : verrou IA commun, fin de recherche à 7 h, ordre des modes, relevé, budget des offres
+
+Décisions du 18 décembre 2026 après l'essai réel de l'envoi programmé, appliquées étape par étape dans la branche `nuit`.
+
+- **Verrou IA commun** (`shared/ia.py`) : un seul appel à l'IA à la fois sur la machine. Au verrou du processus s'ajoute le verrou « ia » entre processus (flock dans `VERROUS_DIR`, comme D213), pris pour chaque appel et rendu après, commun à l'application, au planificateur, à la campagne et au relevé de la boîte. Le système le rend si son processus plante : jamais de verrou fantôme. Les deux verrous sont attendus sous une seule échéance : **20 min** pour un traitement de fond (campagne, relevé, pipelines lancés par l'interface, `en_fond`), **5 s** pour une page de l'interface (réglé par l'application au démarrage) ; au-delà, `IAOccupee` : réponse 503 tout de suite avec un message clair (« L'IA est occupée par un autre traitement... réessaie dans quelques minutes »), rien n'est enregistré, jamais de page bloquée ; un élément d'un traitement de fond est sauté et reviendra, comme après une erreur passagère. Tests : `tests/test_verrou_ia.py` (autre processus, processus tué, attente puis tour, page de l'interface, fil du même processus).

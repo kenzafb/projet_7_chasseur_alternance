@@ -20,7 +20,7 @@ from routes import commun
 from routes.commun import limite_appliquee, mode_requis, routeur_prive
 from shared import config
 from shared.erreurs import ErreurUtilisateur, exiger_profil
-from shared.ia import ErreurIABloquante
+from shared.ia import ErreurIABloquante, en_fond
 from shared.pipelines import ANALYSE
 
 router = routeur_prive()
@@ -74,7 +74,7 @@ def _lancer_analyse(user_id: int, mode: str, maximum: int, note: str = "") -> bo
         finally:
             commun.pipelines.terminer(ANALYSE, user_id)
 
-    threading.Thread(target=lancer, daemon=True).start()
+    threading.Thread(target=en_fond(lancer), daemon=True).start()   # attend l'IA comme un fond (D277)
     return True
 
 

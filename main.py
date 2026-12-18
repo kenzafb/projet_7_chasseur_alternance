@@ -32,7 +32,7 @@ from routes.commun import mode_requis  # noqa: F401  (dépendance des routes du 
 from shared.chiffrement import ChiffrementIndisponible, raison_indisponible
 from shared.config import COOKIE_SECURE, STATIC_DIR, secret_key
 from shared.erreurs import ErreurUtilisateur
-from shared.ia import ErreurIA, ErreurIABloquante
+from shared.ia import ATTENTE_INTERFACE_S, ErreurIA, ErreurIABloquante, IAOccupee, definir_attente_par_defaut
 from shared.journal import journaliser
 
 # Documentation automatique désactivée ici : elle est servie par des routes
@@ -109,6 +109,17 @@ def chiffrement_indisponible(request: Request, exc: ChiffrementIndisponible):
     """CLE_CHIFFREMENT absente ou invalide : l'app tourne, mais configuration
     et envoi de mails sont désactivés (503, message lisible)."""
     return JSONResponse({"erreur": str(exc)}, status_code=503)
+
+
+# Pages de l'interface : l'IA tenue par un autre processus (recherche de la
+# nuit, relevé) n'est attendue que quelques secondes (D277)
+definir_attente_par_defaut(ATTENTE_INTERFACE_S)
+
+
+@app.exception_handler(IAOccupee)
+def ia_occupee(request: Request, exc: IAOccupee):
+    """IA occupée ailleurs (D277) : message clair tout de suite, rien d'enregistré."""
+    return JSONResponse({"erreur": str(exc), "ia_occupee": True}, status_code=503)
 
 
 @app.exception_handler(ErreurIA)
