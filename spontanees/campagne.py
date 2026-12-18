@@ -236,6 +236,9 @@ class _ArretRecherche:
         return bool(self.raison())
 
 
+# Campagne de nuit : heure du seul relevé de la boîte pendant la recherche (D277)
+HEURE_RELEVE_NUIT = "06:30"
+
 # Étape « trajets » (D256) : durée maximale à chaque campagne
 DUREE_TRAJETS_S = 10 * 60
 
@@ -324,6 +327,7 @@ class Campagne:
         self.reseau.au_retour = self._connexion_revenue
         self._lancee = False               # attente de la connexion au démarrage passée
         self.fin_recherche: datetime | None = None   # campagne de nuit (D258) : fin de toute recherche
+        self.releve_nuit: datetime | None = None     # relevé unique entre deux lots, vers 6:30 (D277)
         self.bilan = {}                    # mode -> chiffres
         self.offres = {}                   # étape « offres » (D249) : etape, fin, ajoutees, analysees, notifiees
         self._id = None
@@ -497,6 +501,10 @@ class Campagne:
             heures, minutes = map(int, self.reglages.heure_fin_recherche.split(":"))
             fin = self._debut.replace(hour=heures, minute=minutes, second=0, microsecond=0)
             self.fin_recherche = fin if self._debut < fin else None
+            # Un seul relevé de la boîte pendant la recherche de la nuit, entre deux lots, vers 6:30 (D277)
+            h, m = map(int, HEURE_RELEVE_NUIT.split(":"))
+            releve = self._debut.replace(hour=h, minute=m, second=0, microsecond=0)
+            self.releve_nuit = releve if self.fin_recherche and self._debut < releve < self.fin_recherche else None
             if not self.reseau.attendre("démarrage"):
                 self.log("⏹️ Campagne arrêtée avant de commencer : pas d'accès internet, rien n'est cherché ni envoyé.")
                 campagnes_db.enregistrer_bilan(self._id, self.bilan, "arretee")
@@ -516,6 +524,7 @@ class Campagne:
             for mode in self.modes:
                 if self.arret:
                     break
+                self._releve_entre_lots()
                 self._un_mode(mode)
             self._attendre_envois()
             etat = "arretee" if self.arret else "terminee"
@@ -531,6 +540,16 @@ class Campagne:
             if self._id is not None:
                 campagnes_db.enregistrer_bilan(self._id, self.bilan, "erreur")
             raise
+
+    def _releve_entre_lots(self):
+        """Relevé de la nuit (D277) : une seule fois, à HEURE_RELEVE_NUIT ou
+        juste après, entre deux lots ; le planificateur n'en lance pas pendant
+        la recherche."""
+        if self.releve_nuit is None or self.horloge.maintenant() < self.releve_nuit or self.arret:
+            return
+        self.releve_nuit = None
+        self.log("📬 Relevé de la boîte de la nuit, entre deux lots.")
+        self._relever_boite()
 
     def _relever_boite(self):
         """Relevé de la boîte au lancement (D240) : réponses, statuts,
@@ -768,6 +787,7 @@ class Campagne:
             while (pretes := len(envoi.pretes(self.user_id, mode, cible))) < cible:
                 suivi.pretes, suivi.trouves, suivi.examinees = pretes, max(0, pretes - min(avant, cible)), examinees
                 self.reseau.attendre("recherche")        # tout de suite si la connexion est là
+                self._releve_entre_lots()
                 if raison_arret := arret.raison():
                     raison = raison_arret
                     break

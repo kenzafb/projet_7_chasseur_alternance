@@ -96,7 +96,7 @@ Voir [CAMPAGNE.md](CAMPAGNE.md). Une valeur illisible empêche la campagne de d�
 
 ## Planificateur du conteneur
 
-Planificateur unique (D274) : service `planificateur` de `compose.yaml`, ou `chasseur-planificateur.service` sur le portable (`docs/HEBERGEMENT.md`). Un tour par minute : relevé de la boîte toutes les heures pleines pour chaque compte qui a un compte d'envoi configuré ; recherche de la nuit et envoi programmé réglés **dans Paramètres, pour chaque mode** (plus de variable). `PLANIFICATEUR_CAMPAGNE`, `PLANIFICATEUR_CAMPAGNE_MODES` et `PLANIFICATEUR_CAMPAGNE_CIBLE` n'existent plus : renseignées, le planificateur refuse de démarrer (code 1) et dit de les retirer.
+Planificateur unique (D274) : service `planificateur` de `compose.yaml`, ou `chasseur-planificateur.service` sur le portable (`docs/HEBERGEMENT.md`). Un tour par minute : relevé de la boîte tous les quarts d'heure de 7 h à 22 h, toutes les heures pleines sinon (D277 ; pendant la recherche de la nuit, un seul relevé vers 6 h 30, fait par la campagne) pour chaque compte qui a un compte d'envoi configuré ; recherche de la nuit et envoi programmé réglés **dans Paramètres, pour chaque mode** (plus de variable). `PLANIFICATEUR_CAMPAGNE`, `PLANIFICATEUR_CAMPAGNE_MODES` et `PLANIFICATEUR_CAMPAGNE_CIBLE` n'existent plus : renseignées, le planificateur refuse de démarrer (code 1) et dit de les retirer.
 
 | Variable | Rôle | Défaut |
 |---|---|---|

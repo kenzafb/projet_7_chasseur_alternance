@@ -106,3 +106,31 @@ def test_reglage_heure_fin_recherche(monkeypatch):
 def test_plus_de_minuteur_de_campagne():
     """D274 : la recherche de la nuit est lancée par le planificateur (envoi programmé)."""
     assert not Path("deploy/systemd/chasseur-campagne.timer").exists()
+
+
+# ─── Relevé de la boîte pendant la nuit (D277) ───────────────────────────────
+
+def _compter_releves(monkeypatch, monde):
+    vus = []
+    monkeypatch.setattr(C.Campagne, "_relever_boite", lambda self: vus.append(self.horloge.maintenant()))
+    return vus
+
+
+def test_un_seul_releve_vers_6h30_entre_deux_lots(monde, monkeypatch):
+    vus = _compter_releves(monkeypatch, monde)
+    monde.horloge = FausseHorloge(heure=1)
+    ajouter_entreprises(monde.uid, entreprises(500), "stage")
+    monde.avec_email = lambda nom: False
+    lancer(monde, modes=("stage",), max_entreprises=1000, duree_offres_min=0)
+    assert len(vus) == 2                                   # au lancement, puis un seul vers 6:30
+    assert vus[1].strftime("%H:%M") >= "06:30" and vus[1].strftime("%H:%M") < "06:40"
+    assert monde.a_dit("Relevé de la boîte de la nuit, entre deux lots")
+
+
+def test_pas_de_releve_de_nuit_hors_de_la_nuit(monde, monkeypatch):
+    vus = _compter_releves(monkeypatch, monde)
+    monde.horloge = FausseHorloge(heure=8)                 # après la fin de recherche : pas une campagne de nuit
+    ajouter_entreprises(monde.uid, entreprises(400), "stage")
+    monde.avec_email = lambda nom: False
+    lancer(monde, modes=("stage",), max_entreprises=1000)
+    assert len(vus) == 1

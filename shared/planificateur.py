@@ -9,8 +9,9 @@ minuteurs systemd chasseur-boite.timer et chasseur-campagne.timer.
 Un tour par minute :
 
 - **Traitements longs**, qui se servent de l'IA : relevé de la boîte de
-  chaque compte qui a un compte d'envoi (toutes les heures pleines, 24 h sur
-  24) et recherche de la nuit de l'envoi programmé (shared/programmation.py).
+  chaque compte qui a un compte d'envoi (tous les quarts d'heure de 7:00 à
+  22:00, toutes les heures pleines sinon, D277 ; pendant sa recherche de la
+  nuit, aucun : la campagne en fait un seul vers 6:30) et recherche de la nuit de l'envoi programmé (shared/programmation.py).
   **Un seul à la fois, jamais en parallèle**, chacun dans un processus à
   part (scripts/boite.py, scripts/campagne.py --preparation), en file : la
   recherche passe avant les relevés. Un relevé déjà en file n'est pas
@@ -65,6 +66,20 @@ def prochaine_heure_pleine(maintenant: datetime) -> datetime:
     France ont des décalages d'heures entières)."""
     m = maintenant.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     return m + timedelta(hours=1)
+
+
+RELEVE_JOUR = (7, 22)              # heures locales : relevé tous les quarts d'heure de 7:00 à 22:00 (D277)
+
+
+def prochain_releve(maintenant: datetime) -> datetime:
+    """Prochain relevé (D277) : quart d'heure suivant de 7:00 à 22:00 (heure
+    de Paris), heure pleine suivante sinon ; strictement après `maintenant`."""
+    m = maintenant.astimezone(UTC).replace(second=0, microsecond=0)
+    quart = m + timedelta(minutes=15 - m.minute % 15)
+    local = quart.astimezone(ZoneInfo(config.FUSEAU_AFFICHAGE))
+    if RELEVE_JOUR[0] <= local.hour < RELEVE_JOUR[1]:
+        return quart
+    return prochaine_heure_pleine(maintenant)
 
 
 def prochaine_minute(maintenant: datetime) -> datetime:
@@ -240,13 +255,15 @@ class Planificateur:
             return
         self._base_signalee = False
         self._suivre(maintenant)
-        if self.prochain_releve is None:
-            self.prochain_releve = prochaine_heure_pleine(maintenant)
-        if maintenant >= self.prochain_releve:
-            deja = {t.user_id for t in self._tous() if t.quoi == "releve"}
-            self.file.extend(self._releve(uid) for uid in self.comptes() if uid not in deja)
-            self.prochain_releve = prochaine_heure_pleine(maintenant)
         occupes = {t.user_id for t in self._tous() if t.quoi == "recherche"}
+        if self.prochain_releve is None:
+            self.prochain_releve = prochain_releve(maintenant)
+        if maintenant >= self.prochain_releve:
+            # Pendant sa recherche de la nuit, un compte n'a pas de relevé ici : la
+            # campagne en fait un seul, entre deux lots, vers 6:30 (D277)
+            deja = {t.user_id for t in self._tous() if t.quoi == "releve"} | occupes
+            self.file.extend(self._releve(uid) for uid in self.comptes() if uid not in deja)
+            self.prochain_releve = prochain_releve(maintenant)
         if self.programmes:
             try:
                 for rech in self.programmation.recherches_dues(maintenant):
@@ -262,8 +279,8 @@ class Planificateur:
 
     def boucle(self, tours: int | None = None):
         """Un tour par minute jusqu'à arreter() (ou `tours` tours, pour les tests)."""
-        self.journal("démarré : un tour par minute ; relevé de chaque compte toutes les heures, l'un après "
-                     "l'autre ; " + ("envoi programmé selon Paramètres." if self.programmes
+        self.journal("démarré : un tour par minute ; relevé de chaque compte tous les quarts d'heure de 7 h à "
+                     "22 h, toutes les heures sinon, l'un après l'autre ; " + ("envoi programmé selon Paramètres." if self.programmes
                                     else "envoi programmé coupé (PROGRAMMATION_ACTIVE=non)."))
         faits = 0
         while not self.arrete:
