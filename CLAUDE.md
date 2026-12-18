@@ -71,9 +71,13 @@ la main. L'envoi programmé se règle dans Paramètres (désactivé par défaut)
 
 ## Étapes
 
-- **En cours** : branche `automatisation` (D274) : notifications push
-  (application installable, iPhone d'abord), envoi programmé par mode dans
-  Paramètres, planificateur unique, service utilisateur sur le portable.
+- **En cours** : suite de l'envoi programmé, trois branches, une à la fois,
+  arrêt pour validation après chacune : `scraper` (D276 : plafond de temps,
+  sans les unités sans salarié, faux négatifs), puis `nuit` (verrou IA
+  commun, fin de recherche à 7 h, ordre des modes, relevé de la boîte,
+  budget des offres), puis envoi alterné des modes et notifications
+  retenues de 22 h à 7 h (avec l'écran d'état de l'envoi). Les mentions
+  légales du scraper attendent un essai sur de vrais sites.
 - **Étape suivante, à ne pas commencer avant** : revue complète de
   l'interface avant la tour, téléphone d'abord : pages trop chargées, textes
   trop longs, une information principale par écran, détails repliés.

@@ -76,7 +76,14 @@ def _simple(texte: str) -> str:
 
 
 def domaine(url: str) -> str:
-    return urlparse(url or "").netloc.lower().removeprefix("www.")
+    """Nom d'hôte sans « www. » ni port (« https://www.suravenir.fr:443/x »
+    -> « suravenir.fr », D276 : le port faisait écarter toutes les adresses
+    du site comme « autre domaine »)."""
+    try:
+        hote = urlparse(url or "").hostname or ""
+    except ValueError:          # port illisible
+        hote = urlparse(url or "").netloc.rsplit(":", 1)[0].lower()
+    return hote.removeprefix("www.")
 
 
 def meme_site(url: str, racine: str) -> bool:

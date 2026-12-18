@@ -103,6 +103,60 @@ def mot_ecarte(email: str) -> bool:
 
 RAISON_NOMINATIVE = "adresse de forme prénom.nom : à valider à la main"
 
+# Même nom que le site vérifié, autre extension (D276 : advens.com et
+# jobs@advens.fr) : l'adresse a été lue sur le site vérifié ; gardée si son
+# domaine reçoit du courrier (contrôle DNS de D252), avec les règles du site
+# pour une extension de EXTENSIONS_MEME_NOM, à valider sinon (wifirst.es)
+RAISON_MEME_NOM = "même nom que le site vérifié, autre extension"
+EXTENSIONS_MEME_NOM = frozenset({"fr", "com", "eu"})
+_SECONDS_NIVEAUX = frozenset({"com", "co", "org", "net", "gouv", "asso"})
+
+
+def nom_principal(domaine: str) -> str:
+    """Nom du domaine sans extension, sous-domaine ni tiret :
+    « serige.setec.fr » -> « setec », « banque-chabrieres.fr » ->
+    « banquechabrieres », « acme.co.uk » -> « acme »."""
+    parties = domaine_parent_complet(domaine).split(".")
+    return parties[0].replace("-", "") if len(parties) >= 2 else ""
+
+
+def domaine_parent_complet(domaine: str) -> str:
+    """Comme domaine_parent, avec les extensions à deux niveaux (acme.co.uk)."""
+    parties = sans_port(domaine).strip(".").removeprefix("www.").split(".")
+    if len(parties) >= 3 and len(parties[-1]) == 2 and parties[-2] in _SECONDS_NIVEAUX:
+        return ".".join(parties[-3:])
+    return ".".join(parties[-2:])
+
+
+def meme_nom(domaine: str, domaine_site: str) -> bool:
+    """Même nom principal (3 caractères au moins), extensions différentes."""
+    a, b = nom_principal(domaine), nom_principal(domaine_site)
+    return len(a) >= 3 and a == b and domaine_parent_complet(domaine) != domaine_parent_complet(domaine_site)
+
+
+def _dns(adresse: str) -> str:
+    from shared import verif_mx
+    return verif_mx.verifier_adresse(adresse)["etat"]
+
+
+def trancher_meme_nom(email: str, domaine_site: str, dns=None) -> tuple[str, str]:
+    """(décision, raison) d'une adresse au même nom que le site vérifié :
+    écartée si son domaine ne reçoit pas de courrier, à valider si le DNS
+    ne répond pas ou si l'extension est étrangère, sinon les règles du
+    domaine du site (contact : validée ; nominative : à valider)."""
+    from shared import verif_mx
+    etat = (dns or _dns)(email)
+    if etat == verif_mx.INVALIDE:
+        return ECARTE, f"{RAISON_MEME_NOM}, domaine qui ne reçoit pas de courrier (DNS)"
+    if etat != verif_mx.VALIDE:
+        return DOUTEUX, f"{RAISON_MEME_NOM}, DNS sans réponse"
+    local, _, domaine = email.rpartition("@")
+    if domaine.rsplit(".", 1)[-1] not in EXTENSIONS_MEME_NOM:
+        return DOUTEUX, f"{RAISON_MEME_NOM} (extension étrangère)"
+    decision, raison = classer(f"{local}@{domaine_parent(domaine_site)}", domaine_site, True)
+    return decision, (f"{RAISON_MEME_NOM}, {raison}" if decision != DOUTEUX or raison != RAISON_NOMINATIVE
+                      else RAISON_NOMINATIVE)
+
 
 def nominative(email: str) -> bool:
     """Forme prénom.nom (D227) : deux ou trois mots de lettres séparés par
@@ -115,9 +169,15 @@ def nominative(email: str) -> bool:
     return len(mots[-1]) >= 2 and not any(m in regles()["prefixes_contact"] for m in mots)
 
 
+def sans_port(domaine: str) -> str:
+    """« suravenir.fr:443 » -> « suravenir.fr » (domaine enregistré avec son
+    port avant D276)."""
+    return re.sub(r":\d*$", "", (domaine or "").strip().lower())
+
+
 def domaine_parent(domaine: str) -> str:
     """« www.acme.fr », « rh.acme.fr » -> « acme.fr » (deux derniers niveaux)."""
-    parties = (domaine or "").lower().strip(".").removeprefix("www.").split(".")
+    parties = sans_port(domaine).strip(".").removeprefix("www.").split(".")
     return ".".join(parties[-2:]) if len(parties) >= 2 else ".".join(parties)
 
 
@@ -183,6 +243,8 @@ def classer(email: str, domaine_site: str | None, verifie: bool = False) -> tupl
     if generique(domaine):
         return DOUTEUX, "messagerie grand public trouvée sur le site vérifié"
     if domaine_parent(domaine) != domaine_parent(domaine_site):
+        if meme_nom(domaine, domaine_site):
+            return DOUTEUX, RAISON_MEME_NOM      # tranchée par le DNS dans trier() (D276)
         return ECARTE, "autre domaine que le site vérifié"
     if _a_le_prefixe(local, r["prefixes_contact"]):
         return VALIDE, "domaine du site vérifié, adresse de contact"
@@ -255,7 +317,7 @@ def titre_seul(site: dict | None) -> bool:
 
 def trier(emails, domaine_site: str | None, nom: str = "", texte: str = "", ia: bool = True,
           contextes: dict | None = None, log=None, deja_valides=(), verifie: bool = False,
-          a_la_main: bool = False) -> dict:
+          a_la_main: bool = False, dns=None) -> dict:
     """Trie des adresses : règles, puis un appel à l'IA (ia=True) pour toutes
     les douteuses de l'entreprise.
     texte : texte des pages lues (pour l'extrait autour de chaque adresse) ;
@@ -268,7 +330,9 @@ def trier(emails, domaine_site: str | None, nom: str = "", texte: str = "", ia: 
     échoué : les douteuses le restent. verifie : domaine_site est le site
     vérifié de l'entreprise (D160) ; sinon toutes les adresses sont écartées.
     a_la_main : le site ne prouve pas assez (titre_seul), aucune
-    adresse n'est validée et l'IA n'est pas appelée."""
+    adresse n'est validée et l'IA n'est pas appelée. dns(adresse) -> état
+    de shared.verif_mx (remplaçable dans les tests) : adresses au même nom
+    que le site, autre extension (D276)."""
     from shared.ia import ErreurIABloquante, ErreurIAPassagere
     contextes = dict(contextes or {})
     resultat = {"valides": [], "provenance": {}, "douteux": [], "ecartes": [], "ecartes_ia": [],
@@ -276,6 +340,8 @@ def trier(emails, domaine_site: str | None, nom: str = "", texte: str = "", ia: 
     raisons = {}
     for email in dict.fromkeys(e.strip().lower() for e in emails or [] if e and e.strip()):
         decision, raison = classer(email, domaine_site, verifie)
+        if raison == RAISON_MEME_NOM:
+            decision, raison = trancher_meme_nom(email, domaine_site, dns)
         if decision == ECARTE:
             resultat["ecartes"].append((email, raison))
         elif decision == VALIDE and not a_la_main:
@@ -347,4 +413,4 @@ def site_verifie(entreprise: dict) -> str | None:
     from shared.liens import sans_preproduction
     v = (entreprise.get("_extra") or {}).get("site_verifie") or entreprise.get("site_verifie") or {}
     d = v.get("domaine") or None
-    return sans_preproduction(d).split("://", 1)[-1] if d else None
+    return sans_port(sans_preproduction(d).split("://", 1)[-1]) if d else None

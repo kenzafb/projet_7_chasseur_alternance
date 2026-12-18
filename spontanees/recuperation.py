@@ -50,6 +50,8 @@ from shared.domaines import domaines_du_profil
 from shared.modes import MODE_DEFAUT, get_mode
 from shared.naf import (avertissement_sirene, coeurs_non_choisis, deux_codes, divisions_grands_domaines,
                         exclus_job, exclusions, secteurs_sirene)
+from shared.tailles import TRANCHES_ZERO as _TRANCHES_ZERO
+from shared.tailles import sans_salarie_unite_legale
 from shared.tailles import (TAILLES_250_PLUS, TRANCHES_PAR_TAILLE, taille_depuis_tranche, tailles_effectives,
                             tranches_insee)
 from spontanees import parametres_sirene as P
@@ -69,8 +71,8 @@ TRANCHES_EFFECTIF = {
 
 
 # Tranches d'unités sans salarié (D259) : non employeuse (NN), 0 salarié au
-# 31 décembre (00) ; affichées « 0 »
-TRANCHES_ZERO = ("NN", "00")
+# 31 décembre (00) ; affichées « 0 » (shared/tailles.py)
+TRANCHES_ZERO = _TRANCHES_ZERO
 
 
 def reglages_sirene(mode) -> dict:
@@ -84,7 +86,8 @@ def ecartee(infos: dict, reglages: dict) -> str:
     cj = infos.get("categorie_juridique") or ""
     if any(cj.startswith(c) for c in reglages.get("categories_juridiques_exclues") or ()):
         return f"catégorie juridique {cj}"
-    if reglages.get("sans_salarie_exclu") and infos.get("taille") == "0":
+    # Tranche de l'unité légale seulement, jamais celle de l'établissement (D276)
+    if reglages.get("sans_salarie_exclu") and sans_salarie_unite_legale(infos):
         return "sans salarié"
     if reglages.get("naf_job") and ((infos.get("naf_rev2") or "") in exclus_job("NAFRev2")
                                     or (infos.get("naf_2025") or "") in exclus_job("NAF2025")):
@@ -397,6 +400,9 @@ def extraire_infos(etab):
         or ""
     )
     taille = TRANCHES_EFFECTIF.get(code_effectif, code_effectif)
+    # Tranche de l'unité légale seule (D276) : le filtre « sans salarié » ne
+    # juge que sur elle ; "" si l'unité n'en a pas (effectif inconnu)
+    tranche_ul = str(ul.get("trancheEffectifsUniteLegale") or "")
 
     # État de la période courante : « periode(etat:A) » trouve aussi un
     # établissement fermé aujourd'hui, actif autrefois (D159)
@@ -430,6 +436,7 @@ def extraire_infos(etab):
         "geo":            geo.lieu_entreprise(adresse.get("codeCommuneEtablissement"), code_postal, departement),
         "site_web":       None,
         "taille":         taille,
+        "tranche_ul":     tranche_ul,
         "categorie":      ul.get("categorieEntreprise", ""),
         "categorie_juridique": str(ul.get(P.VARIABLE_CATEGORIE_JURIDIQUE) or ""),
         # Sigle, dénominations usuelles, enseignes : noms à chercher pour le site (D167)
