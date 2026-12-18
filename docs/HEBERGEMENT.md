@@ -9,7 +9,7 @@ le réseau local.
 | Service | Rôle |
 |---|---|
 | `app` | L'application web : `uvicorn main:app`, **un seul processus**, sans rechargement. Au démarrage, migre la base si besoin, après une sauvegarde protégée. Port publié sur `127.0.0.1:5002` seulement. |
-| `planificateur` | Un tour par minute (D274) : relevé de la boîte toutes les heures pleines, 24 h sur 24, pour chaque compte qui a un compte d'envoi configuré ; recherche de la nuit et envoi programmé réglés dans Paramètres ; notifications. Traitements de l'IA **l'un après l'autre, jamais en parallèle**. Le même programme tourne sur le portable (`chasseur-planificateur.service`). |
+| `planificateur` | Un tour par minute (D274) : relevé de la boîte tous les quarts d'heure de 7 h à 22 h, toutes les heures pleines sinon (D277 ; pendant la recherche de la nuit, un seul relevé vers 6 h 30, fait par la campagne), pour chaque compte qui a un compte d'envoi configuré ; recherche de la nuit et envoi programmé réglés dans Paramètres ; notifications. Traitements de l'IA **l'un après l'autre, jamais en parallèle**. Le même programme tourne sur le portable (`chasseur-planificateur.service`). |
 | `ollama` | L'IA, partagée par tous les comptes : un modèle chargé et une requête à la fois (`OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`). Aucun port publié. |
 
 | Volume | Contenu |
@@ -412,7 +412,7 @@ Après une mise à jour du code : `systemctl --user restart chasseur-app.service
 ## Portable : planificateur en service utilisateur (D274)
 
 Le même planificateur que le conteneur, à la place de `chasseur-boite.timer`
-et `chasseur-campagne.timer` : relevé de chaque compte toutes les heures,
+et `chasseur-campagne.timer` : relevé de chaque compte tous les quarts d'heure de 7 h à 22 h et toutes les heures sinon (D277),
 recherche de la nuit et envoi programmé (Paramètres), notifications. Il
 tourne tant que le PC est allumé (avec le linger ; sans lui, tant que la
 session est ouverte) (une mise en veille

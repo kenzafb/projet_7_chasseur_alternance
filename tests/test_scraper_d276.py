@@ -322,3 +322,42 @@ def test_campagne_reprend_les_coupees_en_fin_de_recherche(monde, monkeypatch):
     b = lancer(monde, cible=5)
     assert monde.scrapees == ["Neuve", "Coupee"] and reprises == [True]
     assert b["stage"]["examinees"] == 2 and b["stage"]["raison"] == "plus d'entreprise à trouver"
+
+
+def test_nuit_reprise_des_coupees_dans_le_temps_qui_reste(monde, monkeypatch):
+    """D277 : objectif atteint à 1 h 05, les coupées repassent dans le temps qui reste de la nuit."""
+    from tests.test_campagne import FausseHorloge, lancer
+    monde.horloge = FausseHorloge(heure=1)
+    _ajouter(monde.uid, "stage", A={"taille": "10-19", "tranche_ul": "11"}, B={"taille": "10-19", "tranche_ul": "11"},
+             Coupee={"taille": "10-19", "tranche_ul": "11"})
+    e = next(x for x in lire_entreprises(monde.uid, "stage") if x["nom"] == "Coupee")
+    e["coupee"] = {"nombre": 1}
+    sauvegarder_enrichissement(monde.uid, [e])
+    reprises = []
+
+    def scraper(user_id, stop_event=None, log_fn=None, max_scrapees=None, mode="stage", reprise=False, **_):
+        if reprise:
+            reprises.append(monde.horloge.maintenant())
+        for x in [x for x in lire_entreprises(user_id, mode) if a_scraper(x, mode=mode, reprise=reprise)][:max_scrapees]:
+            monde.scrapees.append(x["nom"])
+            monde.horloge.dormir(60)
+            x["traite"], x["emails_trouves"], x["emails_douteux"], x["coupee"] = True, [f"rh@{x['nom'].lower()}.fr"], [], None
+            sauvegarder_enrichissement(user_id, [x])
+
+    monkeypatch.setattr("spontanees.campagne.recherche_emails.main", scraper)
+    b = lancer(monde, cible=2, duree_offres_min=0)
+    assert b["stage"]["raison"] == "cible atteinte" and len(reprises) == 1
+    assert monde.scrapees == ["A", "B", "Coupee"] and b["stage"]["reprises"] == 1 and b["stage"]["pretes"] == 3
+    assert monde.a_dit("stage : reprise des entreprises coupées jusqu'à 07:30")
+
+
+def test_jour_pas_de_reprise_de_fin_de_nuit(monde, monkeypatch):
+    from tests.test_campagne import FausseHorloge, lancer
+    monde.horloge = FausseHorloge(heure=9)
+    _ajouter(monde.uid, "stage", A={"taille": "10-19", "tranche_ul": "11"}, B={"taille": "10-19", "tranche_ul": "11"},
+             Coupee={"taille": "10-19", "tranche_ul": "11"})
+    e = next(x for x in lire_entreprises(monde.uid, "stage") if x["nom"] == "Coupee")
+    e["coupee"] = {"nombre": 1}
+    sauvegarder_enrichissement(monde.uid, [e])
+    b = lancer(monde, cible=2, duree_offres_min=0)
+    assert b["stage"]["raison"] == "cible atteinte" and "reprises" not in b["stage"]

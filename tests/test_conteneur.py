@@ -371,6 +371,28 @@ def test_releve_de_chaque_compte_l_un_apres_l_autre_une_erreur_n_arrete_pas_les_
     assert evenements == [1, 2, 3, 4]         # notifications de la base après chaque relevé
 
 
+def test_prochain_releve_quart_d_heure_le_jour_heure_pleine_la_nuit():
+    """D277 : tous les quarts d'heure de 7:00 à 22:00 (Paris), toutes les heures sinon."""
+    def p(h, m):
+        return datetime(2026, 12, 18, h, m, tzinfo=PARIS)
+    r = planificateur.prochain_releve
+    assert r(p(9, 1)) == p(9, 15) and r(p(9, 15)) == p(9, 30) and r(p(21, 46)) == p(22, 0)
+    assert r(p(22, 0)) == p(23, 0) and r(p(3, 10)) == p(4, 0) and r(p(6, 0)) == p(7, 0)
+    assert r(p(6, 50)) == p(7, 0) and r(p(7, 0)) == p(7, 15)
+
+
+def test_pas_de_releve_pendant_la_recherche_de_la_nuit():
+    """D277 : la campagne fait le seul relevé de la nuit ; le planificateur n'en ajoute pas."""
+    from shared.programmation import Recherche
+    minuit = datetime(2026, 12, 18, 0, 0, tzinfo=PARIS)
+    lanceur = Lanceur(tours=10_000)
+    p, journal, h, prog, _ = _planif(lanceur, comptes=(1, 2), debut=minuit.astimezone(UTC),
+                                     recherches=[Recherche(1, [("stage", 30)], minuit + timedelta(hours=7))])
+    p.boucle(tours=3 * 60)
+    assert lanceur.noms() == [("campagne.py", 1)]
+    assert [t.user_id for t in p.file] == [2]             # l'autre compte attend son relevé, pas le compte 1
+
+
 def test_releve_toutes_les_heures_pas_de_doublon_ni_de_rattrapage(monkeypatch):
     monkeypatch.setattr(planificateur, "DELAI_RELEVE_S", 4 * 3600)
     lanceur = Lanceur(tours=150)               # un relevé de deux heures et demie

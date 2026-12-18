@@ -17,10 +17,15 @@ validation des emails du scraper. Chaque appel déclare son usage
 ("analyse", "lettre", "extraction") : le modèle vient de
 shared.config.modele_ia(usage).
 
-Un seul appel à la fois dans tout le processus (tous utilisateurs, tous
-pipelines) : sur processeur, deux générations simultanées iraient chacune
-deux fois moins vite et pourraient forcer le chargement d'un second
-modèle. Les autres appelants attendent leur tour.
+Un seul appel à la fois sur la machine (D277) : verrou du processus, puis
+verrou « ia » entre processus (flock dans VERROUS_DIR), commun à
+l'application, au planificateur, à la campagne et au relevé de la boîte ;
+le système le rend si son processus plante. Sur processeur, deux
+générations simultanées iraient chacune deux fois moins vite et pourraient
+forcer le chargement d'un second modèle. Attente du verrou : longue pour un
+traitement de fond (ATTENTE_FOND_S), courte pour une page de l'interface
+(ATTENTE_INTERFACE_S, puis IAOccupee : message clair, jamais de page
+bloquée) ; attente_verrou() la règle pour un fil.
 
 Erreurs, jamais d'exception brute ni de résultat inventé :
   - IAInjoignable (ErreurIABloquante) : connexion impossible, Ollama ne
@@ -83,6 +88,11 @@ class ErreurIAPassagere(ErreurIA):
     """Échec ponctuel (serveur occupé, délai dépassé, réponse illisible)."""
 
 
+class IAOccupee(ErreurIAPassagere):
+    """Le verrou « ia » est tenu par un autre processus au-delà de l'attente
+    permise (D277)."""
+
+
 class ReponseInvalide(ErreurIAPassagere):
     """Réponse hors du schéma JSON attendu, même après un second essai."""
 
@@ -98,6 +108,87 @@ class IADesactivee(ErreurIABloquante):
 
 # Un seul appel à la fois dans tout le processus
 verrou = threading.Lock()
+# Puis un seul sur la machine (D277) : verrou « ia » entre processus
+VERROU_IA = "ia"
+ATTENTE_FOND_S = 20 * 60        # campagne, relevé, pipelines de l'interface : ils attendent leur tour
+ATTENTE_INTERFACE_S = 5         # page de l'interface : réponse rapide, IAOccupee au-delà
+MESSAGE_OCCUPEE = ("L'IA est occupée par un autre traitement (recherche de la nuit, relevé de la boîte ou autre "
+                   "page) : réessaie dans quelques minutes.")
+_attente = {"defaut": ATTENTE_FOND_S}
+_attente_fil = threading.local()
+_horloge_verrou, _dormir_verrou = time.monotonic, time.sleep      # pas remplacés par les tests qui figent time
+
+
+def definir_attente_par_defaut(secondes: float):
+    """Attente du verrou « ia » des fils de ce processus (l'application : ATTENTE_INTERFACE_S)."""
+    _attente["defaut"] = secondes
+
+
+class attente_verrou:
+    """with attente_verrou(s) : attente du verrou « ia » pour ce fil (un
+    pipeline lancé par l'interface attend comme un traitement de fond)."""
+    def __init__(self, secondes: float):
+        self.secondes, self._avant = secondes, None
+
+    def __enter__(self):
+        self._avant = getattr(_attente_fil, "secondes", None)
+        _attente_fil.secondes = self.secondes
+        return self
+
+    def __exit__(self, *exc):
+        _attente_fil.secondes = self._avant
+
+
+def en_fond(fonction):
+    """fonction lancée dans un fil de fond de l'application (pipeline) :
+    elle attend le verrou « ia » comme un traitement de fond (D277)."""
+    def lancer(*a, **k):
+        with attente_verrou(ATTENTE_FOND_S):
+            return fonction(*a, **k)
+    return lancer
+
+
+def attente_actuelle() -> float:
+    s = getattr(_attente_fil, "secondes", None)
+    return _attente["defaut"] if s is None else s
+
+
+class _VerrouIA:
+    """Verrou du processus puis verrou « ia » de la machine, pour un appel,
+    dans une seule attente (attente_actuelle()) : au-delà, IAOccupee."""
+    def __init__(self):
+        self._v, self._fil = None, False
+
+    def __enter__(self):
+        from shared.verrous import Verrou
+        attente = attente_actuelle()
+        fin = _horloge_verrou() + attente
+        if not verrou.acquire(timeout=max(0.0, attente)):
+            raise IAOccupee(MESSAGE_OCCUPEE)
+        self._fil = True
+        try:
+            v, signale = Verrou(VERROU_IA), False
+            while not v.prendre(essais=1):
+                if _horloge_verrou() >= fin:
+                    raise IAOccupee(MESSAGE_OCCUPEE)
+                if not signale and attente >= 30:
+                    journaliser("  ⏳ IA occupée par un autre traitement : attente de son tour.")
+                    signale = True
+                _dormir_verrou(min(0.5, max(0.0, fin - _horloge_verrou())))
+        except BaseException:
+            verrou.release()
+            self._fil = False
+            raise
+        self._v = v
+        return self
+
+    def __exit__(self, *exc):
+        self._v.liberer()
+        self._v = None
+        verrou.release()
+        self._fil = False
+
+
 # Compteurs du dernier appel réussi de ce fil (D189) : prompt_eval_count et
 # eval_count d'Ollama (prompt_tokens et completion_tokens d'une API OpenAI),
 # num_ctx demandé. Ollama coupe sans prévenir un prompt plus long que num_ctx.
@@ -319,7 +410,7 @@ def schema_json(schema: type[BaseModel]) -> dict:
 def _envoyer(url: str, modele: str, corps: dict, facultatifs: dict) -> httpx.Response:
     """Un essai, sous le verrou commun. Un paramètre de sortie refusé :
     ErreurIABloquante explicite (aucun retrait silencieux)."""
-    with verrou:
+    with _VerrouIA():
         reponse = _poster(url, {**corps, **facultatifs}, _entetes(), ia_delai_s())
     refuse = _facultatif_refuse(reponse, facultatifs)
     if refuse:

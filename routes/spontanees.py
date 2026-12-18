@@ -21,6 +21,7 @@ from routes import commun
 from routes.commun import limite_appliquee, mode_requis, routeur_prive
 from shared import config
 from shared.erreurs import ErreurUtilisateur
+from shared.ia import en_fond
 from shared.modes import get_mode
 from shared.pipelines import SPONTANEES
 
@@ -207,7 +208,7 @@ def _lancer_spontanees(user_id: int, etape: str, message: str, debut_log: str,
         finally:
             commun.pipelines.terminer(SPONTANEES, user_id, etape=None)
 
-    threading.Thread(target=lancer, daemon=True).start()
+    threading.Thread(target=en_fond(lancer), daemon=True).start()   # attend l'IA comme un fond (D277)
     return {"status": "démarré"}
 
 

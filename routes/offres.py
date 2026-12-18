@@ -29,6 +29,7 @@ from routes.commun import OffreId, limite_appliquee, mode_requis, routeur_prive
 from shared import config
 from shared.liens import lien_http
 from shared.erreurs import ErreurUtilisateur, exiger_profil
+from shared.ia import en_fond
 from shared.modes import get_mode
 from shared.pipelines import ANALYSE, RECHERCHE, SPONTANEES
 
@@ -170,7 +171,7 @@ def api_recherche(request: Request, body: Recherche | None = None, user: User = 
         if termine and profil.get("analyse_auto"):
             analyse_automatique(user_id, mode)
 
-    threading.Thread(target=lancer, daemon=True).start()
+    threading.Thread(target=en_fond(lancer), daemon=True).start()   # attend l'IA comme un fond (D277)
     reponse = {"status": "démarré", "max_offres": max_offres}
     if "lba" in cfg_mode["sources"]:
         if avertissement := lba_ignoree_pour_profil(profil):
