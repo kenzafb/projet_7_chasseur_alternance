@@ -48,7 +48,7 @@ _FETCH_PERMIS = re.compile(r"^\((?:\s*(?:UID|FLAGS|INTERNALDATE|RFC822\.SIZE|BOD
 # Libellés Gmail : lus seulement par le nettoyage (D233), pour ne jamais
 # toucher un mail portant un libellé posé par l'utilisateur
 _FETCH_PERMIS_LIBELLES = re.compile(
-    r"^\((?:\s*(?:UID|FLAGS|INTERNALDATE|RFC822\.SIZE|X-GM-LABELS|BODY\.PEEK\[[^\]]*\](?:<\d+\.\d+>)?))+\s*\)$")
+    r"^\((?:\s*(?:UID|FLAGS|INTERNALDATE|RFC822\.SIZE|X-GM-LABELS|X-GM-THRID|BODY\.PEEK\[[^\]]*\](?:<\d+\.\d+>)?))+\s*\)$")
 
 
 class ErreurImap(Exception):
@@ -188,7 +188,8 @@ def analyser_fetch(entete: bytes) -> dict:
     drapeaux = _FLAGS.search(entete)
     libelles = re.search(r"X-GM-LABELS \(((?:[^()\"]|\"(?:[^\"\\\\]|\\\\.)*\")*)\)", texte)
     date_interne = _DATE_INTERNE.search(entete)
-    return {"drapeaux": frozenset(drapeaux.group(1).decode("ascii", "replace").split()) if drapeaux else frozenset(),
+    fil = re.search(r"X-GM-THRID (\d+)", texte)
+    return {"fil": format(int(fil.group(1)), "x") if fil else "", "drapeaux": frozenset(drapeaux.group(1).decode("ascii", "replace").split()) if drapeaux else frozenset(),
             "libelles": _liste_entre_parentheses(libelles.group(1)) if libelles else [],
             "date_interne": _date_interne(date_interne.group(1).decode()) if date_interne else None}
 
@@ -353,13 +354,14 @@ class Lecture(_Base):
         return out
 
     def drapeaux_et_libelles(self, uids: list[int]) -> dict[int, dict]:
-        """{uid: {"drapeaux", "libelles", "date_interne"}} : FETCH FLAGS,
-        X-GM-LABELS et INTERNALDATE (ne change rien). Connexion ouverte
+        """{uid: {"drapeaux", "libelles", "date_interne", "fil"}} : FETCH FLAGS,
+        X-GM-LABELS, INTERNALDATE et X-GM-THRID (conversation, en hexadécimal
+        comme dans les liens de Gmail) ; ne change rien. Connexion ouverte
         avec libelles=True seulement."""
         if not self._libelles:
             raise CommandeInterdite("Libellés Gmail non demandés pour cette connexion.")
         out = {}
-        for ligne in self._fetch(uids, "(UID FLAGS INTERNALDATE X-GM-LABELS)") if uids else []:
+        for ligne in self._fetch(uids, "(UID FLAGS INTERNALDATE X-GM-LABELS X-GM-THRID)") if uids else []:
             entete = ligne[0] if isinstance(ligne, tuple) else ligne
             if isinstance(entete, bytes) and _uid(entete) is not None:
                 out[_uid(entete)] = analyser_fetch(entete)
