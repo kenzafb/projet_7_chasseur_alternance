@@ -83,7 +83,7 @@ def test_csv_du_mode_colonnes_et_valeurs(alice):
                                                                              "2026-11-10")
     assert g["Dernière réponse"] == "2026-11-20 10:30"                            # heure de Paris
     assert g["Catégorie de la réponse"] == "demande d'informations"
-    assert g["Action à faire"] == ("répondre à la demande (brouillon prêt) ; site carrières : https://gamma.fr/jobs ; "
+    assert g["Action à faire"] == ("Répondre : brouillon prêt dans Gmail ; "                 # une action (D280)
                                    "relance proposée, à valider dans Candidatures (« À traiter »)")
     assert g["Relance"] == "proposée le 2026-11-20"
     d = par["Delta"]

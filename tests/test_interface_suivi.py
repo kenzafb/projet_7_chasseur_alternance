@@ -276,7 +276,9 @@ def test_relever_et_appliquer_signale_ses_etapes(utilisateur, monkeypatch):
     from boite.lancement import relever_et_appliquer
     etapes = []
     relever_et_appliquer(uid, journal=lambda m: None, etape=etapes.append)
-    assert etapes == ["Lecture de la boîte (rien n'y est modifié)", "Relances proposées (brouillons, rien n'est envoyé)",
+    assert etapes == ["Lecture de la boîte (rien n'y est modifié)",
+                      "Actions faites dans Gmail (« Envoyés » en lecture seule)",
+                      "Relances proposées (brouillons, rien n'est envoyé)",
                       "Candidatures faites ailleurs (accusés, libellé « À rattacher »)"]
 
 

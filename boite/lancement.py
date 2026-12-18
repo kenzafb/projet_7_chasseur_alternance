@@ -42,11 +42,22 @@ def relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia:
                        maintenant=maintenant)
     decisions = resultat["decisions"]
     sortie = {"decisions": decisions, "bilan": None, "sauvegarde": None, "relances": [],
-              "alertes": resultat["alertes"], "rangement": None, "brouillons": None, "externes": None}
+              "alertes": resultat["alertes"], "rangement": None, "brouillons": None, "externes": None,
+              "constat": None}
     if decisions:
         etape(f"Sauvegarde de la base, puis écriture de {len(decisions)} mail(s) rattaché(s)")
         sortie["sauvegarde"] = sauvegarder_base()
         sortie["bilan"] = boite_db.appliquer(user_id, decisions)
+    etape("Actions faites dans Gmail (« Envoyés » en lecture seule)")
+    try:                                   # constat des actions (D280) : jamais bloquant
+        from boite.a_faire import constater
+        from boite.imap import Lecture
+        from database.dates import maintenant_utc
+        from shared.compte_envoi import _compte_complet
+        with Lecture(_compte_complet(user_id), fabrique) as lecture:
+            sortie["constat"] = constater(user_id, lecture, maintenant or maintenant_utc(), journal=journal)
+    except Exception as e:
+        sortie["alertes"].append(f"Actions non constatées ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")
     etape("Relances proposées (brouillons, rien n'est envoyé)")
     sortie["relances"] = relances.proposer(user_id, maintenant=maintenant, avec_ia=avec_ia, journal=journal)
     if config.brouillons_gmail_actifs():   # brouillons de réponse dans Gmail (D267) : jamais bloquant
