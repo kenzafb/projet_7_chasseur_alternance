@@ -72,3 +72,19 @@ def ajouter_emails_contactes(user_id: int, mode: str, adresses) -> int:
         return n
     finally:
         db.close()
+
+
+def retirer_emails_contactes(user_id: int, mode: str, adresses) -> int:
+    """Retire des adresses de la déduplication du mode : celles d'un mail qui
+    n'est pas parti, remis dans la file (D279). Retourne le nombre retiré."""
+    adresses = sorted({normaliser_email(a) for a in adresses} - {""})
+    if not adresses:
+        return 0
+    db = SessionLocal()
+    try:
+        n = (db.query(EmailContacte).filter(EmailContacte.user_id == user_id, EmailContacte.mode == mode,
+                                            EmailContacte.email.in_(adresses)).delete(synchronize_session=False))
+        db.commit()
+        return n
+    finally:
+        db.close()

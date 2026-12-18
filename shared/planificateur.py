@@ -138,7 +138,8 @@ class Planificateur:
     evenements(user_id, journal). arreter() depuis un signal."""
 
     def __init__(self, *, demarrer=None, horloge=_maintenant, journal=None, comptes=comptes_configures,
-                 base_prete=base_a_jour, attendre=None, programmation=None, evenements=_evenements, matin=None):
+                 base_prete=base_a_jour, attendre=None, programmation=None, evenements=_evenements, matin=None,
+                 verification=None):
         self.demarrer = demarrer or self._demarrer_processus
         self.horloge = horloge
         self.journal = journal or self._journal
@@ -152,6 +153,10 @@ class Planificateur:
         self.programmation = programmation
         self.evenements = evenements
         self.matin = matin or _matin
+        if verification is None:
+            from shared.incertains import Verification
+            verification = Verification(journal=self.journal)
+        self.verification = verification         # mails qui ont pu partir (D279)
         self.file: deque[Traitement] = deque()
         self.en_cours: Traitement | None = None
         self.prochain_releve: datetime | None = None
@@ -320,6 +325,10 @@ class Planificateur:
         self._lancer_suivant(maintenant)
         if self.programmes:
             self.programmation.avancer(maintenant, frozenset(occupes))
+        try:
+            self.verification.tour(maintenant, self.comptes())
+        except Exception as e:      # jamais d'arrêt du planificateur pour un contrôle
+            self.journal(f"Mails qui ont pu partir : {type(e).__name__} : {e}")
 
     def boucle(self, tours: int | None = None):
         """Un tour par minute jusqu'à arreter() (ou `tours` tours, pour les tests)."""

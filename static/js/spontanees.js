@@ -492,6 +492,39 @@ async function rendreJourProgramme() {
   });
 }
 
+/* Mails qui ont pu partir pendant une coupure (D279) : « Il est parti » ou
+   « Renvoyer » ; sinon le planificateur les cherche dans les messages envoyés */
+let incertainsBranche = false;
+async function rendreIncertains() {
+  const bloc = document.querySelector("[data-incertains]");
+  if (!bloc) return;
+  let d;
+  try { d = await api.incertains(); } catch (_) { bloc.hidden = true; return; }
+  const liste = d.incertains || [];
+  bloc.hidden = !liste.length;
+  bloc.querySelector("[data-incertains-liste]").innerHTML = liste.map(i => `<li class="incertains__ligne">
+      <span><strong>${esc(i.nom)}</strong> · ${esc(i.le)}${i.essai ? " · essai" : ""}${i.controle ? "" : " · à vérifier toi-même"}</span>
+      <span class="incertains__boutons">
+        <button type="button" class="btn btn--ghost" data-incertain-parti="${i.entreprise_id}">Il est parti</button>
+        <button type="button" class="btn btn--ghost" data-incertain-renvoyer="${i.entreprise_id}">Renvoyer</button>
+      </span></li>`).join("");
+  if (incertainsBranche) return;
+  incertainsBranche = true;
+  bloc.addEventListener("click", async e => {
+    const parti = e.target.closest("[data-incertain-parti]");
+    const renvoyer = e.target.closest("[data-incertain-renvoyer]");
+    if (!parti && !renvoyer) return;
+    if (renvoyer && !confirm("Le remettre dans la file ? Vérifie d'abord dans tes messages envoyés : "
+      + "s'il y est déjà, l'entreprise le recevrait deux fois.")) return;
+    try {
+      if (parti) await api.incertainParti(parseInt(parti.dataset.incertainParti, 10));
+      else await api.incertainRenvoyer(parseInt(renvoyer.dataset.incertainRenvoyer, 10));
+    } catch (err) { alert(err.message); }
+    rendreIncertains();
+    rendreJourProgramme();
+  });
+}
+
 /* « Envoyer la sélection » : seulement les entreprises cochées, à l'adresse montrée */
 async function envoyerSelection() {
   const ids = [...selection];
@@ -562,6 +595,7 @@ export const Spontanees = {
     }
     rendreCampagne();
     rendreJourProgramme();
+    rendreIncertains();
     if (!this._brancheSelection) {
       const liste = document.querySelector('[data-list="spontanees"]');
       liste?.addEventListener("change", e => {
