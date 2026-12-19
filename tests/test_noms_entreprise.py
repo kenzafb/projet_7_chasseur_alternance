@@ -174,3 +174,36 @@ def test_brouillon_de_l_ia_refait_quand_il_est_propose(suivi):  # noqa: F811
         rel = db.get(Relance, n["id"])
         assert "WEBALLWIN" not in rel.brouillon.upper() and "CONTENT" not in rel.brouillon.upper()
         assert rel.brouillon.startswith("Bonjour,") and rel.brouillon_note == ""
+
+
+def test_script_contactees_ou_pretes_seulement_au_rythme_de_sirene(utilisateur, monkeypatch, capsys):
+    """D288 : --contactees ne demande l'historique que des entreprises
+    contactées (un envoi) ou prêtes à envoyer ; une requête toutes les 2 s
+    (30 par minute) ; lecture seule sans --appliquer."""
+    import scripts.anciens_noms as script
+    from database.entreprises_db import ajouter_entreprises
+    from spontanees import envoi, parametres_sirene as P, recuperation
+    _, uid = utilisateur("a@test.fr")
+    contactee, _ = entreprise(uid, "WEBALLWIN", ["rh@cs.fr"])
+    ajouter_entreprises(uid, [{"siret": f"S{i}", "nom": "GROUPE", "nom_commercial": f"MARQUE{i}"} for i in (1, 2)],
+                        mode="stage")
+    with SessionLocal() as db:
+        ids = {e.nom_commercial: e.id for e in db.query(Entreprise)}
+        for e in db.query(Entreprise):
+            e.siren = {"WEBALLWIN": "503916033", "MARQUE1": "111111111", "MARQUE2": "222222222"}[e.nom_commercial]
+            e.extra = {**(e.extra or {}), "nom": "CONTENT SQUARE" if e.id == contactee else "GROUPE"}
+        db.commit()
+    monkeypatch.setattr(envoi, "pretes", lambda u, m: [{"id": ids["MARQUE1"]}] if m == "stage" else [])
+    monkeypatch.setattr(recuperation, "_cle", lambda: "cle")
+    demandes, pauses = [], []
+    monkeypatch.setattr(N, "anciens_noms_sirene",
+                        lambda siren, cle: demandes.append(siren) or (["WEBALLWIN"] if siren == "503916033" else []))
+    monkeypatch.setattr(script.time, "sleep", pauses.append)
+    assert script.main(["--contactees"]) == 0
+    assert sorted(demandes) == ["111111111", "503916033"] and pauses == [2.0]     # MARQUE2 : ni contactée ni prête
+    sortie = capsys.readouterr().out
+    assert "WEBALLWIN → CONTENT SQUARE" in sortie and "MARQUE1 (raison sociale GROUPE)" in sortie
+    assert "contactées ou prêtes" in sortie and "Lecture seule" in sortie
+    assert P.REQUETES_PAR_MINUTE == 30 and P.PAUSE_UNE_A_UNE_S == 2
+    with SessionLocal() as db:
+        assert all("anciens_noms" not in (e.extra or {}) for e in db.query(Entreprise))   # rien d'écrit

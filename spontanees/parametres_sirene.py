@@ -81,3 +81,7 @@ DEPARTEMENTS_PAR_REQUETE = 8
 PAR_PAGE = 1000          # résultats par page
 PAUSE_S = 0.5            # entre deux requêtes
 ATTENTE_429_S = 10       # quota dépassé : pause puis nouvelle tentative
+# Limite de l'API Sirene : 30 requêtes par minute et par clé. Les requêtes une
+# à une (historique d'un SIREN, D285) restent dessous : une toutes les 2 s (D288)
+REQUETES_PAR_MINUTE = 30
+PAUSE_UNE_A_UNE_S = 60 / REQUETES_PAR_MINUTE
