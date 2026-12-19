@@ -122,7 +122,10 @@ def mails_rattaches(user_id: int) -> list[dict]:
         deja = {x.message_id: {"libelle": x.libelle, "etat": x.etat, "archive": x.archive}
                 for x in db.query(LibelleGmail).filter_by(user_id=user_id)}
         envois = db.query(Envoi).filter_by(user_id=user_id).all()
-        contactees = {}                 # adresses écrites, par entreprise : critère « adresse » (D280)
+        # Adresses écrites : critère « adresse » (D280) ; celles d'un envoi, et toutes celles notées contactées
+        from database.models import EmailContacte
+        toutes = {(x or "").strip().lower() for (x,) in db.query(EmailContacte.email).filter_by(user_id=user_id)}
+        contactees = {}
         for e in envois:
             contactees.setdefault(e.entreprise_id, set()).update(a.lower() for a in e.destinataires or [])
         reponses = db.query(ReponseMail).filter_by(user_id=user_id).all()
@@ -134,7 +137,7 @@ def mails_rattaches(user_id: int) -> list[dict]:
                for e in envois]
         out += [{"message_id": r.message_id, "date": r.recu_le, "entreprise": noms.get(r.entreprise_id, ""),
                  "mode": r.mode, "sens": r.type, "libelle": libelle_vise(r.mode, a_faire.ouverte(r)),
-                 "reponse_id": r.id, "fort": lien_fort(r, contactees.get(r.entreprise_id, set()))}
+                 "reponse_id": r.id, "fort": lien_fort(r, contactees.get(r.entreprise_id, set()) | toutes)}
                 for r in reponses]
         for m in out:
             m["deja"] = deja.get(m["message_id"])
@@ -145,11 +148,14 @@ def mails_rattaches(user_id: int) -> list[dict]:
 
 def lien_fort(r, adresses: set[str]) -> bool:
     """Réponse rattachée par le fil (Message-ID d'un envoi cité) ou venue
-    d'une adresse écrite. Sinon (domaine contacté et vocabulaire de
+    d'une adresse écrite (bounce : qui vise une adresse écrite). Sinon (domaine contacté et vocabulaire de
     candidature seulement), l'application ne la sort jamais de la boîte de
     réception (D280). La conversation Gmail d'un envoi compte aussi
     (planifier)."""
-    return r.envoi_id is not None or (r.expediteur or "").strip().lower() in adresses
+    if r.envoi_id is not None:
+        return True
+    de = (r.adresse if r.type == "bounce" else r.expediteur) or ""     # bounce : l'adresse visée
+    return de.strip().lower() in adresses
 
 
 def noter(user_id: int, lignes: list[dict]):

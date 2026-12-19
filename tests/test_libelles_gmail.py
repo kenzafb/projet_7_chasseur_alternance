@@ -605,3 +605,23 @@ def test_passage_coupe_dit_ce_qui_est_fait_et_reprend(monde, capsys):
     assert "revenu(s) dedans" in out
     _d_accord(monde)
     assert libelles_de(s, monde.refus) == [REFUS]
+
+
+def test_adresse_notee_contactee_compte_comme_adresse_ecrite(monde):
+    """Une adresse notée contactée (donnée par un mail, écrite à la main) est un lien fort : le mail peut sortir."""
+    from database.dedup_db import ajouter_emails_contactes
+    s = monde.serveur
+    ajouter_emails_contactes(monde.uid, "stage", ["paul@gamma.fr"])
+    u = s.ajouter(mail("Paul <paul@gamma.fr>", "Votre candidature de stage", "nous ne donnerons pas suite"),
+                  libelles=[INBOX])
+    boite_db.appliquer(monde.uid, faire(monde.uid, s)["decisions"])
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert libelles_de(s, u) == [REFUS]
+
+
+def test_bounce_lien_fort_par_l_adresse_visee():
+    from types import SimpleNamespace as N
+    assert L.lien_fort(N(envoi_id=None, type="bounce", adresse="RH@gamma.fr", expediteur="mailer-daemon@x.com"),
+                       {"rh@gamma.fr"})
+    assert not L.lien_fort(N(envoi_id=None, type="humaine", adresse="", expediteur="paul@gamma.fr"), {"rh@gamma.fr"})
+    assert L.lien_fort(N(envoi_id=3, type="humaine", adresse="", expediteur="paul@gamma.fr"), set())
