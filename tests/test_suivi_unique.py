@@ -97,8 +97,10 @@ def test_etapes_relancee_et_acceptee(alice):
             r = client.post("/api/suivi/statut", json={"type": type_, "id": ident, "statut": statut})
             assert r.json() == {"ok": True}, (type_, statut)
             lu = next(l for l in client.get("/api/suivi").json() if l["id"] == ident)["statut"]
-            # « envoye » : une spontanée ancienne s'affiche à relancer (jours ouvrés de l'envoi programmé)
-            assert lu == statut or (type_, statut, lu) == ("spontanee", "envoye", "a_relancer"), (type_, statut, lu)
+            # « envoye » : une spontanée ancienne s'affiche à relancer (jours ouvrés de l'envoi programmé) ;
+            # une offre relancée se lit « envoye » (D283 : affichage seul, la valeur en base est gardée)
+            assert lu == statut or (type_, statut, lu) in (("spontanee", "envoye", "a_relancer"),
+                                                           ("offre", "relancee", "envoye")), (type_, statut, lu)
     # Adresse invalide : spontanées seulement
     assert client.post("/api/suivi/statut", json={"type": "offre", "id": "O1", "statut": "bounce"}).status_code == 404
     # Postuler à nouveau (changer la date) garde l'étape atteinte

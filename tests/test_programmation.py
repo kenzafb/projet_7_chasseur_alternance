@@ -791,8 +791,9 @@ def test_a_programmer_une_par_entreprise_jamais_apres_une_reponse(utilisateur):
     from database.models import Relance, ReponseMail
     from tests.test_boite import entreprise
     _, uid = utilisateur("a@test.fr")
-    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"])
-    autre, _ = entreprise(uid, "Gamma", ["rh@gamma.fr"])
+    from tests.test_boite_suivi import IL_Y_A_20J                    # D283 : délai de relance passé
+    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"], quand=IL_Y_A_20J)
+    autre, _ = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
     with SessionLocal() as db:
         for e, dest in ((eid, "rh@delta.fr"), (autre, "rh@gamma.fr")):
             db.add(Relance(user_id=uid, entreprise_id=e, mode="stage", destinataire=dest, objet="Relance",
@@ -809,7 +810,8 @@ def _relance_en_base(uid):
     from database.connexion import SessionLocal
     from database.models import Relance
     from tests.test_boite import entreprise
-    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"])
+    from tests.test_boite_suivi import IL_Y_A_20J                    # D283 : délai de relance passé
+    eid, _ = entreprise(uid, "Delta", ["rh@delta.fr"], quand=IL_Y_A_20J)
     with SessionLocal() as db:
         rel = Relance(user_id=uid, entreprise_id=eid, mode="stage", destinataire="rh@delta.fr", objet="Relance",
                       brouillon="Bonjour, je me permets de revenir vers vous.", etat="proposee")
