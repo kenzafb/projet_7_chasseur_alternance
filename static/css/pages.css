@@ -30,8 +30,6 @@
 .profil-intro__txt:empty { display: none; }
 /* Import d'un CV (D255) */
 .import-cv { margin-top: 10px; }
-.import-cv > summary { display: inline-flex; list-style: none; cursor: pointer; }
-.import-cv > summary::-webkit-details-marker { display: none; }
 .import-cv__corps { margin-top: 10px; padding: 14px; border: 1px solid var(--bordure); border-radius: 10px; }
 .import-cv__choix, .import-cv__radios, .import-cv__actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
 .import-cv__statut:empty { display: none; }
@@ -51,15 +49,6 @@
   box-shadow: none;
 }
 .profil-card__head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 20px; }
-.profil-card__num {
-  font-family: var(--police);
-  font-size: 13px;
-  color: var(--accent);
-  background: var(--accent-doux);
-  border-radius: var(--r-champ);
-  padding: 4px 9px;
-  flex-shrink: 0;
-}
 .profil-card__title { font-family: var(--police); font-size: 17px; }
 .profil-card__sub { font-size: 12.5px; color: var(--texte-2); margin-top: 2px; }
 
@@ -71,7 +60,6 @@
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field--full { grid-column: 1 / -1; }
 .field__label { font-size: 14px; font-weight: 600; color: var(--texte); }
-.field__facultatif { font-weight: 400; color: var(--texte-2); }
 .field__input, .field__area {
   font-family: var(--police);
   font-size: 15px;
@@ -277,7 +265,6 @@
 /* ── Copie de profil depuis un autre mode (D119) ─────────────────────────── */
 .profil-intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .profil-intro__txt { flex: 1 1 320px; }
-.profil-intro__copie { flex: 0 0 auto; }
 .copie__garde { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 8px 12px; border-radius: var(--r-champ); background: var(--attention-fond); border: 1px solid var(--attention);
   font-size: 13px; }
