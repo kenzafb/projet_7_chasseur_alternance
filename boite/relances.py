@@ -26,6 +26,7 @@ l'envoi programmé (envoyer_programmee, relance cochée dans la liste du jour,
 D280), jamais par le relevé ni la campagne ; plus d'envoi depuis le suivi (D282).
 """
 
+import re
 from datetime import datetime
 
 from database.connexion import SessionLocal
@@ -172,51 +173,77 @@ Bonjour,
 
 Je me permets de revenir vers vous au sujet de ma candidature spontanée pour {demande}, envoyée le {envoi}.
 
-Elle est toujours d'actualité. Je reste à votre disposition pour un échange et peux vous renvoyer mon CV si besoin.
+Ma recherche est toujours en cours et votre entreprise m'intéresse. Vous trouverez à nouveau mon CV en pièce jointe.
+
+Je reste disponible pour un échange.
 
 Cordialement,
 """,
     regle.ETUDE: """\
 Bonjour,
 
-Merci encore pour votre réponse au sujet de ma candidature spontanée pour {demande}. Je me permets de revenir vers vous pour savoir si son étude a pu avancer.
+Merci pour votre réponse au sujet de ma candidature pour {demande}.
 
-Je reste à votre disposition pour tout renseignement complémentaire.
+Avez-vous pu avancer sur votre décision ? Je suis toujours disponible et peux vous transmettre tout document utile.
 
 Cordialement,
 """,
     regle.PLUS_TARD: """\
 Bonjour,
 
-Vous m'aviez proposé de revenir vers vous plus tard au sujet de ma candidature spontanée pour {demande}. Je me permets donc de le faire : elle est toujours d'actualité.
+Vous m'aviez proposé de vous recontacter à cette période au sujet de ma candidature pour {demande}.
 
-Une place serait-elle possible aujourd'hui ? Je reste à votre disposition pour un échange.
+Ma recherche est toujours en cours. Auriez-vous désormais une possibilité ? Vous trouverez à nouveau mon CV en pièce jointe.
 
 Cordialement,
 """,
 }
-DEMANDE = {"stage": "un stage de {duree_semaines} semaines, du {date_debut} au {date_fin}",
-           "alternance": "un contrat en alternance", "job": "un emploi"}
+DEMANDE = {"alternance": "un contrat en alternance", "job": "un emploi"}
+
+
+def demande_du_mode(mode: str, profil: dict) -> str:
+    """[recherche] des textes (D288) : « un stage du 8 février au 18 avril
+    2027 » (les dates du profil, comme l'objet des candidatures ; sans durée
+    calculée), « un contrat en alternance », « un emploi ». Stage sans dates
+    lisibles : « un stage », plutôt qu'un trou dans le texte."""
+    from shared.stage import MOIS, date_en_lettres, lire_date
+    if mode != "stage":
+        return DEMANDE.get(mode, "un emploi")
+    try:
+        debut, fin = lire_date(profil.get("date_debut")), lire_date(profil.get("date_fin"))
+    except ErreurUtilisateur:
+        debut = fin = None
+    if not (debut and fin):
+        return "un stage"
+    jour = "1er" if debut.day == 1 else str(debut.day)
+    debut_txt = f"{jour} {MOIS[debut.month - 1]}" if debut.year == fin.year else date_en_lettres(debut)
+    return f"un stage du {debut_txt} au {date_en_lettres(fin)}"
 
 
 def texte_relance(cas: str, mode: str, profil: dict, envoye_le: datetime | None) -> str:
-    """Texte fixe du cas (D285), rempli avec le profil du mode et signé comme
-    le mail de candidature (prénom et nom, téléphone, email). Sans les dates
-    du stage dans le profil : « un stage », plutôt qu'un trou dans le texte."""
-    from shared.balises_mail import remplir
+    """Texte fixe du cas (D285, définitif D288), rempli avec le profil du
+    mode et signé comme le mail de candidature (prénom et nom, téléphone, email)."""
     from shared.stage import date_en_lettres
     from shared.typographie import typographier
     envoi = date_en_lettres(envoye_le.astimezone(fuseau_affichage()).date()) if envoye_le else ""
     trame = TEXTES.get(cas, TEXTES[regle.SILENCE])
     if not envoi:
         trame = trame.replace(", envoyée le {envoi}", "")
-    try:
-        demande = remplir(DEMANDE.get(mode, "un emploi"), profil, mode)
-    except ErreurUtilisateur:
-        demande = "un stage" if mode == "stage" else "un emploi"
     nom = f"{profil.get('prenom') or ''} {profil.get('nom') or ''}".strip()
     signature = [x for x in (nom, (profil.get("telephone") or "").strip(), (profil.get("email") or "").strip()) if x]
-    return typographier(trame.replace("{demande}", demande).replace("{envoi}", envoi) + "\n".join(signature))
+    return typographier(trame.replace("{demande}", demande_du_mode(mode, profil)).replace("{envoi}", envoi)
+                        + "\n".join(signature))
+
+
+_CV = re.compile(r"(?<![a-z])cv(?![a-z])", re.IGNORECASE)
+
+
+def cv_du_mode(profil: dict) -> list[tuple[str, bytes]]:
+    """Le CV joint à la relance (D288) : la pièce jointe du profil du mode
+    dont le nom contient « CV » (le premier), lue sur le disque ; [] sinon."""
+    from spontanees.envoi import charger_pieces_jointes
+    cv = [pj for pj in profil.get("pieces_jointes") or [] if _CV.search(str(pj.get("nom") or pj.get("fichier") or ""))]
+    return charger_pieces_jointes(cv[:1], log_fn=lambda m: None)
 
 
 def objet_relance(profil: dict, mode: str) -> str:
@@ -390,12 +417,19 @@ def envoyer(user_id: int, relance_id: int, texte: str) -> dict:
     if raison := verifier_dns(user_id, [destinataire], noter=not test, log=lambda m: None).get(destinataire):
         from shared.verif_mx import libelle
         raise ErreurUtilisateur(f"Relance annulée : {destinataire}, {libelle(raison)}.")   # DNS, D252
+    # CV du mode joint (D288) ; le texte l'annonce : sans CV dans le profil, rien ne part
+    from database.profil_db import lire_profil
+    pieces = cv_du_mode(lire_profil(user_id, mode=mode))
+    if not pieces and "pièce jointe" in texte:
+        raise ErreurUtilisateur("Relance non envoyée : aucun CV dans les pièces jointes du profil "
+                                f"{mode} (un fichier dont le nom contient « CV »).")
     vers = [compte["adresse"]] if test else [destinataire]
     jour = reserver_envoi(user_id, config.PLAFOND_ENVOIS_JOUR)
     if jour is None:
         raise PlafondAtteint("Plafond de mails du jour atteint : relance à envoyer demain.")
-    message = smtp.construire_message(compte, vers, objet_test(objet, [destinataire]) if test else objet, texte)
-    if cite:   # dans le fil de la candidature
+    message = smtp.construire_message(compte, vers, objet_test(objet, [destinataire]) if test else objet, texte,
+                                      pieces)
+    if cite:   # dans le fil de la candidature : son Message-ID, et l'objet « Re: » du sien
         message["In-Reply-To"] = message["References"] = cite
     try:
         smtp.envoyer_message(compte, message, vers)

@@ -138,7 +138,9 @@ def mails_rattaches(user_id: int) -> list[dict]:
                for e in envois]
         out += [{"message_id": r.message_id, "date": r.recu_le, "entreprise": noms.get(r.entreprise_id, ""),
                  "mode": r.mode, "sens": r.type, "libelle": libelle_vise(r.mode, a_faire.ouverte(r)),
-                 "reponse_id": r.id, "fort": lien_fort(r, contactees.get(r.entreprise_id, set()) | toutes)}
+                 "reponse_id": r.id, "fort": lien_fort(r, contactees.get(r.entreprise_id, set()) | toutes),
+                 # « Annuler » après « J'ai postulé » (D288) : à remettre où il était
+                 "remettre_demande": bool((a_faire.action(r) or {}).get(a_faire.REMETTRE))}
                 for r in reponses]
         for m in out:
             m["deja"] = deja.get(m["message_id"])
@@ -333,7 +335,12 @@ def changement(m: dict, infos: dict) -> dict:
     sortie = {"etat": "range", "fermer": "", "remettre": False, "a_choisir": False}
     dans_reception = BOITE_DE_RECEPTION in actuels
     laisser = False
-    if (vise == A_FAIRE_LIBELLE and A_FAIRE_LIBELLE not in actuels and m.get("reponse_id")
+    if (vise == A_FAIRE_LIBELLE and m.get("remettre_demande") and not dans_reception and deja.get("archive")
+            and m.get("reponse_id")):
+        # « Annuler » après « J'ai postulé » (D288) : sorti par l'application, il revient dans la
+        # boîte de réception avec « À faire », exactement où il était avant le clic
+        sortie.update(remettre=True, etat=VU_EN_RECEPTION)
+    elif (vise == A_FAIRE_LIBELLE and A_FAIRE_LIBELLE not in actuels and m.get("reponse_id")
             and deja.get("libelle") == A_FAIRE_LIBELLE and deja.get("etat") in (VU_EN_RECEPTION, HORS_RECEPTION)):
         # « À faire » posé et noté par l'application, puis retiré : c'est la personne (l'application ne
         # le retire qu'une action déjà fermée, notée avant d'écrire). Fermée ; le mail reste où il est.
@@ -472,6 +479,8 @@ def appliquer(user_id: int, plan: dict, *, compte: dict | None = None, fabrique=
             sortie["ranges"] += 1
             sortie["archives"] += archive
             sortie["remis"] += remis
+            if remis and m.get("remettre_demande") and m.get("reponse_id"):
+                boite_db.remis_en_reception(user_id, m["reponse_id"])
         noter(user_id, lignes)
 
     if changements:

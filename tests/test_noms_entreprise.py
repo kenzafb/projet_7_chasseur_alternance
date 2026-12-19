@@ -120,24 +120,36 @@ def test_suivi_montre_le_nom_actuel_et_garde_l_ancien(suivi):  # noqa: F811
 
 
 PROFIL = {"prenom": "Alice", "nom": "Martin", "telephone": "06 00 00 00 00", "email": "alice@exemple.fr",
-          "date_debut": "2027-04-06", "date_fin": "2027-06-12"}
+          "date_debut": "2027-02-08", "date_fin": "2027-04-18"}
+SIGNATURE = "\n\nCordialement,\nAlice Martin\n06 00 00 00 00\nalice@exemple.fr"
+ATTENDUS = {   # textes définitifs (D288), au mot près
+    R.SILENCE: "Bonjour,\n\nJe me permets de revenir vers vous au sujet de ma candidature spontanée pour "
+               "{demande}, envoyée le 1er décembre 2026.\n\nMa recherche est toujours en cours et votre entreprise "
+               "m'intéresse. Vous trouverez à nouveau mon CV en pièce jointe.\n\nJe reste disponible pour un échange.",
+    R.ETUDE: "Bonjour,\n\nMerci pour votre réponse au sujet de ma candidature pour {demande}.\n\nAvez-vous pu avancer "
+             "sur votre décision ? Je suis toujours disponible et peux vous transmettre tout document utile.",
+    R.PLUS_TARD: "Bonjour,\n\nVous m'aviez proposé de vous recontacter à cette période au sujet de ma candidature "
+                 "pour {demande}.\n\nMa recherche est toujours en cours. Auriez-vous désormais une possibilité ? "
+                 "Vous trouverez à nouveau mon CV en pièce jointe.",
+}
 
 
-@pytest.mark.parametrize("cas, phrase", [
-    (R.SILENCE, "Je me permets de revenir vers vous au sujet de ma candidature spontanée pour"),
-    (R.ETUDE, "Merci encore pour votre réponse"),
-    (R.PLUS_TARD, "Vous m'aviez proposé de revenir vers vous plus tard"),
-])
-def test_trois_textes_fixes(cas, phrase):
+def _lu(texte):
+    return texte.replace("\u202f", " ").replace("\u00a0", " ").replace("’", "'")
+
+
+@pytest.mark.parametrize("cas", [R.SILENCE, R.ETUDE, R.PLUS_TARD])
+def test_trois_textes_fixes(cas):
     envoye = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
-    stage = relances.texte_relance(cas, "stage", PROFIL, envoye)
-    lu = stage.replace(" ", " ").replace("’", "'")
-    assert lu.startswith("Bonjour,") and phrase in lu and lu.rstrip().endswith("alice@exemple.fr")
-    assert "un stage de 10 semaines, du 6 avril 2027 au 12 juin 2027" in lu
-    assert "un contrat en alternance" in relances.texte_relance(cas, "alternance", PROFIL, envoye)
-    assert "un emploi" in relances.texte_relance(cas, "job", PROFIL, envoye)
-    assert ("envoyée le 1er décembre 2026" in lu) is (cas == R.SILENCE)
-    assert "{" not in stage and len(stage.split()) < 90                 # court, sans balise restée
+    for mode, demande in (("stage", "un stage du 8 février au 18 avril 2027"),
+                          ("alternance", "un contrat en alternance"), ("job", "un emploi")):
+        texte = _lu(relances.texte_relance(cas, mode, PROFIL, envoye))
+        assert texte == ATTENDUS[cas].replace("{demande}", demande) + SIGNATURE, (cas, mode)
+
+
+def test_stage_sur_deux_annees():
+    texte = relances.texte_relance(R.ETUDE, "stage", {**PROFIL, "date_debut": "2026-12-14"}, None)
+    assert "un stage du 14 décembre 2026 au 18 avril 2027." in _lu(texte)
 
 
 def test_stage_sans_dates_dans_le_profil():

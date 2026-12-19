@@ -625,3 +625,50 @@ def test_bounce_lien_fort_par_l_adresse_visee():
                        {"rh@gamma.fr"})
     assert not L.lien_fort(N(envoi_id=None, type="humaine", adresse="", expediteur="paul@gamma.fr"), {"rh@gamma.fr"})
     assert L.lien_fort(N(envoi_id=3, type="humaine", adresse="", expediteur="paul@gamma.fr"), set())
+
+
+def test_annuler_apres_j_ai_postule_remet_le_mail_ou_il_etait(monde):
+    """D288 : « J'ai postulé » range le mail (libellé du mode, hors de la boîte
+    de réception) ; « Annuler » le remet exactement où il était : boîte de
+    réception et « À faire ». La demande s'efface une fois faite."""
+    from boite import a_faire
+    s = monde.serveur
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).one()
+        r.actions = [a_faire.nouvelle("postuler", "https://jobs.gamma.fr", r.message_id, r.recu_le)]
+        db.commit()
+        rid = r.id
+
+    def ranger():
+        return L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique, seulement_a_faire=True),
+                           fabrique=s.fabrique)
+    ranger()
+    assert libelles_de(s, monde.refus) == [INBOX, A_FAIRE]            # avant le clic
+    assert boite_db.postule(monde.uid, rid, maintenant_utc())
+    ranger()
+    assert libelles_de(s, monde.refus) == [REFUS]                     # rangé sous le mode, sorti de la boîte
+    assert boite_db.annuler_postule(monde.uid, rid)
+    assert _action(monde.uid)["etat"] == "ouverte" and _action(monde.uid)[a_faire.REMETTRE]
+    r = ranger()
+    assert r["remis"] == 1 and sorted(libelles_de(s, monde.refus)) == sorted([INBOX, A_FAIRE])
+    assert a_faire.REMETTRE not in _action(monde.uid)                 # fait : demande effacée
+    assert ranger()["ranges"] == 0                                    # rien de plus au relevé suivant
+    assert sorted(libelles_de(s, monde.refus)) == sorted([INBOX, A_FAIRE])
+    # Archivé ensuite par la personne : c'est son geste, l'action se ferme comme avant
+    m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
+    m["libelles"].remove(INBOX)
+    assert ranger()["fermees"] == 1 and _action(monde.uid)["fermee_par"] == "archive"
+
+
+def test_annuler_avant_tout_rangement_rien_ne_bouge(monde):
+    from boite import a_faire
+    s = monde.serveur
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).one()
+        r.actions = [a_faire.nouvelle("postuler", "https://jobs.gamma.fr", r.message_id, r.recu_le)]
+        db.commit()
+        rid = r.id
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert boite_db.postule(monde.uid, rid, maintenant_utc()) and boite_db.annuler_postule(monde.uid, rid)
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique, seulement_a_faire=True), fabrique=s.fabrique)
+    assert libelles_de(s, monde.refus) == [INBOX, A_FAIRE] and _action(monde.uid)["etat"] == "ouverte"

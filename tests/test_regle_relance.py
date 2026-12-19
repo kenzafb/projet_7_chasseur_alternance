@@ -107,7 +107,7 @@ def test_a_l_etude_relancee_dix_jours_ouvres_apres_leur_reponse(suivi):  # noqa:
     (n,) = relances.proposer(uid, maintenant=plus_tard)
     with SessionLocal() as db:
         texte = db.get(Relance, n["id"]).brouillon
-    assert "Merci encore pour votre réponse" in texte and "Gamma" not in texte   # texte du cas (D285)
+    assert "Merci pour votre réponse" in texte and "Gamma" not in texte   # texte du cas (D285)
 
 
 def test_relance_redigee_avant_leur_reponse_refaite_pour_le_nouveau_cas(suivi):  # noqa: F811
