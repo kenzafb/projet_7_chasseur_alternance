@@ -71,7 +71,8 @@ def api_notifications(user: User = Depends(utilisateur_requis)):
     try:
         cle, indisponible = push.cle_vapid().publique, None
     except push.PushIndisponible as e:
-        cle, indisponible = None, str(e)
+        from shared.messages_serveur import NOTIFICATIONS_INDISPONIBLES, pour
+        cle, indisponible = None, pour(user, str(e), NOTIFICATIONS_INDISPONIBLES)
     coupes = set(user.notifications_coupees or [])
     db = SessionLocal()
     try:
@@ -131,7 +132,8 @@ async def api_notifications_essai(user: User = Depends(utilisateur_requis)):
     try:
         bilan = await run_in_threadpool(notifications.notifier, user.id, notification)
     except push.PushIndisponible as e:
-        raise ErreurUtilisateur(str(e)) from None
+        from shared.messages_serveur import NOTIFICATIONS_INDISPONIBLES, pour
+        raise ErreurUtilisateur(pour(user, str(e), NOTIFICATIONS_INDISPONIBLES)) from None
     if not bilan.envoyees and not bilan.echecs and not bilan.retires:
         raise ErreurUtilisateur("Aucun appareil abonné : active d'abord les notifications sur cet appareil.")
     return {"envoyees": bilan.envoyees, "echecs": bilan.echecs, "retires": bilan.retires}

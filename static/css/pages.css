@@ -639,6 +639,13 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
   .suivi-detail__plus > summary, .suivi-plus > summary { min-height: 44px; display: flex; align-items: center; }
 }
 
+/* ════════════ PARAMÈTRES : quatre groupes (D286) ════════════ */
+.parametres-groupe { display: flex; flex-direction: column; gap: 16px; margin-bottom: 28px; }
+.parametres-groupe__titre { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.parametres-avance > summary { color: var(--texte); }
+.parametres-avance > summary .parametres-groupe__titre { display: inline; }
+.parametres-avance > .replie__corps { gap: 16px; }
+
 /* ════════════ Replié : même flèche que Candidatures (D286) ════════════ */
 details.replie > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px;
   width: max-content; max-width: 100%; font-size: 14px; font-weight: 600; color: var(--texte-3); }

@@ -119,8 +119,9 @@ def api_compte_email(body: dict = Body(...), user: User = Depends(utilisateur_re
 # mot_de_passe_configure et verifie_le.
 @router.get("/api/compte_envoi")
 def api_compte_envoi(user: User = Depends(utilisateur_requis)):
+    from shared.messages_serveur import ENVOI_INDISPONIBLE, pour
     raison = raison_indisponible()
-    return {"disponible": raison is None, "raison": raison or "",
+    return {"disponible": raison is None, "raison": pour(user, raison or "", ENVOI_INDISPONIBLE),
             "compte": compte_envoi_db.lire_compte(user.id),
             "plafond_jour": config.PLAFOND_ENVOIS_JOUR,
             "envois_du_jour": compte_envoi_db.envois_du_jour(user.id)}

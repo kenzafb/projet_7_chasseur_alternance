@@ -117,10 +117,21 @@ def test_page_parametres_dans_chaque_mode(utilisateur, mode):
     page = client.get(f"/{mode}").text
     assert 'data-page="parametres"' in page and 'data-page-content="parametres"' in page
     debut = page.index('data-page-content="parametres"')
-    parametres = page[debut:page.index("</section>", debut)]
+    suivante = page.find("data-page-content=", debut + 10)
+    parametres = page[debut:suivante if suivante > 0 else None]
     for attendu in ('data-compte-form="email"', 'data-compte-form="mot_de_passe"', "data-ce-carte",
                     'data-ce="mot_de_passe"'):
         assert attendu in parametres, attendu
+    # Quatre groupes (D286) : Avancé replié, avec « Candidatures faites ailleurs » ; Administration pour
+    # l'administratrice (premier compte) seulement, avec les invitations ; plus de numéros 01 à 06
+    titres = [t.split(">")[-1] for t in parametres.split("</h2>")[:-1] if "parametres-groupe__titre" in t]
+    assert titres == ["Compte", "Envoi et notifications", "Avancé", "Administration"]
+    avance = parametres[parametres.index("data-parametres-avance"):parametres.index("groupe-admin")]
+    assert "data-externes-reglage" in avance and "data-reglages" in avance and "<details" in parametres
+    assert "profil-card__num" not in parametres and "data-invitations" in parametres
+    autre, _ = utilisateur("bob@test.fr")
+    page_b = autre.get(f"/{mode}").text
+    assert "groupe-admin" not in page_b and "data-invitations" not in page_b
     # Compte d'envoi : plus dans le Profil
     debut = page.index('data-page-content="profil"')
     assert "data-ce-carte" not in page[debut:page.index("</section>", debut)]

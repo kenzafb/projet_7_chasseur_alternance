@@ -1,11 +1,13 @@
-<!-- ════════════ PAGE PARAMÈTRES (compte, commune aux trois modes, D122) ════════════ -->
+<!-- ════════════ PAGE PARAMÈTRES (compte, commune aux trois modes, D122) ════════════
+     Quatre groupes (D286) : Compte, Envoi et notifications, Avancé (replié),
+     Administration (administratrice seulement). -->
 <section class="page" data-page-content="parametres">
 
-
+  <section class="parametres-groupe" aria-labelledby="groupe-compte">
+    <h2 class="parametres-groupe__titre" id="groupe-compte">Compte</h2>
   <!-- ─── Email de connexion ─── -->
   <div class="card profil-card">
     <div class="profil-card__head">
-      <span class="profil-card__num">01</span>
       <div>
         <h3 class="profil-card__title">Email de connexion</h3>
         <p class="profil-card__sub">L'adresse avec laquelle tu te connectes. Elle ne change ni l'email de contact de tes profils, ni le compte d'envoi.</p>
@@ -31,7 +33,6 @@
   <!-- ─── Mot de passe ─── -->
   <div class="card profil-card">
     <div class="profil-card__head">
-      <span class="profil-card__num">02</span>
       <div>
         <h3 class="profil-card__title">Mot de passe</h3>
         <p class="profil-card__sub">{{ longueur_min_mot_de_passe }} caractères minimum. Tes autres sessions (autres navigateurs, autres appareils) seront déconnectées ; celle-ci reste ouverte.</p>
@@ -57,12 +58,14 @@
       </div>
     </form>
   </div>
+  </section>
 
+  <section class="parametres-groupe" aria-labelledby="groupe-envoi">
+    <h2 class="parametres-groupe__titre" id="groupe-envoi">Envoi et notifications</h2>
   <!-- ─── Compte d'envoi (un seul par utilisateur, D122 : venu du Profil) ─── -->
   <!-- Champs data-ce : hors du profil, enregistrés par leurs propres boutons -->
   <div class="card profil-card" data-ce-carte>
     <div class="profil-card__head">
-      <span class="profil-card__num">03</span>
       <div>
         <h3 class="profil-card__title">Compte d'envoi</h3>
         <p class="profil-card__sub">L'adresse depuis laquelle partent tes candidatures spontanées. Le même compte sert aux trois modes.</p>
@@ -133,72 +136,11 @@
     </div>
   </div>
 
-  <!-- ─── Notifications sur les appareils (automatisation) ─── -->
-  <div class="card profil-card" data-notifs>
-    <div class="profil-card__head">
-      <span class="profil-card__num">04</span>
-      <div>
-        <h3 class="profil-card__title">Notifications</h3>
-        <p class="profil-card__sub">Sur ton téléphone ou ton ordinateur : liste prête, envoi terminé, réponse
-          à traiter... Le texte reste court et ne montre jamais le contenu d'un mail.</p>
-      </div>
-    </div>
-    <p class="profil-aide" data-notifs-aide hidden></p>
-    <div class="parametres-actions">
-      <button class="btn btn--signal" type="button" data-notifs-activer>Activer les notifications sur cet appareil</button>
-      <button class="btn" type="button" data-notifs-essai>Envoyer une notification d'essai</button>
-      <span class="ce-message" data-notifs-message role="status"></span>
-    </div>
-    <ul class="invitations-liste" data-notifs-appareils></ul>
-    <fieldset class="notifs-types" data-notifs-types>
-      <legend class="field__label">Me prévenir pour</legend>
-    </fieldset>
-  </div>
-
-  <!-- ─── Candidatures faites ailleurs (D269), réglage venu du suivi (D282) ─── -->
-  <div class="card profil-card" data-externes-reglage>
-    <div class="profil-card__head">
-      <span class="profil-card__num">05</span>
-      <div>
-        <h3 class="profil-card__title">Candidatures faites ailleurs</h3>
-        <p class="profil-card__sub">Les accusés de réception reçus à partir de cette date sont proposés dans
-          « À faire » du suivi, pour rattacher une candidature faite sur un site ou une plateforme.</p>
-      </div>
-    </div>
-    <label class="field">
-      <span class="field__label">Accusés reçus depuis le</span>
-      <input class="field__input" type="date" data-externes-depuis>
-    </label>
-    <span class="ce-message" data-externes-message role="status"></span>
-  </div>
-
-  {% if administrateur %}
-  <!-- ─── Invitations (administratrice seulement, securite) ─── -->
-  <div class="card profil-card" data-invitations>
-    <div class="profil-card__head">
-      <span class="profil-card__num">06</span>
-      <div>
-        <h3 class="profil-card__title">Invitations</h3>
-        <p class="profil-card__sub">Un code par personne : il ne sert qu'une fois et expire au bout de
-          <span data-invitations-jours>7</span> jours. Il n'est affiché qu'à sa création : copie-le et
-          envoie-le avec l'adresse du Chasseur.</p>
-      </div>
-    </div>
-    <div class="parametres-actions">
-      <button class="btn btn--signal" type="button" data-invitation-creer>Créer un code d'invitation</button>
-      <span class="ce-message" data-invitations-message role="status"></span>
-    </div>
-    <p class="invitation-code" data-invitation-code hidden></p>
-    <ul class="invitations-liste" data-invitations-liste></ul>
-  </div>
-  {% endif %}
-
-
   <!-- ─── Envoi programmé du mode (D274) : enregistré sur le serveur ─── -->
   <section class="card profil-card prog" aria-labelledby="prog-titre" data-prog-reglages>
     <div class="profil-card__head">
       <div>
-        <h2 class="profil-card__title" id="prog-titre">Envoi programmé <span class="reglages__mode">(mode {{ mode }})</span></h2>
+        <h3 class="profil-card__title" id="prog-titre">Envoi programmé <span class="reglages__mode">(mode {{ mode }})</span></h3>
         <p class="profil-card__sub" data-prog-resume>Chargement…</p>
       </div>
     </div>
@@ -239,15 +181,40 @@
     <p class="ce-message" data-prog-message role="status"></p>
   </section>
 
+  <!-- ─── Notifications sur les appareils (automatisation) ─── -->
+  <div class="card profil-card" data-notifs>
+    <div class="profil-card__head">
+      <div>
+        <h3 class="profil-card__title">Notifications</h3>
+        <p class="profil-card__sub">Sur ton téléphone ou ton ordinateur : liste prête, envoi terminé, réponse
+          à traiter... Le texte reste court et ne montre jamais le contenu d'un mail.</p>
+      </div>
+    </div>
+    <p class="profil-aide" data-notifs-aide hidden></p>
+    <div class="parametres-actions">
+      <button class="btn btn--signal" type="button" data-notifs-activer>Activer les notifications sur cet appareil</button>
+      <button class="btn" type="button" data-notifs-essai>Envoyer une notification d'essai</button>
+      <span class="ce-message" data-notifs-message role="status"></span>
+    </div>
+    <ul class="invitations-liste" data-notifs-appareils></ul>
+    <fieldset class="notifs-types" data-notifs-types>
+      <legend class="field__label">Me prévenir pour</legend>
+    </fieldset>
+  </div>
+  </section>
+
+  <details class="parametres-groupe replie parametres-avance" data-parametres-avance>
+    <summary><h2 class="parametres-groupe__titre">Avancé</h2></summary>
+    <div class="replie__corps">
   <!-- ─── Réglages avancés du mode (D145) : enregistrés sur le serveur ─── -->
   <section class="card profil-card reglages" aria-labelledby="reglages-titre" data-reglages>
     <div class="profil-card__head">
       <div>
-        <h2 class="profil-card__title" id="reglages-titre">Réglages avancés <span class="reglages__mode">(mode {{ mode }})</span></h2>
+        <h3 class="profil-card__title" id="reglages-titre">Réglages avancés <span class="reglages__mode">(mode {{ mode }})</span></h3>
         <p class="profil-card__sub">Propres à ce mode, et retrouvés sur tous tes appareils. Les valeurs par défaut conviennent la plupart du temps.</p>
       </div>
     </div>
-    <h3 class="reglages__sous-titre">Offres</h3>
+    <h4 class="reglages__sous-titre">Offres</h4>
     <div class="reglages__grille">
       {% set cle_offres = "offres" if analyse_ia|default(true) else "offres_sans_ia" %}
       <label class="field">
@@ -265,7 +232,7 @@
       </label>
       {% endif %}
     </div>
-    <h3 class="reglages__sous-titre">Entreprises à contacter</h3>
+    <h4 class="reglages__sous-titre">Entreprises à contacter</h4>
     <div class="reglages__grille">
       <label class="field">
         <span class="field__label">Nouvelles entreprises au plus par recherche</span>
@@ -310,4 +277,45 @@
     {% endif %}
     <p class="ce-message" data-reglages-message role="status"></p>
   </section>
+
+  <!-- ─── Candidatures faites ailleurs (D269), réglage venu du suivi (D282) ─── -->
+  <div class="card profil-card" data-externes-reglage>
+    <div class="profil-card__head">
+      <div>
+        <h3 class="profil-card__title">Candidatures faites ailleurs</h3>
+        <p class="profil-card__sub">Les accusés de réception reçus à partir de cette date sont proposés dans
+          « À faire » du suivi, pour rattacher une candidature faite sur un site ou une plateforme.</p>
+      </div>
+    </div>
+    <label class="field">
+      <span class="field__label">Accusés reçus depuis le</span>
+      <input class="field__input" type="date" data-externes-depuis>
+    </label>
+    <span class="ce-message" data-externes-message role="status"></span>
+  </div>
+    </div>
+  </details>
+
+  {% if administrateur %}
+  <section class="parametres-groupe" aria-labelledby="groupe-admin">
+    <h2 class="parametres-groupe__titre" id="groupe-admin">Administration</h2>
+    <!-- ─── Invitations (administratrice seulement, securite) ─── -->
+  <div class="card profil-card" data-invitations>
+    <div class="profil-card__head">
+      <div>
+        <h3 class="profil-card__title">Invitations</h3>
+        <p class="profil-card__sub">Un code par personne : il ne sert qu'une fois et expire au bout de
+          <span data-invitations-jours>7</span> jours. Il n'est affiché qu'à sa création : copie-le et
+          envoie-le avec l'adresse du Chasseur.</p>
+      </div>
+    </div>
+    <div class="parametres-actions">
+      <button class="btn btn--signal" type="button" data-invitation-creer>Créer un code d'invitation</button>
+      <span class="ce-message" data-invitations-message role="status"></span>
+    </div>
+    <p class="invitation-code" data-invitation-code hidden></p>
+    <ul class="invitations-liste" data-invitations-liste></ul>
+  </div>
+  </section>
+  {% endif %}
 </section>
