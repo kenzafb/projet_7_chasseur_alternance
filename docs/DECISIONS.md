@@ -1915,3 +1915,16 @@ Choix fait sur les maquettes du 19 décembre 2026 : la structure de la maquette 
 - **Dates lisibles partout** : « aujourd'hui à 14 h 15 », « hier », « 14 déc. », jamais « 2026-12-14 01:54 ». Les routes donnent l'instant ISO, l'interface l'écrit.
 - **Dernière lecture de la boîte** : notée à chaque relevé, celui du planificateur comme celui du bouton, réussi ou non (fichier par compte dans `DATA_DIR/boite`, comme les quotas et les verrous : pas de migration).
 - Toujours : texte des mails et des offres échappé, couleurs, police et composants de l'application, aucune ressource externe ajoutée, aucun style en ligne (CSP).
+
+## D283 : une règle de relance par cas de réponse (branche relances)
+
+Une seule relance par entreprise, tous modes confondus, toujours validée par la personne dans la liste de l'envoi programmé (D280), 10 par jour au plus. Le cas de chaque candidature spontanée se calcule à partir des mails déjà en base (catégorie du tri, raison de tri, actions, bounces, adresses invalides) et du texte de la réponse, par des règles écrites, jamais par un nouvel appel à l'IA : pas de migration.
+
+- **Jamais de relance** : une candidature sur offre ; une entreprise qui demande de postuler sur son site (action « postuler », réponse humaine ou automatique) ; un refus ; un « pas de stage » (ou pas d'alternant, pas de stagiaire, plus de place) ; une adresse invalide (bounce, adresse notée invalide) ; une candidature d'avant l'application, déposée sur La Bonne Alternance ou faite ailleurs ; une entreprise déjà relancée.
+- **« Candidature à l'étude » ou « transmise en interne »** (réponse humaine triée, pas à trier) : une relance, `RELANCE_JOURS` jours ouvrés (10) après leur réponse. Avant D283, toute réponse humaine bloquait la relance : c'est ce qui change.
+- **« Peut-être plus tard »** : une relance à la période indiquée si le mail en donne une (un mois, « à la rentrée », une année, « dans trois mois »), le premier jour ouvré de cette période ; sinon aucune. La date est dite dans le détail de la candidature.
+- **Aucune réponse, ou simple accusé** (réponse automatique ou accusé de réception, D270) : une relance, 10 jours ouvrés après l'envoi.
+- **Cas incertain** (mail à trier, réponse que les règles ne reconnaissent pas, redirection vers une autre adresse, service client) : aucune relance.
+- **Texte adapté au cas** : une entreprise qui a répondu n'est pas relancée comme une entreprise silencieuse ; le brouillon rappelle leur réponse (étude, transmission, « revenez plus tard ») et sa date. Une relance proposée avant une réponse arrivée depuis est rédigée à nouveau pour le nouveau cas, à sa date ; elle n'est jamais proposée avec l'ancien texte.
+- **Affichage** : « pas de stage » clair et refus dans « Terminées » ; une spontanée redirigée vers leur site, une fois l'action fermée, « Postulé sur leur site », dans « En attente ». Offres : les états « À relancer » et « Relancée » ne s'affichent plus (une offre relancée se lit « Postulée ») ; la valeur en base est gardée, et seule une correction à la main la change.
+- Les relances déjà proposées restent en base ; celles dont l'entreprise n'est plus relançable ne sont plus proposées dans la liste du jour, et l'envoi revérifie le cas juste avant de partir.
