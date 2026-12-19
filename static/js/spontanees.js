@@ -29,9 +29,10 @@ export function etiquettesAutresModes(e) {
     const date = dateFr(c.date);
     const texte = `déjà contactée en ${NOMS_MODES[c.mode] || c.mode}${date ? ` ${date}` : ""}`;
     const titre = c.historique ? "Contact antérieur à la refonte (import de l'historique)" : texte;
-    return ` <span class="chip chip--ambre" title="${esc(titre)}">${esc(texte)}</span>`;
-  }).join("");
+    return `<span title="${esc(titre)}">${esc(texte)}</span>`;
+  }).join(", ");
 }
+const lignesAutresModes = e => { const t = etiquettesAutresModes(e); return t ? `<p class="ent__detail ent__deja">${t}</p>` : ""; };
 
 /* Comment chaque adresse a été validée (phase 7) */
 const VALIDATION = {
@@ -40,6 +41,8 @@ const VALIDATION = {
   inconnue: ["adresse validée", "chip--gris"], douteuse: ["à valider", "chip--gris"],
   ecartee_ia: ["écartée par l'IA", "chip--rouge"], rejetee: ["rejetée à la main", "chip--rouge"],
 };
+/* Badge seulement quand l'adresse reste à valider (D286) ; sinon rien sur la ligne */
+const badgeAValider = a => a && a.validation === "douteuse" ? ' <span class="chip chip--gris">à valider</span>' : "";
 function etiquetteAdresse(a) {
   const [texte, classe] = VALIDATION[a.validation] || [a.validation, "chip--gris"];
   return `<span class="chip ${classe}" title="${esc(texte)}">${esc(texte)}</span>${a.meilleur ? ' <span class="chip chip--ft" title="Meilleur contact selon l\'IA">meilleur contact</span>' : ""}`;
@@ -60,40 +63,21 @@ function boutonLba(e) {
     : `<a class="ent__lien" href="${esc(e.lba.url)}" target="_blank" rel="noopener">Voir sur La Bonne Alternance<span class="visuellement-cache"> (nouvel onglet)</span></a>`;
 }
 
-/* « J'ai postulé » hors de l'application (D269) : site carrières, plateforme, sur place ;
-   lien facultatif. L'entreprise passe « Envoyée » et entre dans le suivi, sans mail ni relance. */
-function postuleAilleurs(e, onglet) {
-  if (e.lba?.formulaire) return "";      // son propre « J'ai postulé » (D130)
-  const lien = onglet === "carrieres" ? lienSur(e.carrieres) : "";
-  return `<details class="ent__postule"><summary>J'ai postulé ailleurs</summary>
-    <div class="ent__actions">
-      <label class="volet__date"><span>le</span><input type="date" data-postule-date value="${aujourdhui()}" max="${aujourdhui()}" aria-label="Date de candidature"></label>
-      <label class="volet__date"><span>lien (facultatif)</span><input type="url" data-postule-lien value="${esc(lien)}" placeholder="https://…" aria-label="Lien du site où tu as postulé"></label>
-      <button type="button" class="btn btn--sm" data-postule="${e.id}">J'ai postulé</button>
-    </div></details>`;
-}
-
 /* Onglet d'une entreprise à contacter : email validé, formulaire LBA, site carrières,
    adresse à valider (liste de son onglet : aValider), ou rien */
 const ongletDe = e => e.email ? "pretes" : e.destinataire?.toutes_invalides ? "aucun" : e.lba?.formulaire ? "lba" : lienSur(e.carrieres) ? "carrieres"
   : (e.adresses || []).length ? "a_valider" : "aucun";
 const AIDES = {
-  pretes: "Leur email est trouvé : le Chasseur peut leur envoyer ta candidature (étape 3).",
+  pretes: "Leur email est trouvé : coche celles qui partent.",
   lba: "Pas d'email, mais un formulaire sur La Bonne Alternance. Postule là-bas, puis indique-le ici.",
   a_valider: "Ces adresses ne partent jamais seules, ni par l'envoi groupé ni par la campagne. Valide ou rejette chacune.",
-  carrieres: "Grandes entreprises (500 salariés et plus) : elles recrutent par leur site carrières. Postule là-bas, ce n'est pas un échec.",
-  aucun: "Pas d'email gardé : site non vérifié, ou formulaire de contact seulement (lien sur l'entreprise).",
-  faites: "Elles sont aussi dans tes Candidatures, où tu suis leurs réponses.",
+  carrieres: "Elles recrutent par leur site carrières. Postule là-bas, puis indique-le dans Candidatures (« J'ai postulé ailleurs »).",
+  aucun: "Pas d'email gardé : site non vérifié, ou formulaire de contact seulement. Postulé autrement : indique-le dans Candidatures.",
 };
 /* Pourquoi l'entreprise est là (D190) : origines calculées par le serveur */
 const deLOrigine = e => source === "all" || !Array.isArray(e.origines)
   || e.origines.some(o => o.cle === source || (source === "autre" && ["secteur", "tous", "sirene"].includes(o.cle)));
-const CLASSE_ORIGINE = { coeur: "chip--vert", transverse: "chip--gris", lba: "chip--lba" };
-const etiquettesOrigine = e => (e.origines || []).map(o =>
-  ` <span class="chip ${CLASSE_ORIGINE[o.cle] || "chip--gris"}">${esc(o.texte)}</span>`).join("");
-const ETAPES_SUIVI = { envoye: "envoyée", a_relancer: "à relancer", relancee: "relancée", a_repondre: "à répondre", entretien: "entretien",
-  reponse: "réponse reçue", acceptee: "acceptée", refus: "refusée", bounce: "adresse invalide" };
-let contactees = [];   // candidatures spontanées envoyées (suivi)
+let contactees = [];   // candidatures spontanées envoyées (suivi) : leur nombre, le lien vers Candidatures
 
 const caseChoix = (id, nom) => `<input type="checkbox" class="ent__case" data-choisir="${id}"${selection.has(id) ? " checked" : ""}
   aria-label="Envoyer à ${esc(nom || "cette entreprise")}">`;
@@ -101,7 +85,7 @@ const caseChoix = (id, nom) => `<input type="checkbox" class="ent__case" data-ch
 function ligne(e) {
   const onglet = ongletDe(e);
   const detail = onglet === "pretes"
-    ? `Envoi à : ${esc(e.email)}${e.destinataire?.raison ? ` <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(e.destinataire.raison)}</span>` : ""}${e.email_lba ? " (fourni par La Bonne Alternance)" : ""}`
+    ? `Envoi à : ${esc(e.email)}${badgeAValider((e.adresses || []).find(a => a.adresse === e.email))}`
     : onglet === "lba" ? "Formulaire de candidature sur La Bonne Alternance"
     : onglet === "carrieres" ? "Grande entreprise : candidature sur son site carrières"
     : e.formulaire ? "Pas d'email, mais un formulaire de contact sur son site"
@@ -114,16 +98,14 @@ function ligne(e) {
   return `<li class="ent" data-search-text="${esc(recherche)}">
       ${onglet === "pretes" ? caseChoix(e.id, e.nom) : `<span class="ent__initiale" aria-hidden="true">${esc((e.nom || "?").trim()[0] || "?")}</span>`}
       <div class="ent__corps">
-        <p class="ent__nom">${esc(e.nom || "Entreprise sans nom")}${e.nom_etablissement ? ` <span class="ent__etablissement">· ${esc(e.nom_etablissement)}</span>` : ""}${etiquettesAutresModes(e)}</p>
-        <p class="ent__detail ent__origines">${etiquettesOrigine(e)}</p>
+        <p class="ent__nom">${esc(e.nom || "Entreprise sans nom")}${e.nom_etablissement ? ` <span class="ent__etablissement">· ${esc(e.nom_etablissement)}</span>` : ""}</p>
+        ${lignesAutresModes(e)}
         <p class="ent__detail">${detail}${e.ville ? ` · ${esc(e.ville)}` : ""}${e.distance ? ` · ${esc(e.distance.texte)}` : ""}${e.trajet ? ` · <span title="En transports depuis chez toi, arrivée à 9 h un mardi">🚇 ${esc(e.trajet.texte)}</span>` : ""}</p>
         ${onglet === "pretes" ? choixDestinataire(e) : ""}
-        ${onglet === "pretes" && (e.adresses || []).length > 1 ? `<details class="ent__adresses"><summary>Ses ${e.adresses.length} adresses</summary>${listeAdresses(e.adresses)}</details>`
-          : onglet === "pretes" && (e.adresses || []).length ? `<p class="ent__detail">${etiquetteAdresse(e.adresses[0])}</p>` : ""}
+        ${onglet === "pretes" && (e.adresses || []).length > 1 ? `<details class="ent__adresses replie"><summary>Ses ${e.adresses.length} adresses</summary>${listeAdresses(e.adresses)}</details>` : ""}
         ${boutonLba(e)}
         ${onglet === "carrieres" ? `<div class="ent__actions"><a class="btn btn--sm" href="${esc(lienSur(e.carrieres))}" target="_blank" rel="noopener">Postuler sur leur site carrières<span class="visuellement-cache"> (nouvel onglet)</span></a></div>` : ""}
         ${formulaire}
-        ${postuleAilleurs(e, onglet)}
       </div>
     </li>`;
 }
@@ -156,8 +138,8 @@ function ligneARenvoyer(r) {
   return `<li class="ent" data-search-text="${esc(`${r.nom || ""} ${r.adresse || ""}`.toLowerCase())}">
       ${caseChoix(r.id, r.nom)}
       <div class="ent__corps">
-        <p class="ent__nom">${esc(r.nom || "Entreprise")} <span class="chip chip--gris">à renvoyer</span></p>
-        <p class="ent__detail">Envoi à : ${esc(r.adresse)} <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(r.raison)}</span></p>
+        <p class="ent__nom">${esc(r.nom || "Entreprise")}</p>
+        <p class="ent__detail">À renvoyer à : ${esc(r.adresse)}</p>
         <p class="ent__detail">Invalide : ${avecRaisons(r.invalides, r.raisons_invalides)}</p>
       </div>
     </li>`;
@@ -169,7 +151,7 @@ function lignePrete(p) {
       ${caseChoix(p.id, p.nom)}
       <div class="ent__corps">
         <p class="ent__nom">${esc(p.nom || "Entreprise")}</p>
-        <p class="ent__detail">Envoi à : ${p.adresses.map(esc).join(", ")}${p.raison ? ` <span class="chip chip--gris" title="Pourquoi cette adresse">${esc(p.raison)}</span>` : ""}${p.ville ? ` · ${esc(p.ville)}` : ""}</p>
+        <p class="ent__detail">Envoi à : ${p.adresses.map(esc).join(", ")}${p.ville ? ` · ${esc(p.ville)}` : ""}</p>
       </div>
     </li>`;
 }
@@ -201,19 +183,6 @@ function rendreSelection() {
   }
 }
 
-function ligneContactee(c) {
-  const recherche = `${c.entreprise || ""} ${c.contact || ""}`.toLowerCase();
-  return `<li class="ent" data-search-text="${esc(recherche)}">
-      <span class="ent__initiale" aria-hidden="true">${esc((c.entreprise || "?").trim()[0] || "?")}</span>
-      <div class="ent__corps">
-        <p class="ent__nom">${esc(c.entreprise || "Entreprise")}${etiquettesAutresModes(c)}</p>
-        <p class="ent__detail">${c.historique ? "Contactée avant la refonte" : `Contactée${c.date ? ` ${esc(dateFr(c.date))}` : ""}`}${
-          c.contact ? ` · ${esc(c.contact)}` : ""} · ${esc(ETAPES_SUIVI[c.statut] || c.statut)}</p>
-        <a class="ent__lien" href="#candidatures">Voir dans Candidatures</a>
-      </div>
-    </li>`;
-}
-
 function rendreTable() {
   const el = document.querySelector('[data-list="spontanees"]');
   if (!el || !stats) return;
@@ -238,7 +207,6 @@ function rendreTable() {
   const origine = document.querySelector("[data-sp-origine]");
   if (origine) origine.hidden = filtre === "a_valider";   // toutes origines : aucune adresse oubliée
   const items = filtre === "a_valider" ? lignesAValider()
-    : filtre === "faites" ? contactees.filter(deLOrigine).map(ligneContactee)
     : filtre === "pretes" ? lignesPretes().map(x => typeof x === "string" ? x : ligne(x.e))
     : trierSp(prochaines.filter(e => ongletDe(e) === filtre && deLOrigine(e) && pres(e))).map(ligne);
   el.innerHTML = items.length ? items.join("") : '<li class="ent-liste__vide">Rien ici pour l\'instant.</li>';
@@ -329,7 +297,7 @@ function rendreAvertissement() {
   if (!bandeau) return;
   const texte = stats?.avertissement_recuperer || "";
   bandeau.hidden = !texte;
-  bandeau.textContent = texte;
+  bandeau.innerHTML = texte ? `${esc(texte)} <a href="#profil">Mon profil</a>` : "";
 }
 
 /* Maximum d'un lancement : le plafond, borné par ce qui reste à traiter
@@ -645,20 +613,15 @@ export const Spontanees = {
       });
       this._brancheValider = true;
     }
-    // « J'ai postulé » après une candidature sur La Bonne Alternance (D130) ou ailleurs (D269)
+    // « J'ai postulé » après une candidature sur La Bonne Alternance (D130) ; ailleurs : dans Candidatures (D286)
     if (!this._branchePostule) {
       document.querySelector('[data-list="spontanees"]')?.addEventListener("click", async e => {
-        const bouton = e.target.closest("[data-lba-postule], [data-postule]");
+        const bouton = e.target.closest("[data-lba-postule]");
         if (!bouton) return;
         const zone = bouton.parentElement;
         bouton.disabled = true;
         try {
-          if (bouton.dataset.postule) {    // ailleurs (D269), lien facultatif
-            await api.postule(parseInt(bouton.dataset.postule, 10), zone.querySelector("[data-postule-date]")?.value,
-                              zone.querySelector("[data-postule-lien]")?.value || "");
-          } else {
-            await api.postuleLba(parseInt(bouton.dataset.lbaPostule, 10), zone.querySelector("[data-lba-date]")?.value);
-          }
+          await api.postuleLba(parseInt(bouton.dataset.lbaPostule, 10), zone.querySelector("[data-lba-date]")?.value);
           document.dispatchEvent(new Event("candidatures:maj"));
           this.charger();
         } catch (err) {

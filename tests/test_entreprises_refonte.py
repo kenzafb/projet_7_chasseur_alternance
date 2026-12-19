@@ -23,7 +23,31 @@ def test_page_en_trois_etapes(utilisateur):
     debut = page.index('data-page-content="spontanees"')
     entreprises = page[debut:page.index("</section>\n", page.index('data-par-source', debut))]
     for texte in ("Trouver des entreprises", "Trouver leurs emails", "Envoyer ta candidature", "Prêtes à envoyer",
-                  "Via La Bonne Alternance", "Sans contact", "Déjà contactées"):
+                  "Via La Bonne Alternance", "Sans contact", "déjà contactées : voir dans Candidatures"):
         assert texte in entreprises, texte
+    # D286 : un seul bouton de recherche visible, étapes et filtres repliés, plus d'onglet « Déjà contactées »
+    assert 'data-filter="faites"' not in entreprises and 'href="#candidatures"' in entreprises
+    assert entreprises.index("data-etapes-replie") < entreprises.index('data-step="fetch"')
+    assert "<summary>Filtrer et trier</summary>" in entreprises
     assert "data-limite=" not in entreprises            # les plafonds sont dans Paramètres
     assert 'data-reglage="mails"' in page and "Scraper" not in entreprises
+
+
+def test_postule_ailleurs_dans_candidatures(utilisateur):
+    """D286 : « J'ai postulé ailleurs » quitte les lignes d'Entreprises à
+    contacter pour Candidatures, qui liste les entreprises pas encore contactées."""
+    from pathlib import Path
+    from database.entreprises_db import ajouter_entreprises
+    client, uid = utilisateur("a@test.fr")
+    ajouter_entreprises(uid, [{"siret": "12345678900011", "nom": "ZETA", "ville": "Paris"},
+                              {"siret": "98765432100022", "nom": "ALPHA", "ville": "Massy"}], mode="alternance")
+    noms = client.get("/api/spontanees/non_contactees").json()["entreprises"]
+    assert [x["nom"] for x in noms] == ["ALPHA", "ZETA"]
+    assert client.post("/api/spontanees/postule", json={"id": noms[0]["id"], "date": ""}).status_code == 200
+    assert [x["nom"] for x in client.get("/api/spontanees/non_contactees").json()["entreprises"]] == ["ZETA"]
+    assert client.get("/api/spontanees/non_contactees?mode=stage").json()["entreprises"] == []
+    page = client.get("/alternance").text
+    suivi = page[page.index('data-page-content="candidatures"'):]
+    assert "data-ailleurs" in suivi and "J'ai postulé ailleurs" in suivi
+    js = (Path(__file__).resolve().parent.parent / "static/js/spontanees.js").read_text(encoding="utf-8")
+    assert "data-postule=" not in js and "postuleAilleurs" not in js

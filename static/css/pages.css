@@ -763,7 +763,15 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 .ent__lien { font-size: 14px; font-weight: 600; }
 .ent__adresses summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--texte-3); }
 .ent-chiffres { padding: 14px 18px; background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-carte); }
-.ent-chiffres summary { cursor: pointer; font-weight: 700; }
+.ent-liste > .ent-liste__aide { flex: none; padding: 0 4px; }   /* hors de la barre (D286) : pas de base de 280 px en hauteur */
+.ent-liste__contactees { align-self: flex-start; padding: 0 4px; font-size: 14px; font-weight: 600; }
+.ent-liste__filtres { padding: 0 4px; }
+.ent-liste__barre.replie__corps { flex-direction: row; justify-content: flex-start; padding: 6px 0 0; }
+.etapes.replie__corps { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 8px; }
+.ent__deja::first-letter { text-transform: uppercase; }
+.etape--envoi .etape__titre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.etape--envoi .etape__badge { font-size: 13px; color: var(--accent-survol); }
+.suivi-ailleurs { border-top: 1px solid var(--fond-neutre); padding: 2px 4px 0; }
 .ent-chiffres .sp-taux { margin: 12px 0; }
 .ent-table { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 8px; }
 .ent-table th, .ent-table td { padding: 8px; text-align: left; border-bottom: 1px solid var(--fond-neutre); }
@@ -772,9 +780,12 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 .campagne__journal { max-height: 320px; overflow: auto; padding: 12px; border-radius: var(--r-champ); background: var(--fond);
   font-family: var(--police); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--texte-3); }
 .reglages__sous-titre { margin: 18px 0 10px; font-size: 15px; font-weight: 700; }
-@media (max-width: 900px) { .etapes { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .etapes, .etapes.replie__corps { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {
-  .ent-table { display: block; overflow-x: auto; }
+  /* Six colonnes dans la largeur du téléphone (D286) : plus de tableau qui dépasse */
+  .ent-table { table-layout: fixed; font-size: 13px; }
+  .ent-table th, .ent-table td { padding: 6px 3px; overflow-wrap: anywhere; hyphens: auto; }
+  .ent-table thead th { font-size: 11px; }
   .etape__actions .btn, .ent__actions .btn { min-height: 44px; }
 }
 
@@ -819,8 +830,6 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 .rep-externe label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--texte-2); }
 .rep-externe label[hidden] { display: none; }
 .rep-externe input[type="text"] { min-width: 14em; max-width: 100%; }
-.ent__postule { margin-top: 6px; }
-.ent__postule summary { cursor: pointer; font-size: .9em; }
 .rep-bloc { margin: 0; }
 .rep-stats { border-collapse: collapse; width: 100%; font-size: .92rem; margin-top: 8px; }
 .rep-stats th, .rep-stats td { border-bottom: 1px solid var(--bordure-champ); padding: 4px 6px; text-align: right; }

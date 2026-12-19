@@ -115,7 +115,20 @@ function garder(c) {
   return _categorie === "sans_reponse" ? !reps.length : reps.some(r => deLaCategorie(r, _categorie));
 }
 
+/* « J'ai postulé ailleurs » (D269, D286) : entreprises pas encore contactées, chargées à l'ouverture */
+let _nonContactees = new Map();
+async function chargerNonContactees() {
+  const d = await api.nonContactees();
+  _nonContactees = new Map(d.entreprises.map(e => [e.ville ? `${e.nom} · ${e.ville}` : e.nom, e.id]));
+  document.querySelector("[data-ailleurs-liste]").innerHTML =
+    [..._nonContactees.keys()].map(n => `<option value="${esc(n)}"></option>`).join("");
+  const date = document.querySelector("[data-ailleurs-date]");
+  const jour = new Date().toLocaleDateString("sv-SE");
+  date.max = jour; if (!date.value) date.value = jour;
+}
+
 function rendreListe() {
+  document.querySelector("[data-ailleurs]").hidden = _onglet !== "spontanee";
   const tous = _cands.filter(c => c.type === _onglet);
   const n = tous.length;
   document.querySelector("[data-suivi-titre]").textContent = _onglet === "spontanee"
@@ -372,6 +385,7 @@ export const Candidatures = {
     });
     window.addEventListener("popstate", () => { if (_choisi && !history.state?.suiviDetail) fermer(); });
     page.addEventListener("toggle", e => {
+      if (e.target.matches?.("[data-ailleurs]") && e.target.open) chargerNonContactees().catch(err => message(err.message));
       const k = e.target.dataset?.groupe;
       if (k) { if (e.target.open) _ouverts.add(k); else _ouverts.delete(k); }
     }, true);
@@ -399,6 +413,21 @@ export const Candidatures = {
         await this.charger({ fermer: true });
         message("L'offre est revenue dans la page Offres.");
         document.dispatchEvent(new Event("offres:maj"));
+        return;
+      }
+      if (e.target.closest("[data-ailleurs-valider]")) {
+        const nom = page.querySelector("[data-ailleurs-nom]");
+        const ident = _nonContactees.get(nom.value.trim());
+        if (!ident) { message("Choisis une entreprise dans la liste proposée."); nom.focus(); return; }
+        try {
+          await api.postule(ident, page.querySelector("[data-ailleurs-date]").value,
+                            page.querySelector("[data-ailleurs-lien]").value.trim());
+        } catch (err) { message(err.message); return; }
+        nom.value = ""; page.querySelector("[data-ailleurs-lien]").value = "";
+        await this.charger();
+        chargerNonContactees().catch(() => {});
+        message("C'est noté : l'entreprise est dans ton suivi.");
+        document.dispatchEvent(new Event("spontanees:maj"));
         return;
       }
       const voir = e.target.closest("[data-voir]")?.dataset.voir;

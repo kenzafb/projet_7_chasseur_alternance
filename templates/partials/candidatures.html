@@ -33,6 +33,21 @@
         </label>
         <div data-list="candidatures"></div>
         <p class="suivi__vide" data-suivi-vide hidden></p>
+        <!-- « J'ai postulé ailleurs » (D269), venu d'Entreprises à contacter (D286) : l'entreprise entre dans le suivi, sans mail ni relance -->
+        <details class="replie suivi-ailleurs" data-ailleurs hidden>
+          <summary>J'ai postulé ailleurs</summary>
+          <div class="replie__corps">
+            <p class="suivi__aide">Site carrières, plateforme ou sur place : l'entreprise entre dans ton suivi, sans mail ni relance.</p>
+            <label class="filtre"><span>Entreprise</span>
+              <input class="field__input" type="text" list="ailleurs-noms" data-ailleurs-nom autocomplete="off"></label>
+            <datalist id="ailleurs-noms" data-ailleurs-liste></datalist>
+            <div class="cand-barre">
+              <label class="filtre"><span>Le</span><input class="field__input" type="date" data-ailleurs-date></label>
+              <label class="filtre"><span>Lien (facultatif)</span><input class="field__input" type="url" placeholder="https://…" data-ailleurs-lien></label>
+            </div>
+            <button type="button" class="btn btn--sm" data-ailleurs-valider>J'ai postulé</button>
+          </div>
+        </details>
       </div>
 
       <p class="cand-message" data-cand-message role="status"></p>
