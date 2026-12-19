@@ -1,8 +1,8 @@
 /* ============================================================================
    offres.js — page Offres : liste à gauche, volet de détail à droite (D145)
    Onglets À voir, Gardées, Écartées ; une offre jamais ouverte est en gras
-   avec le mot « Nouvelle » (D286, à la place d'un point de couleur), et
-   devient « vue » à l'ouverture. Sur téléphone, la
+   et devient « vue » à l'ouverture. « Nouvelle » (D287) : arrivée depuis la
+   dernière visite de la page, retenue par ce navigateur et par mode. Sur téléphone, la
    liste puis le détail en plein écran.
    ============================================================================ */
 import { api, esc, lienSur, majCompteur } from "./api.js";
@@ -123,6 +123,7 @@ const MESSAGES_VIDES = {
 function ligne(o) {
   const t = ton(o);
   const nonVue = !o.vue && onglet === "avoir";
+  const nouvelle = nonVue && arriveeDepuisLaVisite(o);
   const lieu = [o.lieu || o.zone, o.distance?.texte, o.trajet ? `🚇 ${o.trajet.texte}` : "", depuis(o.date_trouvee)].filter(Boolean).join(" · ");
   const recherche = `${o.titre || ""} ${o.entreprise || ""} ${o.lieu || o.zone || ""}`.toLowerCase();
   return `<li class="offres__item" data-id="${esc(o.id)}" data-search-text="${esc(recherche)}">
@@ -135,7 +136,7 @@ function ligne(o) {
         <span class="visuellement-cache">${o.verdict === NON_ANALYSEE ? "Pas encore notée" : sansNote(o) ? "Écartée sans être notée"
           : `Notée ${esc(o.score ?? 0)} sur 10, ${t.mot.toLowerCase()}`}</span>
       </span>
-      ${nonVue ? '<span class="suivi-ligne__etat is-a-toi">Nouvelle</span>' : ""}
+      ${nouvelle ? '<span class="suivi-ligne__etat is-a-toi">Nouvelle</span>' : ""}
     </button>
   </li>`;
 }
@@ -376,8 +377,28 @@ async function chargerReglageDistance() {
   if (triMenu) triMenu.querySelector('option[value="trajet"]').disabled = !domicile;
 }
 
+/* Dernière visite de la page Offres (D287), par mode, dans ce navigateur :
+   « Nouvelle » seulement pour une offre trouvée depuis. Première visite : rien
+   de retenu, toute offre jamais ouverte est nouvelle. */
+let visitePrecedente = "";
+const cleVisite = () => `chasseur:offres-visite:${document.documentElement.dataset.mode || ""}`;
+function arriveeDepuisLaVisite(o) {
+  if (!visitePrecedente) return true;
+  const trouvee = Date.parse(o.trouvee_le || "");
+  return Number.isFinite(trouvee) && trouvee > Date.parse(visitePrecedente);
+}
+
 export const Offres = {
   _branche: false,
+
+  /* Page Offres ouverte : la visite d'avant sert à « Nouvelle », celle-ci est retenue */
+  visite() {
+    try {
+      visitePrecedente = localStorage.getItem(cleVisite()) || "";
+      localStorage.setItem(cleVisite(), new Date().toISOString());
+    } catch (_) { visitePrecedente = ""; }
+    if (cache.length) rendre();
+  },
 
   async charger() {
     try {

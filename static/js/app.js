@@ -78,6 +78,7 @@ function aller(page, { focus = false } = {}) {
   if (page === "profil" && !Profil._charge) Profil.charger();
   if (page === "candidatures") Candidatures.charger({ onglet: versAFaire ? "a_faire" : null });
   if (page === "parametres") Parametres.charger();
+  if (page === "offres") Offres.visite();
   if (page === "accueil") Accueil.charger();
   // L'Accueil a sa propre tête (salutation) : pas de titre de page en plus
   document.querySelector("[data-page-tete]").hidden = page === "accueil" || page === "lettre";
