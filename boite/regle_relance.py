@@ -9,9 +9,13 @@ programmé (D280). Cas, dans l'ordre :
   - invalide : bounce, statut « bounce », adresse notée invalide ;
   - pas_de_stage : réponse triée qui dit clairement qu'il n'y a pas de stage
     (ni stagiaire, ni alternant, plus de place) ;
-  - plus_tard : « revenez plus tard », avec une période lisible dans la
-    même phrase (un refus qui donne une période compris) ;
-  - refus : réponse triée « refus », ou statut « refus » ;
+  - refus : réponse triée « refus », ou statut « refus ». Un refus ou un
+    « pas de stage » l'emporte toujours, quels que soient les autres mails
+    de l'entreprise (accusé, absence, avant ou après), même s'il donne une
+    période (D283) ;
+  - plus_tard : « revenez plus tard » dans une réponse « autre » (période
+    lisible dans la même phrase, sinon aucune relance) ou un accusé qui
+    donne une période ;
   - site : une action « postuler » (réponse humaine ou automatique) ;
   - silence : aucune réponse humaine, ou un simple accusé (D270) ;
   - incertain : un mail à trier, ou une réponse que les règles ne
@@ -144,16 +148,16 @@ def calculer(statut: str, reponses: list, invalide: bool, jour_de) -> Cas:
     for r in triees:
         if _PAS_DE_STAGE.search(_norm(_texte(r))):
             return Cas(PAS_DE_STAGE, jour_de(r.recu_le))
+    if statut == "refus" or any(r.categorie == "refus" for r in triees):
+        return Cas(REFUS)                      # l'emporte toujours, même avec une période
     # « Revenez plus tard » : une réponse « autre », même sans période (alors aucune relance) ;
-    # un refus ou un accusé seulement s'il donne une période (sinon refus, ou simple accusé)
+    # un accusé seulement s'il donne une période (sinon simple accusé)
     for r in reversed(triees):
-        if r.categorie in ("refus", "autre", "accuse") and _PLUS_TARD.search(_norm(_texte(r))):
+        if r.categorie in ("autre", "accuse") and _PLUS_TARD.search(_norm(_texte(r))):
             quand = periode(_texte(r), jour_de(r.recu_le))
             if quand or r.categorie == "autre":
                 return Cas(PLUS_TARD, jour_de(r.recu_le), quand, _phrase(r, _PLUS_TARD), r.recu_le)
             break
-    if statut == "refus" or any(r.categorie == "refus" for r in triees):
-        return Cas(REFUS)
     if any(a.get("type") == "postuler" for r in reponses for a in r.actions or []):
         return Cas(SITE)
     if any(r.etat == "a_trier" for r in humaines):
