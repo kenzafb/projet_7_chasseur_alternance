@@ -49,8 +49,15 @@ const repsDe = c => c.type === "spontanee"
   ? _reps.filter(r => r.mode === MODE && String(r.entreprise_id) === String(c.id)) : [];
 const candDe = a => a.entreprise_id ? _cands.find(c => c.type === "spontanee" && String(c.id) === String(a.entreprise_id)) : null;
 
+/* Cas de relance (D283) : refus et « pas de stage » terminés ; redirigée vers leur site, action fermée : en attente */
+const casDe = c => (c.type === "spontanee" && c.relance?.cas) || "";
+const postuleSurLeSite = c => casDe(c) === "site" && !actionDe(c);
+
 function groupe(c) {
-  if (actionDe(c) || c.statut === "a_repondre") return "jouer";
+  if (actionDe(c)) return "jouer";
+  if (["refus", "pas_de_stage"].includes(casDe(c))) return "fini";
+  if (postuleSurLeSite(c)) return "attente";
+  if (c.statut === "a_repondre") return "jouer";
   if (c.statut === "entretien") return "entretien";
   if (["acceptee", "refus", "bounce"].includes(c.statut)) return "fini";
   return "attente";
@@ -60,6 +67,9 @@ function groupe(c) {
 function mot(c) {
   const a = actionDe(c);
   if (a) return MOTS_ACTION[a.type] || "À vérifier";
+  if (casDe(c) === "pas_de_stage") return "Pas de stage";
+  if (casDe(c) === "refus") return "Refus";
+  if (postuleSurLeSite(c)) return "Postulé sur leur site";
   if (c.statut === "a_repondre") return "Répondre";
   if (c.statut === "reponse") return "Suite attendue";     // réponse reçue, sans rien à faire : on attend leur suite
   if (c.statut === "envoye") {
@@ -154,6 +164,14 @@ function agir(a) {
   </div>`;
 }
 
+/* Date de relance prévue (D283), dite dans le détail */
+function relancePrevue(c) {
+  const quand = leJour(dateLisible(c.relance.prevue_le));
+  if (casDe(c) === "plus_tard") return `Ils ont dit de revenir vers eux plus tard : relance prévue ${quand}.`;
+  if (casDe(c) === "etude") return `Candidature à l'étude chez eux : relance prévue ${quand}.`;
+  return `Sans réponse d'ici là, relance prévue ${quand}.`;
+}
+
 function frise(c, reps) {
   const etapes = [];
   const envoi = c.type === "offre" ? "Postulée" : c.contact === "La Bonne Alternance" ? "Déposée sur La Bonne Alternance" : "Envoyée";
@@ -169,7 +187,7 @@ function frise(c, reps) {
 
 function plusDeDetails(c, reps) {
   const lien = lienSur(c.lien);
-  const options = ETAPES.filter(([v]) => c.type === "spontanee" || v !== "bounce")
+  const options = ETAPES.filter(([v]) => c.type === "spontanee" || !["bounce", "relancee"].includes(v))   // D283
     .map(([v, l]) => `<option value="${v}"${v === c.statut || (v === "envoye" && c.statut === "a_relancer") ? " selected" : ""}>${
       v === "envoye" && c.type === "offre" ? "Postulée" : l}</option>`).join("");
   const autres = (c.contacts_autres_modes || []).map(x =>
@@ -207,7 +225,9 @@ function detailCandidature(c) {
     <h2 class="volet__titre suivi-detail__titre" tabindex="-1" data-suivi-titre-detail>${esc(titreDe(c))}</h2>
     <p class="suivi-detail__etat">${esc(mot(c))}</p>
     ${a ? agir(a) : ""}
-    ${c.statut === "a_relancer" && !a ? `<p class="suivi-detail__phrase">Pas de réponse : sa relance est proposée dans la liste de l'envoi programmé.</p>` : ""}
+    ${c.statut === "a_relancer" && !a ? `<p class="suivi-detail__phrase">${casDe(c) === "silence"
+      ? "Pas de réponse : sa relance est proposée" : "Sa relance est proposée"} dans la liste de l'envoi programmé.</p>` : ""}
+    ${c.statut !== "a_relancer" && c.relance?.prevue_le ? `<p class="suivi__aide">${esc(relancePrevue(c))}</p>` : ""}
     ${dit ? `<h3 class="suivi-detail__h">Ce qu'ils ont dit</h3><blockquote class="suivi-citation">${esc(dit.justification)}</blockquote>` : ""}
     ${frise(c, reps)}
     ${plusDeDetails(c, reps)}`;

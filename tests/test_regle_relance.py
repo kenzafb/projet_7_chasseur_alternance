@@ -154,3 +154,12 @@ def test_suivi_dit_le_cas_et_la_date(suivi):  # noqa: F811
     assert gamma["cas"] == R.PLUS_TARD and gamma["prevue_le"].endswith("-09-01")
     assert lignes["Gamma"]["statut"] == "envoye"                      # pas encore à relancer
     assert (delta["cas"], delta["prevue_le"]) == (R.PAS_DE_STAGE, "")
+
+
+def test_interface_range_selon_le_cas():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parent.parent / "static/js/candidatures.js").read_text(encoding="utf-8")
+    assert '["refus", "pas_de_stage"].includes(casDe(c))) return "fini"' in js
+    assert '"Postulé sur leur site"' in js and 'postuleSurLeSite(c)) return "attente"' in js
+    assert '!["bounce", "relancee"].includes(v)' in js                 # offre : jamais « Relancée » à choisir
+    assert "relance prévue ${quand}" in js and "Ils ont dit de revenir vers eux plus tard" in js
