@@ -94,7 +94,7 @@ function ligne(e) {
   // Formulaire de contact du site vérifié : moyen de candidature à la main (D161)
   const formulaire = onglet !== "pretes" && lienSur(e.formulaire)
     ? `<a class="ent__lien" href="${esc(lienSur(e.formulaire))}" target="_blank" rel="noopener">Ouvrir le formulaire de contact<span class="visuellement-cache"> (nouvel onglet)</span></a>` : "";
-  const recherche = `${e.nom || ""} ${e.ville || ""} ${e.email || ""}`.toLowerCase();
+  const recherche = `${e.nom || ""} ${e.ancien_nom || ""} ${e.ville || ""} ${e.email || ""}`.toLowerCase();
   return `<li class="ent" data-search-text="${esc(recherche)}">
       ${onglet === "pretes" ? caseChoix(e.id, e.nom) : `<span class="ent__initiale" aria-hidden="true">${esc((e.nom || "?").trim()[0] || "?")}</span>`}
       <div class="ent__corps">

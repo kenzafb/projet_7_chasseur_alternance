@@ -17,6 +17,7 @@ rattachent au relevé (boite.rattachement), et le rangement Gmail le range.
 import re
 import unicodedata
 
+from spontanees.noms_entreprise import nom_montre
 from database.connexion import SessionLocal
 from database.dates import depuis_base, en_texte, fuseau_affichage, maintenant_utc
 from database.models import Entreprise, EntrepriseMode, Envoi, HistoriqueStatut, PropositionExterne, ReponseMail
@@ -101,7 +102,7 @@ def lire_propositions(user_id: int) -> dict:
                     .join(EntrepriseMode, EntrepriseMode.entreprise_id == Entreprise.id)
                     .filter(EntrepriseMode.user_id == user_id, EntrepriseMode.mail_envoye.is_(True))
                     .order_by(Entreprise.nom_commercial).all())
-        existantes = [{"entreprise_id": e.id, "mode": m.mode, "nom": e.nom_commercial or "?",
+        existantes = [{"entreprise_id": e.id, "mode": m.mode, "nom": nom_montre(e) or "?",
                        "poste": m.poste or "", "envoye_le": en_texte(m.mail_envoye_le, "%d/%m/%Y")}
                       for e, m in lignes]
         return {"propositions": [_vers_dict(p) for p in props], "existantes": existantes}

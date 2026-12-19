@@ -16,9 +16,12 @@ tard », à la période donnée. Jamais :
     candidature déposée sur La Bonne Alternance, ou vers une adresse
     invalide.
 
-Le brouillon est rédigé par l'IA locale, contrôlé contre les inventions
-(D221) et mis en typographie française (D222) ; refusé, il reste vide avec
-une note. Rien ne part sans validation : envoyer() n'est appelée que par
+Le texte est l'un des trois textes fixes de son cas (D285) : sans réponse,
+candidature à l'étude, « revenez plus tard ». Ni l'objet ni le texte ne
+citent l'entreprise ; ils citent la recherche du profil du mode et sont
+signés comme le mail de candidature. Une relance déjà notée est remise au
+texte de son cas quand elle est proposée dans la liste du jour (a_programmer)
+et juste avant son envoi. Rien ne part sans validation : envoyer() n'est appelée que par
 l'envoi programmé (envoyer_programmee, relance cochée dans la liste du jour,
 D280), jamais par le relevé ni la campagne ; plus d'envoi depuis le suivi (D282).
 """
@@ -31,6 +34,7 @@ from database.models import Entreprise, EntrepriseMode, EtatAdresse, Envoi, Hist
 from boite import regle_relance as regle
 from shared import config
 from shared.erreurs import ErreurUtilisateur
+from spontanees.noms_entreprise import nom_montre
 
 STATUTS_RELANCABLES = regle.STATUTS_RELANCABLES
 PROPOSEE, ENVOYEE, IGNOREE = "proposee", "envoyee", "ignoree"
@@ -124,7 +128,7 @@ def eligibles(user_id: int, maintenant: datetime | None = None, jours: int | Non
             envoi = (db.query(Envoi).filter_by(user_id=user_id, entreprise_id=e.id, mode=m.mode)
                        .order_by(Envoi.envoye_le.desc()).first())
             vues.add(e.id)
-            out.append({"entreprise_id": e.id, "mode": m.mode, "nom": (e.nom_commercial or "?")[:80],
+            out.append({"entreprise_id": e.id, "mode": m.mode, "nom": (nom_montre(e) or "?")[:80],
                         "destinataire": dest, "envoye_le": depuis_base(m.mail_envoye_le),
                         "message_id": envoi.message_id if envoi else "", "cas": c.cas,
                         "reponse_le": c.reponse_le, "extrait": c.extrait, "periode": c.periode,
@@ -161,79 +165,58 @@ def infos_suivi(user_id: int, couples, maintenant: datetime | None = None) -> di
         return out
 
 
-# ─── Brouillon ────────────────────────────────────────────────────────────────
-_CONTEXTE = {
-    regle.SILENCE: "et n'a pas eu de réponse (au plus un accusé de réception).",
-    regle.ETUDE: "et l'entreprise a répondu le {reponse} que la candidature était à l'étude ou transmise "
-                 "en interne. Leur phrase : « {extrait} ».",
-    regle.PLUS_TARD: "et l'entreprise a répondu le {reponse} de revenir vers elle plus tard. "
-                     "Leur phrase : « {extrait} ».",
+# ─── Texte (D285) : trois textes fixes, sans nom d'entreprise ───────────────
+TEXTES = {
+    regle.SILENCE: """\
+Bonjour,
+
+Je me permets de revenir vers vous au sujet de ma candidature spontanée pour {demande}, envoyée le {envoi}.
+
+Elle est toujours d'actualité. Je reste à votre disposition pour un échange et peux vous renvoyer mon CV si besoin.
+
+Cordialement,
+""",
+    regle.ETUDE: """\
+Bonjour,
+
+Merci encore pour votre réponse au sujet de ma candidature spontanée pour {demande}. Je me permets de revenir vers vous pour savoir si son étude a pu avancer.
+
+Je reste à votre disposition pour tout renseignement complémentaire.
+
+Cordialement,
+""",
+    regle.PLUS_TARD: """\
+Bonjour,
+
+Vous m'aviez proposé de revenir vers vous plus tard au sujet de ma candidature spontanée pour {demande}. Je me permets donc de le faire : elle est toujours d'actualité.
+
+Une place serait-elle possible aujourd'hui ? Je reste à votre disposition pour un échange.
+
+Cordialement,
+""",
 }
-_CONSIGNE = {
-    regle.SILENCE: "il rappelle la candidature envoyée à cette date, demande si elle a pu être étudiée et redit "
-                   "l'intérêt pour l'entreprise, sans insister.",
-    regle.ETUDE: "il remercie pour leur réponse, demande poliment où en est l'étude de la candidature et redit "
-                 "l'intérêt pour l'entreprise, sans insister ; il ne dit jamais qu'il n'y a pas eu de réponse.",
-    regle.PLUS_TARD: "il rappelle leur message (revenir vers eux à cette période), redit l'intérêt pour "
-                     "l'entreprise et demande si une place est maintenant possible, sans insister ; il ne dit "
-                     "jamais qu'il n'y a pas eu de réponse.",
-}
+DEMANDE = {"stage": "un stage de {duree_semaines} semaines, du {date_debut} au {date_fin}",
+           "alternance": "un contrat en alternance", "job": "un emploi"}
 
 
-def messages_relance(nom: str, mode: str, envoye_le: str, profil: dict, interdits=(), cas: str = regle.SILENCE,
-                     reponse_le: str = "", extrait: str = "") -> list[dict]:
-    """Consigne de la relance, adaptée au cas (D283) : on ne relance pas une
-    entreprise qui a répondu comme une entreprise silencieuse."""
-    from boite.tri import _identite
-    cas = cas if cas in _CONTEXTE else regle.SILENCE
-    contexte = _CONTEXTE[cas].format(reponse=reponse_le or "?", extrait=" ".join((extrait or "").split())[:300])
-    consigne = (
-        f"La personne a envoyé une candidature spontanée ({_MODES_TEXTE.get(mode, mode)}) à l'entreprise "
-        f"{nom or 'nom inconnu'} le {envoye_le}, par mail, {contexte}\n\n"
-        f"=== CE QUE LE PROFIL DIT DE LA PERSONNE (rien d'autre) ===\n{_identite(profil) or '(vide)'}\n\n"
-        f"Écris un mail de relance court (70 mots au plus), poli, à la première personne : {_CONSIGNE[cas]}\n"
-        "- aucun fait, outil, diplôme, date ou disponibilité absents du profil ;\n"
-        "- ne parle d'aucune pièce jointe ;\n"
-        "- commence par « Bonjour, » ;\n"
-        "- termine par une formule de politesse et le prénom et nom du profil ;\n"
-        "- texte brut, sans objet, sans markdown.\n"
-        + (f"\nIMPORTANT : n'emploie aucun de ces termes, absents du profil : {', '.join(interdits)}.\n" if interdits else "")
-        + '\nRéponds uniquement avec cet objet JSON : {"texte": "<mail>"}')
-    return [{"role": "system", "content": "Tu rédiges des mails en français pour la personne candidate. Tu réponds "
-                                          "uniquement par un objet JSON valide, sans texte autour."},
-            {"role": "user", "content": consigne}]
-
-
-def rediger(nom: str, mode: str, envoye_le: datetime, profil: dict, cas: str = regle.SILENCE,
-            reponse_le=None, extrait: str = "") -> dict:
-    """{"brouillon", "note"} : contrôlé (D221), typographié (D222) ; vide
-    avec une note si l'IA invente deux fois ou est en panne."""
-    from boite.tri import _lignes_en_phrases
-    from shared.anti_invention import inventions, message_refus
-    from shared.ia import ErreurIA, appeler_structure
-    from shared.schemas_ia import RelanceMail
+def texte_relance(cas: str, mode: str, profil: dict, envoye_le: datetime | None) -> str:
+    """Texte fixe du cas (D285), rempli avec le profil du mode et signé comme
+    le mail de candidature (prénom et nom, téléphone, email). Sans les dates
+    du stage dans le profil : « un stage », plutôt qu'un trou dans le texte."""
+    from shared.balises_mail import remplir
+    from shared.stage import date_en_lettres
     from shared.typographie import typographier
-    date_txt = f"{envoye_le.astimezone(fuseau_affichage()):%d/%m/%Y}"
-    reponse_txt = f"{reponse_le:%d/%m/%Y}" if reponse_le else ""
-    identite = " ".join(str(profil.get(k) or "") for k in ("prenom", "nom", "telephone", "email_contact", "ville",
-                                                            "etablissement", "disponibilite", "linkedin"))
-    source = {"entreprise": nom, "description": f"{nom} {date_txt} {reponse_txt} {extrait} "
-                                                f"{_MODES_TEXTE.get(mode, mode)} {identite}",
-              "titre": "", "lieu": ""}
-    interdits, trouvees = [], []
-    for _ in range(2):
-        try:
-            r = appeler_structure(messages_relance(nom, mode, date_txt, profil, interdits, cas, reponse_txt, extrait),
-                                  RelanceMail, usage="reponses", temperature=0.4)
-        except ErreurIA as e:
-            return {"brouillon": "", "note": f"Brouillon non rédigé : IA indisponible ({type(e).__name__}). "
-                                             "Écris la relance à la main."}
-        trouvees = inventions(_lignes_en_phrases(r.texte), profil, source)
-        if not trouvees:
-            return {"brouillon": typographier(r.texte.strip()), "note": ""}
-        interdits = [f"« {t['terme']} »" for t in trouvees]
-    return {"brouillon": "", "note": message_refus(trouvees).replace("Paragraphe refusé", "Brouillon refusé")
-            + " Écris la relance à la main."}
+    envoi = date_en_lettres(envoye_le.astimezone(fuseau_affichage()).date()) if envoye_le else ""
+    trame = TEXTES.get(cas, TEXTES[regle.SILENCE])
+    if not envoi:
+        trame = trame.replace(", envoyée le {envoi}", "")
+    try:
+        demande = remplir(DEMANDE.get(mode, "un emploi"), profil, mode)
+    except ErreurUtilisateur:
+        demande = "un stage" if mode == "stage" else "un emploi"
+    nom = f"{profil.get('prenom') or ''} {profil.get('nom') or ''}".strip()
+    signature = [x for x in (nom, (profil.get("telephone") or "").strip(), (profil.get("email") or "").strip()) if x]
+    return typographier(trame.replace("{demande}", demande).replace("{envoi}", envoi) + "\n".join(signature))
 
 
 def objet_relance(profil: dict, mode: str) -> str:
@@ -245,7 +228,7 @@ def objet_relance(profil: dict, mode: str) -> str:
     return f"Re: {objet}" if objet else "Relance de ma candidature spontanée"
 
 
-def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = True, journal=None) -> list[dict]:
+def proposer(user_id: int, maintenant: datetime | None = None, journal=None) -> list[dict]:
     """Note une relance « proposée » (brouillon compris) pour chaque
     candidature à relancer. Rien n'est envoyé. Retourne les nouvelles."""
     from database.profil_db import lire_profil
@@ -254,8 +237,7 @@ def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = T
         if c["mode"] not in profils:
             profils[c["mode"]] = lire_profil(user_id, mode=c["mode"])
         profil = profils[c["mode"]]
-        b = rediger(c["nom"], c["mode"], c["envoye_le"], profil, c["cas"], c["reponse_le"], c["extrait"]) if avec_ia else \
-            {"brouillon": "", "note": "Brouillon non rédigé (IA non demandée) : écris la relance à la main."}
+        b = {"brouillon": texte_relance(c["cas"], c["mode"], profil, c["envoye_le"]), "note": ""}
         db = SessionLocal()
         try:
             existante = db.query(Relance).filter_by(user_id=user_id, entreprise_id=c["entreprise_id"]).first()
@@ -289,27 +271,41 @@ def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = T
 # ─── Interface ────────────────────────────────────────────────────────────────
 def a_programmer(user_id: int, mode: str, maintenant: datetime | None = None) -> list[dict]:
     """Relances du mode pour la liste de l'envoi programmé (D280) : proposées,
-    brouillon écrit, candidature toujours à relancer selon son cas (D283),
-    brouillon rédigé après leur dernière réponse. Ordre (D283) : celles qui
+    candidature toujours à relancer selon son cas (D283), notées après leur
+    dernière réponse ; chacune remise au texte fixe de son cas (D285). Ordre (D283) : celles qui
     ont dit étudier la candidature (ou de revenir), puis les silencieuses, de
     la plus ancienne candidature à la plus récente. Éléments de
     la liste du jour : {"id": "r<id>", "relance", "entreprise_id", "nom", "adresses"}."""
+    from database.profil_db import lire_profil
     aujourd_hui = (maintenant or maintenant_utc()).astimezone(fuseau_affichage()).date()
+    profil = None
     with SessionLocal() as db:
         out = []
         for rel, e in (db.query(Relance, Entreprise).join(Entreprise, Entreprise.id == Relance.entreprise_id)
                        .filter(Relance.user_id == user_id, Relance.mode == mode, Relance.etat == PROPOSEE)
                        .order_by(Relance.propose_le)):
             m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=e.id, mode=mode).first()
-            if not (rel.brouillon or "").strip() or m is None:
+            if m is None:
                 continue
             c = cas_de(db, user_id, e, m)
             if motif(db, user_id, e, m, aujourd_hui, rel=rel, c=c):
                 continue
+            profil = profil if profil is not None else lire_profil(user_id, mode=mode)
+            _au_texte(rel, c.cas, m, profil)
             out.append(({regle.ETUDE: 0, regle.PLUS_TARD: 1}.get(c.cas, 2), str(m.mail_envoye_le or ""), rel.id,
                         {"id": f"r{rel.id}", "relance": rel.id, "entreprise_id": e.id, "cas": c.cas,
-                         "nom": (e.nom_commercial or e.nom or "?")[:50], "adresses": [rel.destinataire]}))
+                         "nom": (nom_montre(e) or "?")[:50], "adresses": [rel.destinataire]}))
+        db.commit()
         return [x for *_, x in sorted(out, key=lambda t: t[:3])]
+
+
+def _au_texte(rel: Relance, cas: str, m: EntrepriseMode, profil: dict) -> None:
+    """Remet la relance au texte fixe de son cas et à l'objet du profil
+    (D285) : les brouillons écrits par l'IA, qui pouvaient citer un ancien
+    nom, sont refaits au moment où ils sont proposés."""
+    texte, objet = texte_relance(cas, rel.mode, profil, depuis_base(m.mail_envoye_le)), objet_relance(profil, rel.mode)[:300]
+    if (rel.brouillon, rel.objet, rel.brouillon_note) != (texte, objet, ""):
+        rel.brouillon, rel.objet, rel.brouillon_note = texte, objet, ""
 
 
 def envoyer_programmee(user_id: int, relance_id: int) -> str:
@@ -324,8 +320,15 @@ def envoyer_programmee(user_id: int, relance_id: int) -> str:
     from shared import smtp
     from shared.compte_envoi import _compte_complet
     essai = bool(_compte_complet(user_id).get("mode_test"))   # mode essai : jamais notée faite, ni incertaine
+    from database.profil_db import lire_profil
     with SessionLocal() as db:
         rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id).first()
+        m = rel and db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=rel.entreprise_id,
+                                                       mode=rel.mode).first()
+        e = rel and db.get(Entreprise, rel.entreprise_id)
+        if rel is not None and rel.etat == PROPOSEE and m is not None and e is not None:
+            _au_texte(rel, cas_de(db, user_id, e, m).cas, m, lire_profil(user_id, mode=rel.mode))   # D285
+            db.commit()
         texte = rel.brouillon if rel is not None else ""
     try:
         envoyer(user_id, relance_id, texte)

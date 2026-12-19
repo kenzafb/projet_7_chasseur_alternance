@@ -16,6 +16,7 @@ Règles de statut (D229) :
   - chaque changement est écrit dans historique_statuts, et s'annule.
 """
 
+from spontanees.noms_entreprise import nom_montre
 from datetime import datetime
 
 from database.connexion import SessionLocal
@@ -55,7 +56,7 @@ def envois_incertains(user_id: int, mode: str | None = None) -> list[dict]:
             q = q.filter(Envoi.mode == mode)
         return [{"message_id": v.message_id, "entreprise_id": v.entreprise_id, "mode": v.mode,
                  "destinataires": list(v.destinataires or []), "le": depuis_base(v.envoye_le),
-                 "nom": (e.nom_commercial or e.nom or "?")[:50]} for v, e in q.order_by(Envoi.envoye_le)]
+                 "nom": (nom_montre(e) or "?")[:50]} for v, e in q.order_by(Envoi.envoye_le)]
 
 
 def changer_origine_envoi(user_id: int, message_id: str, origine: str) -> bool:
@@ -469,7 +470,7 @@ def noms_entreprises(user_id: int, ids) -> dict[int, str]:
     if not ids:
         return {}
     with SessionLocal() as db:
-        return {e.id: e.nom_commercial or e.nom or "" for e in
+        return {e.id: nom_montre(e) for e in
                 db.query(Entreprise).filter(Entreprise.user_id == user_id, Entreprise.id.in_(ids))}
 
 
@@ -548,7 +549,7 @@ def trancher_a_trier(user_id: int, mon_adresse: str = "", appliquer: bool = Fals
         contactees = {}
         for e in db.query(Envoi).filter_by(user_id=user_id):
             contactees.setdefault(e.entreprise_id, set()).update(x.lower() for x in e.destinataires or [])
-        noms = {e.id: e.nom_commercial or e.nom or "" for e in db.query(Entreprise).filter_by(user_id=user_id)}
+        noms = {e.id: nom_montre(e) for e in db.query(Entreprise).filter_by(user_id=user_id)}
         for r in (db.query(ReponseMail).filter_by(user_id=user_id, type="humaine", etat="a_trier")
                   .order_by(ReponseMail.recu_le)):
             ligne = {"reponse_id": r.id, "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
@@ -614,7 +615,7 @@ def actions_ouvertes(user_id: int, mode: str | None = None) -> list[dict]:
             lignes = [r for r in lignes if r.mode == mode
                       or (not r.mode and any(c.get("mode") == mode for c in r.candidats or []))]
         ids = {r.entreprise_id for r in lignes if r.entreprise_id}
-        noms = {e.id: e.nom_commercial or e.nom or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))}
+        noms = {e.id: nom_montre(e) for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))}
         out = []
         for r in lignes:
             a = a_faire.action(r)
@@ -672,7 +673,7 @@ def lire_reponses(user_id: int, mode: str | None = None, categorie: str | None =
             lignes = [r for r in lignes if r.mode == mode
                       or (not r.mode and any(c.get("mode") == mode for c in r.candidats or []))]
         ids = {r.entreprise_id for r in lignes if r.entreprise_id}
-        noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
+        noms = {e.id: nom_montre(e) for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
         return [_vers_dict(r, noms) for r in lignes]
     finally:
         db.close()
@@ -712,7 +713,7 @@ def brouillons_a_deposer(user_id: int) -> list[dict]:
                 continue
             garder.append((r, a))
         ids = {r.entreprise_id for r, _ in garder if r.entreprise_id}
-        noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
+        noms = {e.id: nom_montre(e) for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
         return [{**_vers_dict(r, noms), "message_id": r.message_id, "type_action": a["type"],
                  "adresse_action": a.get("valeur", "")} for r, a in garder]
     finally:

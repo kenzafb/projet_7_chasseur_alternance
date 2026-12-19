@@ -176,13 +176,19 @@ def repartition_par_source(paires) -> dict:
 def noms_affiches(e) -> tuple[str, str]:
     """(nom principal, nom secondaire) d'une entreprise (D192) : la
     dénomination de l'unité légale d'abord (annuaire, ou Sirene), puis le
-    nom d'établissement ou l'enseigne s'il est différent."""
-    from spontanees.noms_entreprise import denomination_connue
+    nom d'établissement ou l'enseigne s'il est différent. Un ancien nom du
+    SIREN n'est pas montré comme nom d'établissement (D285)."""
+    from spontanees.noms_entreprise import denomination_connue, noms_montres
     extra = e.extra or {}
     etablissement = (e.nom_commercial or extra.get("nom") or "").strip()
     principal = denomination_connue({"_extra": extra, "sources": list(e.sources or [])}).strip() or etablissement
-    secondaire = etablissement if etablissement.casefold() != principal.casefold() else ""
+    secondaire = etablissement if etablissement.casefold() != principal.casefold() and not noms_montres(e)[1] else ""
     return principal or "?", secondaire
+
+
+def _ancien(e) -> str:
+    from spontanees.noms_entreprise import noms_montres
+    return noms_montres(e)[1][:60]
 
 
 def lieu_de_l_entreprise(e: Entreprise) -> dict | None:
@@ -252,6 +258,7 @@ def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
                 "id":     e.id,
                 "nom":    noms_affiches(e)[0][:60],
                 "nom_etablissement": noms_affiches(e)[1][:60],
+                "ancien_nom": _ancien(e),          # D285 : trouvé par la recherche
                 "ville":  e.ville or "",
                 "email":  (e.emails_trouves or [""])[0] if e.emails_trouves else "",
                 "envoye": True,
@@ -270,6 +277,7 @@ def calculer_stats(user_id: int, mode: str = MODE_DEFAUT) -> dict:
                 "id":        e.id,
                 "nom":       noms_affiches(e)[0][:60],
                 "nom_etablissement": noms_affiches(e)[1][:60],
+                "ancien_nom": _ancien(e),          # D285 : trouvé par la recherche
                 "ville":     e.ville or "",
                 # Première adresse validée : une adresse à valider ne rend pas l'entreprise prête (D216)
                 "email":     _destinataire(e)["adresse"],
@@ -438,6 +446,8 @@ def _entreprise_vers_dict(e, m, ailleurs=()) -> dict:
     d["page_carrieres"] = extra.get("page_carrieres") or ""                     # D191
     d["erreur_recherche"] = extra.get("erreur_recherche")                      # D265 : None sans erreur
     d["coupee"] = extra.get("coupee")                                          # D276 : None si jamais coupée
+    from spontanees.noms_entreprise import noms_montres
+    d["nom_montre"], d["ancien_nom"] = noms_montres(e)                         # D285
     # On garde extra complet aussi, au cas où
     d["_extra"] = extra
     d["_id"] = e.id   # id technique en base, pour réécrire précisément
@@ -879,6 +889,7 @@ def ajouter_entreprises(user_id: int, liste: list[dict], mode: str = MODE_DEFAUT
                 "categorie_juridique": d.get("categorie_juridique", ""),
                 "siege":       d.get("siege"),
                 "autres_noms": d.get("autres_noms") or [],   # D167
+                **({"anciens_noms": d["anciens_noms"]} if "anciens_noms" in d else {}),   # D285
                 "code_commune": d.get("code_commune", ""),
                 "geo":         d.get("geo"),                  # D220
                 **({"la_bonne_boite": d["la_bonne_boite"]} if d.get("la_bonne_boite") else {}),   # D262

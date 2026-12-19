@@ -458,6 +458,26 @@ def est_administration(entreprise: dict) -> bool:
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
+def noter_anciens_noms(entreprises: dict, cle: str, pause_s: float = None) -> int:
+    """Nouvelles entreprises dont le nom d'établissement diffère de la raison
+    sociale : leurs anciennes raisons sociales Sirene (D285), une requête
+    chacune. Sans réponse, rien n'est noté (le nom reste celui d'établissement)."""
+    from spontanees.noms_entreprise import a_verifier, anciens_noms_sirene
+    pause_s = P.PAUSE_S if pause_s is None else pause_s
+    n = 0
+    for e in entreprises.values():
+        if e.get("_deja_en_base") or "anciens_noms" in e or not a_verifier({"nom_commercial": e.get("nom_commercial"),
+                                                                            "extra": {"nom": e.get("nom")}}):
+            continue
+        if n:
+            time.sleep(pause_s)
+        n += 1
+        anciens = anciens_noms_sirene(e.get("siren") or "", cle)
+        if anciens is not None:
+            e["anciens_noms"] = anciens
+    return n
+
+
 def enregistrer(user_id, entreprises: dict, sirens_vus=(), mode=MODE_DEFAUT) -> int:
     """Nouvelles entreprises du mode en base (une entreprise déjà connue
     dans un autre mode y est sélectionnée, sans doublon), et source
@@ -729,6 +749,8 @@ def main(user_id, stop_event=None, on_progress=None, max_entreprises=None, log_f
     if lbb and not (stop_event and stop_event.is_set()):
         lbb.passe("grandes")
         lbb.passe("reste")
+    if not (stop_event and stop_event.is_set()):
+        noter_anciens_noms(entreprises, cle)          # D285 : ancien nom d'un SIREN
     nb_ajoutees = enregistrer(user_id, entreprises, collecte.sirens_vus, mode) - (lbb.ajoutees if lbb else 0)
     deja = sum(1 for e in entreprises.values() if e.get("_vue_par_sirene")) + len(collecte.sirens_vus)
     duree = time.monotonic() - debut

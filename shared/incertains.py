@@ -57,7 +57,8 @@ def _noms(ids) -> dict[int, str]:
     from database.connexion import SessionLocal
     from database.models import Entreprise
     with SessionLocal() as db:
-        return {e.id: (e.nom_commercial or e.nom or "?")[:50]
+        from spontanees.noms_entreprise import nom_montre
+        return {e.id: (nom_montre(e) or "?")[:50]
                 for e in db.query(Entreprise).filter(Entreprise.id.in_(list(ids)))}
 
 

@@ -130,7 +130,8 @@ def mails_rattaches(user_id: int) -> list[dict]:
             contactees.setdefault(e.entreprise_id, set()).update(a.lower() for a in e.destinataires or [])
         reponses = db.query(ReponseMail).filter_by(user_id=user_id).all()
         ids = {e.entreprise_id for e in envois} | {r.entreprise_id for r in reponses if r.entreprise_id}
-        noms = {e.id: e.nom_commercial or "" for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
+        from spontanees.noms_entreprise import nom_montre
+        noms = {e.id: nom_montre(e) for e in db.query(Entreprise).filter(Entreprise.id.in_(ids))} if ids else {}
         from boite import a_faire
         out = [{"message_id": e.message_id, "date": e.envoye_le, "entreprise": noms.get(e.entreprise_id, ""),
                 "mode": e.mode, "sens": "envoyé", "libelle": libelle_vise(e.mode, False), "reponse_id": None}
