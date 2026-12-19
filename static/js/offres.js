@@ -1,7 +1,8 @@
 /* ============================================================================
    offres.js — page Offres : liste à gauche, volet de détail à droite (D145)
    Onglets À voir, Gardées, Écartées ; une offre jamais ouverte est en gras
-   avec un point vert, et devient « vue » à l'ouverture. Sur téléphone, la
+   avec le mot « Nouvelle » (D286, à la place d'un point de couleur), et
+   devient « vue » à l'ouverture. Sur téléphone, la
    liste puis le détail en plein écran.
    ============================================================================ */
 import { api, esc, lienSur, majCompteur } from "./api.js";
@@ -132,9 +133,9 @@ function ligne(o) {
         <span class="offre-ligne__titre">${esc(o.titre || "Offre sans titre")}</span>
         <span class="offre-ligne__lieu">${esc(lieu)}</span>
         <span class="visuellement-cache">${o.verdict === NON_ANALYSEE ? "Pas encore notée" : sansNote(o) ? "Écartée sans être notée"
-          : `Notée ${esc(o.score ?? 0)} sur 10, ${t.mot.toLowerCase()}`}${nonVue ? ", pas encore vue" : ""}</span>
+          : `Notée ${esc(o.score ?? 0)} sur 10, ${t.mot.toLowerCase()}`}</span>
       </span>
-      ${nonVue ? '<span class="offre-ligne__point" aria-hidden="true"></span>' : ""}
+      ${nonVue ? '<span class="suivi-ligne__etat is-a-toi">Nouvelle</span>' : ""}
     </button>
   </li>`;
 }
