@@ -101,9 +101,9 @@ def test_fichier_de_regles_lisible_et_complet():
 
 
 def test_provenance(ia):
-    ia.reponse = '{"valides": ["gerant@gmail.com"], "meilleur_contact": null}'
-    tri = ve.trier(["contact@acme.fr", "gerant@gmail.com"], "acme.fr", nom="ACME", verifie=True)
-    assert tri["provenance"] == {"contact@acme.fr": ve.REGLE, "gerant@gmail.com": ve.IA}
+    ia.reponse = '{"valides": ["gerant@acme.fr"], "meilleur_contact": null}'
+    tri = ve.trier(["contact@acme.fr", "gerant@acme.fr"], "acme.fr", nom="ACME", verifie=True)
+    assert tri["provenance"] == {"contact@acme.fr": ve.REGLE, "gerant@acme.fr": ve.IA}
 
 
 def test_section_inconnue_refusee(tmp_path, monkeypatch):
@@ -135,21 +135,21 @@ def test_sans_ia_douteux_non_valides(ia):
 
 
 def test_un_appel_par_entreprise_pour_les_douteux(ia):
-    ia.reponse = '{"valides": ["gerant@gmail.com"], "meilleur_contact": "gerant@gmail.com"}'
-    tri = ve.trier(["contact@acme.fr", "gerant@gmail.com", "contact@agence.fr"], "acme.fr", nom="ACME",
-                   texte="Le gérant : gerant@gmail.com. Site réalisé par contact@agence.fr", verifie=True)
-    assert tri["valides"] == ["contact@acme.fr", "gerant@gmail.com"] and tri["douteux"] == []
+    ia.reponse = '{"valides": ["gerant@acme.fr"], "meilleur_contact": "gerant@acme.fr"}'
+    tri = ve.trier(["contact@acme.fr", "gerant@acme.fr", "contact@agence.fr"], "acme.fr", nom="ACME",
+                   texte="Le gérant : gerant@acme.fr. Site réalisé par contact@agence.fr", verifie=True)
+    assert tri["valides"] == ["contact@acme.fr", "gerant@acme.fr"] and tri["douteux"] == []
     assert tri["ecartes"] == [("contact@agence.fr", "autre domaine que le site vérifié")]   # règles (D162)
-    assert tri["meilleur_contact"] == "gerant@gmail.com"
+    assert tri["meilleur_contact"] == "gerant@acme.fr"
     assert len(ia.appels) == 1 and ia.appels[0]["model"] == "ministral-3:3b"
     texte = ia.textes(0)
-    assert "Entreprise : ACME" in texte and "- gerant@gmail.com : « Le gérant" in texte
+    assert "Entreprise : ACME" in texte and "- gerant@acme.fr : « Le gérant" in texte
     assert "contact@acme.fr" in texte                      # proposée comme meilleur contact
     corps = ia.appels[0]
     assert corps["options"]["temperature"] == 0.1
     proprietes = corps["format"]["properties"]
-    assert proprietes["valides"]["items"]["enum"] == ["gerant@gmail.com"]
-    assert proprietes["meilleur_contact"]["enum"] == ["contact@acme.fr", "gerant@gmail.com", None]
+    assert proprietes["valides"]["items"]["enum"] == ["gerant@acme.fr"]
+    assert proprietes["meilleur_contact"]["enum"] == ["contact@acme.fr", "gerant@acme.fr", None]
 
 
 def test_pas_d_appel_sans_douteuse(ia):
@@ -160,32 +160,32 @@ def test_pas_d_appel_sans_douteuse(ia):
 @pytest.mark.parametrize("reponse", [
     '{"valides": ["inventee@x.fr"], "meilleur_contact": null}',     # adresse hors énumération
     '{"valides": [], "meilleur_contact": "inventee@x.fr"}',
-    '{"valides": "a@gmail.com", "meilleur_contact": null}',
+    '{"valides": "a@acme.fr", "meilleur_contact": null}',
 ])
 def test_adresse_inventee_refusee(ia, reponse):
     ia.reponse = reponse
-    tri = ve.trier(["a@gmail.com"], "acme.fr", verifie=True)
-    assert tri["douteux"] == ["a@gmail.com"] and tri["valides"] == [] and len(ia.appels) == 2   # redemandée
+    tri = ve.trier(["a@acme.fr"], "acme.fr", verifie=True)
+    assert tri["douteux"] == ["a@acme.fr"] and tri["valides"] == [] and len(ia.appels) == 2   # redemandée
 
 
 def test_meilleur_contact_ecarte_ignore(ia):
-    ia.reponse = '{"valides": [], "meilleur_contact": "a@gmail.com"}'
-    tri = ve.trier(["a@gmail.com"], "acme.fr", verifie=True)
-    assert tri["meilleur_contact"] is None and tri["ecartes"][0][0] == "a@gmail.com"
+    ia.reponse = '{"valides": [], "meilleur_contact": "a@acme.fr"}'
+    tri = ve.trier(["a@acme.fr"], "acme.fr", verifie=True)
+    assert tri["meilleur_contact"] is None and tri["ecartes"][0][0] == "a@acme.fr"
 
 
 def test_ia_bloquante_douteuses_gardees(ia):
     ia.panne = lambda corps: httpx.ConnectError("refused")
-    tri = ve.trier(["a@gmail.com", "b@gmail.com"], "acme.fr", verifie=True)
-    assert tri["douteux"] == ["a@gmail.com", "b@gmail.com"] and len(ia.demarrages) == 1 and ia.appels == []
+    tri = ve.trier(["a@acme.fr", "b@acme.fr"], "acme.fr", verifie=True)
+    assert tri["douteux"] == ["a@acme.fr", "b@acme.fr"] and len(ia.demarrages) == 1 and ia.appels == []
     assert "IA locale injoignable" in tri["ia_bloquee"]
 
 
 def test_ia_passagere_douteuses_gardees(ia):
     ia.file = [erreur_http(503), erreur_http(503)]
-    tri = ve.trier(["a@gmail.com", "b@gmail.com"], "acme.fr", verifie=True)
-    assert tri["douteux"] == ["a@gmail.com", "b@gmail.com"] and "erreur_ia" in tri
-    assert set(tri["contextes"]) == {"a@gmail.com", "b@gmail.com"}
+    tri = ve.trier(["a@acme.fr", "b@acme.fr"], "acme.fr", verifie=True)
+    assert tri["douteux"] == ["a@acme.fr", "b@acme.fr"] and "erreur_ia" in tri
+    assert set(tri["contextes"]) == {"a@acme.fr", "b@acme.fr"}
 
 
 def test_entreprise_d_avant_la_phase_7():

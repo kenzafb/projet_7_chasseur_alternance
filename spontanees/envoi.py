@@ -52,7 +52,7 @@ from shared.chiffrement import ChiffrementIndisponible
 from shared.compte_envoi import exiger_compte_verifie
 from shared.erreurs import ErreurUtilisateur
 from shared.destinataire import RAISON_SECOURS, choisir, confirmees_de, donnees_de, suivante
-from shared.validation_emails import emails_douteux, emails_valides
+from shared.validation_emails import emails_douteux, emails_valides, refus_avant_envoi, site_verifie
 from database.boite_db import ORIGINE_INCERTAIN, adresses_invalides, enregistrer_envoi, entreprises_incertaines
 from database.compte_envoi_db import liberer_envoi, marquer_verification, reserver_envoi
 from database.dedup_db import ajouter_emails_contactes, lire_emails_contactes, normaliser_email
@@ -172,7 +172,8 @@ def choix_destinataire(entreprise) -> dict:
     """Destinataire unique de l'entreprise et ses secours (D228), parmi ses
     adresses validées ; le choix fait à la main d'abord."""
     extra = entreprise.get("_extra") or {}
-    return choisir(emails_valides(entreprise), extra.get("destinataire_choisi"), confirmees_de(extra), donnees_de(extra))
+    return choisir(emails_valides(entreprise), extra.get("destinataire_choisi"), confirmees_de(extra), donnees_de(extra),
+                   domaine_site=site_verifie(entreprise))
 
 
 # Adresse donnée par l'entreprise dans une réponse (D247)
@@ -274,6 +275,11 @@ def envoyable(e) -> bool:
     return not e.get("mail_envoye") or (a_renvoyer(e) and bool(adresses_nouvelles(e, set())))
 
 
+def _partiraient(e, adresses) -> bool:
+    """Des adresses à viser, toutes acceptées par le dernier contrôle (D290)."""
+    return bool(adresses) and not any(refus_avant_envoi(a, e) for a in adresses)
+
+
 def compter_a_envoyer(user_id, mode) -> int:
     """Entreprises avec email, pas encore envoyées, dont au moins une adresse
     n'a pas été contactée dans ce mode : le maximum utile d'un envoi."""
@@ -282,7 +288,7 @@ def compter_a_envoyer(user_id, mode) -> int:
     invalides = adresses_invalides(user_id)
     incertaines = entreprises_incertaines(user_id, mode)
     return sum(1 for e in entreprises
-               if envoyable(e) and e["_id"] not in incertaines and adresses_nouvelles(e, deja, invalides))
+               if envoyable(e) and e["_id"] not in incertaines and _partiraient(e, adresses_nouvelles(e, deja, invalides)))
 
 
 def pretes(user_id, mode, maximum=None, invalides_en_plus=frozenset()) -> list[dict]:
@@ -300,7 +306,7 @@ def pretes(user_id, mode, maximum=None, invalides_en_plus=frozenset()) -> list[d
         if maximum is not None and len(out) >= maximum:
             break
         nouvelles = adresses_nouvelles(e, deja, invalides) if envoyable(e) and e["_id"] not in incertaines else []
-        if nouvelles:
+        if _partiraient(e, nouvelles):
             deja.update(nouvelles)
             choix = choix_destinataire(e)
             out.append({"id": e["_id"], "nom": (e.get("nom_commercial") or e.get("nom") or "?")[:50],
@@ -640,6 +646,12 @@ def main(user_id, limite=LIMITE_PAR_RUN, test=False, stop_event=None, log_fn=Non
             e["mail_destinataires"] = []
             e["mail_note"]          = "skip — tous emails déjà contactés"
             touchees.append(e)
+            continue
+
+        # Dernier contrôle (D290) : un webmail ou une adresse hors du domaine du
+        # site vérifié ne part que validé à la main ; l'entreprise attend, non marquée
+        if refus := next((r for r in (refus_avant_envoi(a, e) for a in emails_nouveaux) if r), None):
+            _log(f"  ⏭️  {nom} — {refus} : à valider toi-même dans Spontanées, skip")
             continue
 
         nb_secours = len(emails_uniques) - len(emails_nouveaux)

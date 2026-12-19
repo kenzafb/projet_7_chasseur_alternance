@@ -153,7 +153,7 @@ def trancher_meme_nom(email: str, domaine_site: str, dns=None) -> tuple[str, str
     local, _, domaine = email.rpartition("@")
     if domaine.rsplit(".", 1)[-1] not in EXTENSIONS_MEME_NOM:
         return DOUTEUX, f"{RAISON_MEME_NOM} (extension étrangère)"
-    decision, raison = classer(f"{local}@{domaine_parent(domaine_site)}", domaine_site, True)
+    decision, raison = classer(f"{local}@{domaine_parent_complet(domaine_site)}", domaine_site, True)
     return decision, (f"{RAISON_MEME_NOM}, {raison}" if decision != DOUTEUX or raison != RAISON_NOMINATIVE
                       else RAISON_NOMINATIVE)
 
@@ -242,7 +242,7 @@ def classer(email: str, domaine_site: str | None, verifie: bool = False) -> tupl
         return ECARTE, "site de l'entreprise non vérifié"
     if generique(domaine):
         return DOUTEUX, "messagerie grand public trouvée sur le site vérifié"
-    if domaine_parent(domaine) != domaine_parent(domaine_site):
+    if not meme_domaine(domaine, domaine_site):
         if meme_nom(domaine, domaine_site):
             return DOUTEUX, RAISON_MEME_NOM      # tranchée par le DNS dans trier() (D276)
         return ECARTE, "autre domaine que le site vérifié"
@@ -251,6 +251,62 @@ def classer(email: str, domaine_site: str | None, verifie: bool = False) -> tupl
     if nominative(email):
         return DOUTEUX, RAISON_NOMINATIVE
     return DOUTEUX, "domaine du site vérifié, adresse nominative ou inhabituelle"
+
+
+# ─── Domaine du site (D290) ───────────────────────────────────────────────────
+# L'IA ne juge que les adresses du domaine même du site vérifié : un webmail
+# ou une adresse d'un autre domaine (lue sur une page que l'entreprise ne
+# maîtrise pas toujours, ou dictée à l'IA par cette page) reste à valider à
+# la main. Le même nom sous une autre extension (D276) est tranché en Python.
+def meme_domaine(domaine: str, domaine_site: str | None) -> bool:
+    """domaine est celui du site vérifié ou l'un de ses sous-domaines (acme.fr,
+    rh.acme.fr ; acme.co.uk compté sur trois niveaux) ; jamais un webmail."""
+    if not domaine_site or not domaine or generique(domaine):
+        return False
+    return domaine_parent_complet(domaine) == domaine_parent_complet(domaine_site)
+
+
+def du_site(adresse: str, domaine_site: str | None) -> bool:
+    """Adresse du domaine du site vérifié, ou du même nom sous une autre
+    extension (D276). Un webmail n'en est jamais."""
+    domaine = (adresse or "").strip().lower().rpartition("@")[2]
+    if meme_domaine(domaine, domaine_site):
+        return True
+    return bool(domaine_site) and not generique(domaine) and meme_nom(domaine, domaine_site)
+
+
+RAISON_WEBMAIL_AVANT_ENVOI = "messagerie grand public"
+RAISON_HORS_DOMAINE_AVANT_ENVOI = "hors du domaine du site vérifié"
+
+
+def refus_avant_envoi(adresse: str, entreprise: dict) -> str | None:
+    """Dernier contrôle juste avant un envoi (D290) : raison du refus, ou
+    None si l'adresse peut partir. Part sans condition une adresse validée à
+    la main ; sinon, seulement une adresse du domaine du site vérifié, une
+    adresse du même nom sous une autre extension validée par la règle de
+    D276, ou une adresse fournie par La Bonne Alternance. Un webmail ou une
+    adresse d'un autre domaine validés par l'IA, confirmés, donnés dans une
+    réponse ou d'avant la phase 7 ne partent pas. Sans site vérifié (avant
+    D160), aucun domaine à comparer : seul le webmail est refusé.
+    entreprise : format de lire_entreprises (validation_emails, emails_lba,
+    site_verifie)."""
+    adresse = (adresse or "").strip().lower()
+    provenance = {a.lower(): v for a, v in (entreprise.get("validation_emails") or {}).items()}.get(adresse)
+    if provenance == MANUELLE:
+        return None
+    site = site_verifie(entreprise)
+    domaine = adresse.rpartition("@")[2]
+    if meme_domaine(domaine, site):
+        return None
+    if provenance != IA and adresse in {a.lower() for a in entreprise.get("emails_lba") or []}:
+        return None
+    if generique(domaine):
+        return f"{adresse} : {RAISON_WEBMAIL_AVANT_ENVOI}, non validée à la main"
+    if not site:            # aucun domaine à comparer (entreprise d'avant D160) : seul le webmail est refusé
+        return None
+    if meme_nom(domaine, site) and provenance == REGLE:
+        return None
+    return f"{adresse} : {RAISON_HORS_DOMAINE_AVANT_ENVOI}, non validée à la main"
 
 
 def contexte(email: str, texte: str, rayon: int = RAYON_CONTEXTE) -> str:
@@ -301,7 +357,9 @@ def avis_ia(nom: str, domaine_site: str | None, douteuses: list[str], trouvees: 
     avis = appeler_structure(messages_avis(nom, domaine_site, douteuses, trouvees, extraits or {}),
                              modele_avis_emails(douteuses, trouvees), usage="extraction", modele=modele,
                              essais=essais, temperature=0.1)
-    valides = [a for a in dict.fromkeys(avis.valides) if a in douteuses]
+    # Jamais une adresse hors du domaine du site, même si elle a été soumise (D290)
+    valides = [a for a in dict.fromkeys(avis.valides)
+               if a in douteuses and meme_domaine(a.rpartition("@")[2], domaine_site)]
     meilleur = avis.meilleur_contact if avis.meilleur_contact in trouvees else None
     return valides, meilleur
 
@@ -351,9 +409,11 @@ def trier(emails, domaine_site: str | None, nom: str = "", texte: str = "", ia: 
             raisons[email] = raison
             resultat["contextes"][email] = contextes.get(email) or contexte(email, texte)
     # Nominatives : jamais jugées par l'IA, qui en gardait une et l'écartait
-    # ailleurs (alain.broustail@talan.com, D227) ; à valider à la main
-    douteuses = [a for a in raisons if raisons[a] != RAISON_NOMINATIVE]
-    nominatives = [a for a in raisons if raisons[a] == RAISON_NOMINATIVE]
+    # ailleurs (alain.broustail@talan.com, D227) ; webmail et autre domaine
+    # non plus (D290) : à valider à la main
+    douteuses = [a for a in raisons if raisons[a] != RAISON_NOMINATIVE
+                 and meme_domaine(a.rpartition("@")[2], domaine_site)]
+    nominatives = [a for a in raisons if a not in douteuses]
     if ia and douteuses and not a_la_main:
         try:
             retenues, meilleur = avis_ia(nom, domaine_site, douteuses, [*deja_valides, *resultat["valides"]],

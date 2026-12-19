@@ -20,10 +20,11 @@ from tests.test_ia import INTROUVABLE, echouer, erreur_http, texte_envoye
 # Adresses du domaine du site, de contact : validées par les règles
 PAGE = ('<html><head><title>{nom}</title></head><body><h1>ACME</h1><p>SIREN {siren}</p><p>Écrivez-nous : '
         '<a href="mailto:recrutement@{d}">recrutement</a> ou contact [at] {d}</p></body></html>')
-# Adresses d'un autre domaine (écartée par les règles, D162) et messagerie grand public (douteuse)
+# Adresses d'un autre domaine (écartée par les règles, D162), du domaine mais inhabituelle
+# (jugée par l'IA) et messagerie grand public (à valider à la main, jamais par l'IA, D290)
 PAGE_DOUTEUSE = ('<html><head><title>{nom}</title></head><body><h1>ACME</h1><p>SIREN {siren}</p><p>Site réalisé par Pixel Agence, '
-                 'contact@pixel-agence.fr.</p><p>Pour nous joindre, écrivez au gérant : acme.gerant@gmail.com</p>'
-                 '</body></html>')
+                 'contact@pixel-agence.fr.</p><p>Pour nous joindre, écrivez au gérant : gerant@{d}</p>'
+                 '<p>Mon cousin vend des vélos : acme.gerant@gmail.com</p></body></html>')
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def sites(monkeypatch, ia):
     monkeypatch.setattr(se, "urls_recherche", lambda e: iter([f"https://acme{e['nom'].split()[-1]}.fr"]))
     import spontanees.site_officiel as S
     monkeypatch.setattr(S, "domaines_devines", lambda e: [])
-    ia.reponse = '{"valides": ["acme.gerant@gmail.com"], "meilleur_contact": null}'
+    ia.reponse = '{"valides": [], "meilleur_contact": null}'
     return etat
 
 
@@ -73,13 +74,18 @@ def test_regles_valident_sans_ia(sites, user_id, ia):
 
 def test_douteux_tranches_par_l_ia(sites, user_id, ia):
     sites.douteux = {"acme1.fr"}
-    ia.reponse = '{"valides": ["acme.gerant@gmail.com"], "meilleur_contact": "acme.gerant@gmail.com"}'
+    ia.reponse = '{"valides": ["gerant@acme1.fr"], "meilleur_contact": "gerant@acme1.fr"}'
     entreprises, logs = _lancer(user_id, max_scrapees=1)
     e = entreprises["ACME Robotique 1"]
-    assert e["emails_trouves"] == ["acme.gerant@gmail.com"] and e["emails_non_valides"] is False
-    assert e["meilleur_contact"] == "acme.gerant@gmail.com"
+    assert e["emails_trouves"] == ["gerant@acme1.fr", "acme.gerant@gmail.com"]
+    assert e["emails_douteux"] == ["acme.gerant@gmail.com"] and e["emails_non_valides"] is True   # à la main (D290)
+    assert e["validation_emails"] == {"gerant@acme1.fr": "ia"}
+    assert e["meilleur_contact"] == "gerant@acme1.fr"
     assert len(ia.appels) == 1 and ia.appels[0]["model"] == "ministral-3:3b"   # un appel pour l'entreprise
     assert "écrivez au gérant" in texte_envoye(ia.appels[0])
+    proprietes = ia.appels[0]["format"]["properties"]          # le gmail ne peut être ni validé ni désigné
+    assert proprietes["valides"]["items"]["enum"] == ["gerant@acme1.fr"]
+    assert "acme.gerant@gmail.com" not in proprietes["meilleur_contact"]["enum"]
     assert "contact@pixel-agence.fr (autre domaine que le site vérifié)" in logs   # règles, pas l'IA (D162)
     assert e["site_verifie"]["preuve"] == "siren" and e["site_web"] == "https://acme1.fr"
 
@@ -89,10 +95,10 @@ def test_erreur_passagere_douteux_gardes(sites, user_id, ia):
     echouer(ia, erreur_http(503))
     entreprises, logs = _lancer(user_id, max_scrapees=1)
     e = entreprises["ACME Robotique 1"]
-    assert e["emails_trouves"] == e["emails_douteux"] == ["acme.gerant@gmail.com"]
+    assert e["emails_trouves"] == e["emails_douteux"] == ["gerant@acme1.fr", "acme.gerant@gmail.com"]
     assert e["emails_non_valides"] is True and e["traite"] is True
     assert set(e["contextes_emails"]) == set(e["emails_douteux"])        # gardés pour plus tard
-    assert "écrivez au gérant" in e["contextes_emails"]["acme.gerant@gmail.com"]
+    assert "écrivez au gérant" in e["contextes_emails"]["gerant@acme1.fr"]
     assert "non validés" in logs and "Aucun email" not in logs
 
 

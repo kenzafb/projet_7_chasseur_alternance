@@ -127,7 +127,8 @@ def test_relance_ia_valide_ou_ecarte_sans_relire_le_site(alice, ia, pipelines_ne
 
 def test_relance_regles_d_abord(alice, ia, pipelines_neufs):
     """Règles d'abord (D162) : adresse de contact du site vérifié validée,
-    autre domaine écarté, sans IA ; l'IA ne juge que la messagerie grand public."""
+    autre domaine écarté, sans IA ; la messagerie grand public reste à
+    valider à la main, l'IA ne la juge plus (D290)."""
     client, user_id, _ = alice
     liste = lire_entreprises(user_id)
     liste[1].update(site_web="https://ent1.fr", emails_trouves=["recrutement@ent1.fr", "x@agence.fr", "gerant@gmail.com"],
@@ -135,12 +136,11 @@ def test_relance_regles_d_abord(alice, ia, pipelines_neufs):
                     contextes_emails={"gerant@gmail.com": "Écrivez au gérant"},
                     site_verifie={"url": "https://ent1.fr", "domaine": "ent1.fr", "preuve": "siren"})
     sauvegarder_enrichissement(user_id, liste)
-    ia.reponse = '{"valides": [], "meilleur_contact": "recrutement@ent1.fr"}'
     _revalider(client, user_id, pipelines_neufs, max_revalidations=1)
-    assert len(ia.appels) == 1 and "Écrivez au gérant" in ia.textes(0) and "x@agence.fr" not in ia.textes(0)
+    assert ia.appels == []
     e = lire_entreprises(user_id)[1]
-    assert e["emails_trouves"] == ["recrutement@ent1.fr"] and e["emails_non_valides"] is False
-    assert e["meilleur_contact"] == "recrutement@ent1.fr"      # adresse validée par les règles
+    assert e["emails_trouves"] == ["recrutement@ent1.fr", "gerant@gmail.com"]
+    assert e["emails_douteux"] == ["gerant@gmail.com"] and e["emails_non_valides"] is True
     assert e["validation_emails"] == {"recrutement@ent1.fr": "regle"}
 
 
