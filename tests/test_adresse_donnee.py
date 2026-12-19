@@ -90,12 +90,6 @@ def test_reponse_rattachee_a_la_main_recalcule_l_action(monde):
     assert (a["type"], a["valeur"]) == ("ecrire", DONNEE)
 
 
-def test_ancienne_case_fait_ferme_et_rouvre(monde):
-    eid, _ = entreprise(monde.uid, "Mc2i", ["contact@mc2i.fr"])
-    reponse(monde.uid, eid)
-    with SessionLocal() as db:
-        rid = db.query(ReponseMail.id).filter_by(user_id=monde.uid, entreprise_id=eid).scalar()
-    assert boite_db.marquer_action(monde.uid, rid, 0, True)
-    assert (_action(monde.uid, eid)["etat"], _action(monde.uid, eid)["fermee_par"]) == ("fermee", "main")
-    assert boite_db.marquer_action(monde.uid, rid, 0, False) and _action(monde.uid, eid)["etat"] == "ouverte"
-    assert not boite_db.marquer_action(monde.uid, rid, 1, True)
+def test_plus_de_case_fait(monde):
+    """D282 : l'ancienne case « fait » est retirée ; une action se ferme dans Gmail."""
+    assert not hasattr(boite_db, "marquer_action")

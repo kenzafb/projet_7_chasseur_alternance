@@ -19,7 +19,7 @@ Règles de statut (D229) :
 from datetime import datetime
 
 from database.connexion import SessionLocal
-from database.dates import JOUR_HEURE, depuis_base, en_texte, maintenant_utc, vers_utc
+from database.dates import depuis_base, fuseau_affichage, maintenant_utc, vers_utc
 from database.dedup_db import normaliser_email
 from boite import a_faire
 from database.models import (Entreprise, EntrepriseMode, Envoi, EtatAdresse, HistoriqueStatut,
@@ -548,15 +548,26 @@ def actions_ouvertes(user_id: int, mode: str | None = None) -> list[dict]:
                         "detail": (a_faire.DETAILS[a["type"]] if r.brouillon_gmail_le or a["type"]
                                    not in a_faire.AVEC_BROUILLON else ""), "valeur": a.get("valeur", ""),
                         "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
-                        "recu_le": en_texte(r.recu_le, JOUR_HEURE), "objet": r.objet, "message_id": r.message_id,
+                        "recu_le": _iso(r.recu_le), "objet": r.objet, "message_id": r.message_id,
+                        "entreprise_id": r.entreprise_id, "justification": r.justification or "",
+                        # raison en quelques mots (D282), sans nouvel appel à l'IA : ce que le tri a déjà noté
+                        "categorie": r.categorie or "",
+                        "raison": r.raison_a_trier or "" if r.etat == "a_trier" else "",
+                        "candidats": r.candidats or [] if r.etat == "a_trier" else [],
                         "fil": a.get("fil", ""), "ouverte_le": a["ouverte_le"],
                         "notifiee": r.notifiee_le is not None})
         return sorted(out, key=lambda x: x["ouverte_le"])
 
 
 # ─── Interface ────────────────────────────────────────────────────────────────
+def _iso(quand) -> str:
+    """Instant relu en base, en ISO avec fuseau (D282 : l'interface l'écrit lisiblement)."""
+    dt = depuis_base(quand)
+    return dt.astimezone(fuseau_affichage()).isoformat() if dt else ""
+
+
 def _vers_dict(r: ReponseMail, noms: dict) -> dict:
-    return {"id": r.id, "recu_le": en_texte(r.recu_le, JOUR_HEURE), "expediteur": r.expediteur, "objet": r.objet,
+    return {"id": r.id, "recu_le": _iso(r.recu_le), "expediteur": r.expediteur, "objet": r.objet,
             "type": r.type, "categorie": r.categorie, "justification": r.justification, "texte": r.texte,
             "brouillon": r.brouillon, "brouillon_note": r.brouillon_note, "etat": r.etat,
             "raison_a_trier": r.raison_a_trier, "candidats": r.candidats or [], "mode": r.mode,
@@ -565,7 +576,7 @@ def _vers_dict(r: ReponseMail, noms: dict) -> dict:
             "statut_avant": r.statut_avant, "statut_apres": r.statut_apres,
             "annulable": bool(r.statut_apres) or bool(r.adresse),
             "actions": r.actions or [], "action": a_faire.action(r),
-            "brouillon_gmail_le": en_texte(r.brouillon_gmail_le, JOUR_HEURE) if r.brouillon_gmail_le else ""}
+            "brouillon_gmail_le": _iso(r.brouillon_gmail_le)}
 
 
 def lire_reponses(user_id: int, mode: str | None = None, categorie: str | None = None) -> list[dict]:
@@ -682,22 +693,6 @@ def rattacher_a_la_main(user_id: int, reponse_id: int, entreprise_id: int, mode:
         return True
     finally:
         db.close()
-
-
-def marquer_action(user_id: int, reponse_id: int, index: int, faite: bool) -> bool:
-    """Ancienne case « fait » (D236), gardée jusqu'à la refonte du suivi :
-    ferme ou rouvre l'action (D280 : elle se constate d'elle-même)."""
-    from datetime import timezone
-    with SessionLocal() as db:
-        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
-        a = a_faire.action(r) if r else None
-        if a is None or index != 0:
-            return False
-        a = a_faire.fermer(a, a_faire.PAR_MAIN, datetime.now(timezone.utc)) if faite else \
-            {**a, "etat": a_faire.OUVERTE, "faite": False, "fermee_par": "", "fermee_le": ""}
-        r.actions = [{**a, "extraites": a_faire.extraites(r)}]
-        db.commit()
-        return True
 
 
 def annuler(user_id: int, reponse_id: int) -> dict:

@@ -75,18 +75,20 @@ def _offres_bien_notees(offres: list[dict]) -> dict | None:
 
 
 def _relances(suivi: list[dict]) -> dict | None:
+    """Une seule règle de relance (D282) : celle de l'envoi programmé ; la
+    relance se valide dans sa liste du jour, jamais depuis le suivi."""
+    from shared import config
     a_relancer = [c for c in suivi if c.get("statut") == "a_relancer"]
     if not a_relancer:
         return None
+    delai = f"Pas de réponse après {config.RELANCE_JOURS} jours ouvrés"
     if len(a_relancer) == 1:
         c = a_relancer[0]
-        quand = date_en_lettres(c.get("date") or "", annee=False)
         return {"genre": "relance", "id": c["id"], "titre": f"Relance {c.get('entreprise') or 'cette entreprise'}",
-                "texte": (f"Tu as postulé le {quand} " if quand else "Tu as postulé ")
-                         + "et tu n'as pas eu de réponse. Un petit mail suffit.",
+                "texte": f"{delai} : sa relance est proposée dans la liste de l'envoi programmé.",
                 "bouton": "Voir la candidature", "page": "candidatures"}
     return {"genre": "relance", "id": "", "titre": f"{len(a_relancer)} candidatures à relancer",
-            "texte": "Pas de réponse depuis une semaine ou plus. Un petit mail suffit.",
+            "texte": f"{delai} : leurs relances sont proposées dans la liste de l'envoi programmé.",
             "bouton": "Voir les candidatures", "page": "candidatures"}
 
 

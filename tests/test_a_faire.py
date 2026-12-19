@@ -153,13 +153,15 @@ def test_liste_a_faire_une_ligne_par_action_sans_rien_a_confirmer(boite):
     assert client.get("/api/actions").json()["actions"] == []
     assert len(client.get("/api/actions", params={"tous_modes": "true"}).json()["actions"]) == 1
     page = client.get("/stage").text
-    assert 'id="a-faire"' in page and 'data-list="a-faire"' in page
+    assert 'id="a-faire"' in page and 'data-suivi-panneau="a_faire"' in page and "data-a-faire-groupes" in page
 
 
 def test_lien_des_notifications_mene_a_la_liste():
     from pathlib import Path
     app = (Path(__file__).resolve().parent.parent / "static/js/app.js").read_text(encoding="utf-8")
-    assert '"a-faire"].includes(ancre) ? "candidatures"' in app and 'getElementById("a-faire")' in app
+    # D282 : l'ancre ouvre la page Candidatures sur l'onglet « À faire »
+    assert '"a-faire"].includes(ancre) ? "candidatures"' in app and 'location.hash === "#a-faire"' in app
+    assert 'onglet: versAFaire ? "a_faire"' in app
 
 
 # ─── Accusés des plateformes de recrutement (D280) ────────────────────────────

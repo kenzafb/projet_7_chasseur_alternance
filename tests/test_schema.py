@@ -108,7 +108,7 @@ def test_dates_stockees_en_datetime_et_rendues_en_texte():
     entreprises_db.sauvegarder_entreprises(uid, liste)
     envoyee = entreprises_db.lire_entreprises_envoyees(uid)[0]
     assert envoyee["mail_envoye_le"] == "2020-01-02 09:30"
-    assert envoyee["statut_suivi"] == "a_relancer"   # plus de 7 jours
+    assert envoyee["statut_suivi"] == "a_relancer"   # plus de RELANCE_JOURS jours ouvrés
 
     with engine.connect() as cx:
         types = {r[1]: r[2] for r in cx.execute(text("PRAGMA table_info(candidatures)"))}

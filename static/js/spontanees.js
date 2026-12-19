@@ -4,7 +4,7 @@
    « Lancer une recherche » (la campagne, sans envoi) et envoi de la
    sélection cochée dans « Prêtes » (D266)
    ============================================================================ */
-import { MODE, api, limite, confirmerLancement, majCompteur, lienSur } from "./api.js";
+import { MODE, api, dateLisible, leJour, limite, confirmerLancement, majCompteur, lienSur } from "./api.js";
 import { dansLeTemps, parTrajet } from "./trajet.js";
 
 let stats = null;
@@ -23,14 +23,11 @@ const aujourdhui = () => new Date().toLocaleDateString("sv-SE");   // AAAA-MM-JJ
 /* Contacts de l'entreprise dans les autres modes : simple étiquette,
    l'envoi dans le mode courant n'est jamais bloqué */
 const NOMS_MODES = { alternance: "alternance", job: "job", stage: "stage" };
-function dateFr(jour) {
-  const [a, m, j] = (jour || "").split("-");
-  return a && m && j ? `${j}/${m}/${a}` : "";
-}
+const dateFr = jour => leJour(dateLisible(jour));     // dates lisibles (D282) : « le 14 déc. », « hier »
 export function etiquettesAutresModes(e) {
   return (e.contacts_autres_modes || []).map(c => {
     const date = dateFr(c.date);
-    const texte = `déjà contactée en ${NOMS_MODES[c.mode] || c.mode}${date ? ` le ${date}` : ""}`;
+    const texte = `déjà contactée en ${NOMS_MODES[c.mode] || c.mode}${date ? ` ${date}` : ""}`;
     const titre = c.historique ? "Contact antérieur à la refonte (import de l'historique)" : texte;
     return ` <span class="chip chip--ambre" title="${esc(titre)}">${esc(texte)}</span>`;
   }).join("");
@@ -210,7 +207,7 @@ function ligneContactee(c) {
       <span class="ent__initiale" aria-hidden="true">${esc((c.entreprise || "?").trim()[0] || "?")}</span>
       <div class="ent__corps">
         <p class="ent__nom">${esc(c.entreprise || "Entreprise")}${etiquettesAutresModes(c)}</p>
-        <p class="ent__detail">${c.historique ? "Contactée avant la refonte" : `Contactée${c.date ? ` le ${esc(dateFr(c.date))}` : ""}`}${
+        <p class="ent__detail">${c.historique ? "Contactée avant la refonte" : `Contactée${c.date ? ` ${esc(dateFr(c.date))}` : ""}`}${
           c.contact ? ` · ${esc(c.contact)}` : ""} · ${esc(ETAPES_SUIVI[c.statut] || c.statut)}</p>
         <a class="ent__lien" href="#candidatures">Voir dans Candidatures</a>
       </div>
@@ -514,7 +511,7 @@ async function rendreIncertains() {
   const liste = d.incertains || [];
   bloc.hidden = !liste.length;
   bloc.querySelector("[data-incertains-liste]").innerHTML = liste.map(i => `<li class="incertains__ligne">
-      <span><strong>${esc(i.nom)}</strong> · ${esc(i.le)}${i.essai ? " · essai" : ""}${i.controle ? "" : " · à vérifier toi-même"}</span>
+      <span><strong>${esc(i.nom)}</strong> · ${esc(dateLisible(i.le, { heure: true }))}${i.essai ? " · essai" : ""}${i.controle ? "" : " · à vérifier toi-même"}</span>
       <span class="incertains__boutons">
         <button type="button" class="btn btn--ghost" data-incertain-parti="${i.entreprise_id}">Il est parti</button>
         <button type="button" class="btn btn--ghost" data-incertain-renvoyer="${i.entreprise_id}">Renvoyer</button>

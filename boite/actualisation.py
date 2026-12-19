@@ -24,13 +24,13 @@ def resume(r: dict) -> list[str]:
     b = r["bilan"] or {}
     lignes = [f"{len(r['decisions'])} nouveau(x) mail(s) rattaché(s) à une candidature",
               f"{b.get('statuts', 0)} statut(s) changé(s), {b.get('invalidees', 0)} adresse(s) invalidée(s)",
-              f"{len(r['relances'])} relance(s) proposée(s), à relire dans « À traiter » (rien n'est envoyé)"]
+              f"{len(r['relances'])} relance(s) proposée(s), à valider dans la liste de l'envoi programmé (rien n'est envoyé)"]
     if b.get("a_renvoyer"):
         lignes.append("Prêtes à renvoyer au secours : " + ", ".join(b["a_renvoyer"]))
     if b.get("sans_contact"):
         lignes.append("Sans autre adresse : " + ", ".join(b["sans_contact"]))
     if (x := r.get("externes")) and x.get("proposees"):
-        lignes.append(f"{x['proposees']} candidature(s) faite(s) ailleurs proposée(s) dans « À traiter » "
+        lignes.append(f"{x['proposees']} candidature(s) faite(s) ailleurs proposée(s) dans « À faire » "
                       "(rien n'est créé sans ta confirmation)")
     if (d := r.get("brouillons")) is not None:
         lignes.append(f"Gmail : {d['deposes']} brouillon(s) déposé(s), à relire et envoyer toi-même")

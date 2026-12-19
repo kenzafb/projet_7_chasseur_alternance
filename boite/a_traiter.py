@@ -3,7 +3,7 @@ boite/a_traiter.py
 ==================
 Ce qu'une réponse demande de moi (D242, D253) : sert à l'export du suivi.
 Les messages Telegram du relevé sont retirés (D268) : tout est dans
-Candidatures, « À traiter ».
+Candidatures (export du suivi, D242).
 """
 
 from boite.tri import LIBELLES

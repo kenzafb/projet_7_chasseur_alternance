@@ -28,15 +28,6 @@ class ReponseId(BaseModel):
     id: int
 
 
-class Brouillon(ReponseId):
-    texte: str = Field(max_length=8000)
-
-
-class ActionFaite(ReponseId):
-    index: int = Field(ge=0, le=50)
-    faite: bool
-
-
 class Rattachement(ReponseId):
     entreprise_id: int
     mode_candidature: str = Field(max_length=20)
@@ -57,15 +48,6 @@ def api_reponses_annuler(body: ReponseId, user: User = Depends(utilisateur_requi
         _mode: str = Depends(mode_requis)):
     from database.boite_db import annuler
     return annuler(user.id, body.id)
-
-
-@router.post("/api/reponses/action")
-def api_reponses_action(body: ActionFaite, user: User = Depends(utilisateur_requis),
-        _mode: str = Depends(mode_requis)):
-    from database.boite_db import marquer_action
-    if not marquer_action(user.id, body.id, body.index, body.faite):
-        return JSONResponse({"erreur": "Action introuvable"}, status_code=404)
-    return {"ok": True}
 
 
 @router.post("/api/reponses/rattacher")
@@ -89,49 +71,9 @@ def api_actions(user: User = Depends(utilisateur_requis), mode: str = Depends(mo
     adresse = (lire_compte(user.id) or {}).get("adresse", "")
     lignes = actions_ouvertes(user.id, None if tous_modes else mode)
     return {"actions": [{**{k: a[k] for k in ("id", "type", "libelle", "detail", "valeur", "entreprise", "mode",
-                                               "recu_le", "objet")},
+                                               "entreprise_id", "recu_le", "objet", "justification", "candidats",
+                                               "categorie", "raison")},
                          "gmail": liens_gmail(adresse, a["fil"], a["message_id"])} for a in lignes]}
-
-
-# ─── Relances (D238) ──────────────────────────────────────────────────────────
-@router.get("/api/relances")
-def api_relances(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis),
-                 tous_modes: bool = Query(False)):
-    from boite.relances import lire
-    return {"relances": lire(user.id, None if tous_modes else mode), "jours": config.RELANCE_JOURS}
-
-
-@router.post("/api/relances/brouillon")
-def api_relances_brouillon(body: Brouillon, user: User = Depends(utilisateur_requis),
-        _mode: str = Depends(mode_requis)):
-    from boite.relances import modifier
-    if not modifier(user.id, body.id, body.texte):
-        return JSONResponse({"erreur": "Relance introuvable ou déjà traitée"}, status_code=404)
-    return {"ok": True}
-
-
-@router.post("/api/relances/ignorer")
-def api_relances_ignorer(body: ReponseId, user: User = Depends(utilisateur_requis),
-        _mode: str = Depends(mode_requis)):
-    from boite.relances import ignorer
-    if not ignorer(user.id, body.id):
-        return JSONResponse({"erreur": "Relance introuvable ou déjà traitée"}, status_code=404)
-    return {"ok": True}
-
-
-@router.post("/api/relances/envoyer")
-def api_relances_envoyer(body: Brouillon, user: User = Depends(utilisateur_requis),
-        _mode: str = Depends(mode_requis)):
-    """Le seul chemin qui envoie une relance : un clic dans l'interface."""
-    from boite.relances import envoyer
-    from shared import smtp
-    from shared.erreurs import ErreurUtilisateur
-    try:
-        return envoyer(user.id, body.id, body.texte)
-    except ErreurUtilisateur as e:
-        return JSONResponse({"erreur": str(e)}, status_code=400)
-    except smtp.ErreurSmtp as e:
-        return JSONResponse({"erreur": f"Relance non envoyée : {e}"}, status_code=502)
 
 
 # ─── Statistiques (D239) ──────────────────────────────────────────────────────
@@ -161,10 +103,12 @@ def api_boite_actualiser(user: User = Depends(utilisateur_requis)):
 
 @router.get("/api/boite/etat")
 def api_boite_etat(user: User = Depends(utilisateur_requis)):
-    """Avancement du relevé de l'utilisateur, puis son résumé."""
+    """Avancement du relevé de l'utilisateur, puis son résumé ; heure de la dernière lecture."""
+    from boite import derniere_lecture
     from routes import commun
     from shared.pipelines import BOITE
-    return commun.pipelines.etat(BOITE, user.id)
+    # lecture : dernière lecture de la boîte, par le planificateur ou ce bouton (D282)
+    return {**commun.pipelines.etat(BOITE, user.id), "lecture": derniere_lecture.lire(user.id)}
 
 
 # ─── Candidatures faites ailleurs (D269) ──────────────────────────────────────

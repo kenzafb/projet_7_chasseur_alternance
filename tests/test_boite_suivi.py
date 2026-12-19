@@ -95,7 +95,7 @@ def test_date_de_reception_stockee_en_utc(suivi):
     with SessionLocal() as db:   # valeur brute en base : 09:00 UTC, pas 10:00
         brut = db.execute(select(ReponseMail.recu_le)).scalar_one()
     assert brut.replace(tzinfo=None) == datetime(2026, 11, 30, 9, 0)
-    assert boite_db.lire_reponses(uid)[0]["recu_le"].endswith("10:00")   # affichée à l'heure de Paris
+    assert boite_db.lire_reponses(uid)[0]["recu_le"] == "2026-11-30T10:00:00+01:00"   # ISO, heure de Paris (D282)
 
 
 def test_verdict_de_reprise_des_dates():
@@ -194,9 +194,13 @@ def test_actions_dans_l_onglet_reponses_et_cochees(suivi):
     assert (rep["action"]["type"], rep["action"]["valeur"], rep["action"]["etat"]) == (
         "postuler", "https://jobs.delta.fr", "ouverte")
     assert rep["actions"][0]["extraites"] == [{"type": "lien", "valeur": "https://jobs.delta.fr", "faite": False}]
-    assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 0, "faite": True}).json()["ok"]
-    assert client.get("/api/reponses", params={"categorie": "actions"}).json()["reponses"] == []
-    assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 5, "faite": True}).status_code == 404
+    # Liste « À faire » : la candidature de l'action, pour ouvrir son détail (D282)
+    (a,) = client.get("/api/actions").json()["actions"]
+    assert (a["entreprise_id"], a["entreprise"], a["valeur"]) == (eid, "Delta", "https://jobs.delta.fr")
+    assert a["recu_le"].startswith("20") and "T" in a["recu_le"] and a["candidats"] == []
+    # Plus de case « fait » (D282) : l'action se ferme dans Gmail, jamais par un clic ici
+    assert client.post("/api/reponses/action", json={"id": rep["id"], "index": 0, "faite": True}).status_code in (404, 405)
+    assert not hasattr(boite_db, "marquer_action")
 
 
 # ─── D237 : adresse non destinée ──────────────────────────────────────────────
@@ -263,6 +267,13 @@ def test_adresse_visee_citee_ou_indeterminable():
 
 
 # ─── D238 : relances ──────────────────────────────────────────────────────────
+def _relances(uid):
+    """Relances notées en base, les plus récentes d'abord (l'ancienne lecture du suivi, retirée en D282)."""
+    with SessionLocal() as db:
+        return [{"id": r.id, "etat": r.etat, "brouillon": r.brouillon, "brouillon_note": r.brouillon_note,
+                 "objet": r.objet} for r in db.query(Relance).filter_by(user_id=uid).order_by(Relance.propose_le.desc())]
+
+
 def test_jours_ouvres():
     assert paques(2026) == date(2026, 4, 5) and paques(2027) == date(2027, 3, 28)
     assert ecoules(date(2026, 11, 25), date(2026, 12, 9)) == 10
@@ -275,7 +286,7 @@ def test_relance_proposee_apres_dix_jours_ouvres_avec_brouillon_controle(suivi):
     entreprise(uid, "Recente", ["rh@recente.fr"], quand=IL_Y_A_2J)
     (n,) = relances.proposer(uid)
     assert (n["entreprise_id"], n["destinataire"]) == (eid, "rh@gamma.fr")
-    (r,) = relances.lire(uid)
+    (r,) = _relances(uid)
     assert r["etat"] == "proposee" and r["brouillon"].startswith("Bonjour,") and "Alice Martin" in r["brouillon"]
     assert "\xa0?" in r["brouillon"]            # typographie française (D222)
     assert r["objet"].startswith("Re: ") or r["objet"].startswith("Relance")
@@ -287,7 +298,7 @@ def test_brouillon_de_relance_qui_invente_refuse(suivi):
     ia.relance = "Bonjour,\n\nTitulaire d'un doctorat en Kubernetes, je relance ma candidature du {date}.\n\nAlice Martin"
     entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
     relances.proposer(uid)
-    (r,) = relances.lire(uid)
+    (r,) = _relances(uid)
     assert r["brouillon"] == "" and "Kubernetes" in r["brouillon_note"]
 
 
@@ -329,18 +340,18 @@ def test_relance_envoyee_seulement_sur_clic_dans_le_fil(suivi, smtp_simule):
     avant = len(smtp_simule.messages)
     lancement.relever_et_appliquer(uid, fabrique=serveur.fabrique, journal=lambda *_: None)
     assert len(smtp_simule.messages) == avant               # le relevé propose, n'envoie jamais
-    client = serveur.client
-    client.mode = "stage"
-    (r,) = client.get("/api/relances").json()["relances"]
-    res = client.post("/api/relances/envoyer", json={"id": r["id"], "texte": "Bonjour,\nma relance.\nAlice Martin"})
-    assert res.status_code == 200 and "rh@gamma.fr" in res.json()["message"]
+    (r,) = _relances(uid)
+    res = relances.envoyer(uid, r["id"], "Bonjour,\nma relance.\nAlice Martin")   # par l'envoi programmé (D280)
+    assert "rh@gamma.fr" in res["message"]
     (_, _, vers, msg) = smtp_simule.messages[-1]
     assert vers == ["rh@gamma.fr"] and msg["In-Reply-To"] == ids["stage"] and "ma relance" in msg.get_content()
     assert statut(uid, eid) == "relancee"
     with SessionLocal() as db:
         assert db.scalars(select(Envoi.origine).where(Envoi.message_id == msg["Message-ID"])).one() == "relance"
         assert db.scalars(select(HistoriqueStatut.source)).all()[-1] == "relance"
-    assert client.post("/api/relances/envoyer", json={"id": r["id"], "texte": "x"}).status_code == 400
+    from shared.erreurs import ErreurUtilisateur
+    with pytest.raises(ErreurUtilisateur):
+        relances.envoyer(uid, r["id"], "x")                  # déjà envoyée : jamais deux
     assert len(smtp_simule.messages) == avant + 1
 
 
@@ -366,17 +377,22 @@ def test_relance_en_mode_test_vers_moi_et_rien_n_est_note(suivi, smtp_simule):
     r = relances.envoyer(uid, n["id"], "Bonjour, relance.")
     (_, _, vers, msg) = smtp_simule.messages[-1]
     assert vers == [MOI] and msg["Subject"].startswith("[TEST → rh@gamma.fr]") and "rien n'est noté" in r["message"]
-    assert statut(uid, eid) == "envoye" and relances.lire(uid)[0]["etat"] == "proposee"
+    assert statut(uid, eid) == "envoye" and _relances(uid)[0]["etat"] == "proposee"
 
 
-def test_ne_pas_relancer(suivi):
+def test_plus_de_relance_depuis_le_suivi(suivi):
+    """D282 : la relance se valide dans la liste de l'envoi programmé ; ne
+    pas la cocher suffit. Plus de lecture, d'édition, d'écart ni d'envoi ici."""
     uid, serveur, _ = suivi
     entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
     (n,) = relances.proposer(uid)
     client = serveur.client
     client.mode = "stage"
-    assert client.post("/api/relances/ignorer", json={"id": n["id"]}).json()["ok"]
-    assert relances.lire(uid)[0]["etat"] == "ignoree" and relances.proposer(uid) == []
+    assert client.get("/api/relances").status_code == 404
+    for route in ("/api/relances/brouillon", "/api/relances/ignorer", "/api/relances/envoyer"):
+        assert client.post(route, json={"id": n["id"], "texte": "x"}).status_code in (404, 405), route
+    assert _relances(uid)[0]["etat"] == "proposee"
+    assert not any(hasattr(relances, f) for f in ("lire", "modifier", "ignorer"))
 
 
 def test_a_relancer_affiche_apres_les_jours_ouvres(suivi, monkeypatch):
@@ -457,7 +473,7 @@ def test_script_boite_lecture_seule_montre_les_relances(suivi, capsys):
     assert script.main(["--utilisateur", str(uid)], fabrique=serveur.fabrique) == 0
     sortie = capsys.readouterr().out
     assert "1 relance(s) qui seraient proposées" in sortie and "Gamma [stage] → rh@gamma.fr" in sortie
-    assert relances.lire(uid) == []    # lecture seule : rien d'écrit
+    assert _relances(uid) == []    # lecture seule : rien d'écrit
 
 
 def test_campagne_releve_au_debut_sans_jamais_bloquer(monkeypatch, utilisateur):

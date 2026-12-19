@@ -4,7 +4,7 @@
    Le serveur ne renvoie que « configuré » et la date de dernière vérification.
    ============================================================================ */
 
-import { api } from "./api.js";
+import { api, dateLisible, leJour } from "./api.js";
 
 const CHIFFREMENT = { 465: "ssl", 587: "starttls" };
 let _branche = false;
@@ -13,11 +13,8 @@ const $ = sel => document.querySelector(sel);
 const champ = nom => $(`[data-ce="${nom}"]`);
 const presetChoisi = () => ($("[data-ce-preset]:checked") || {}).value || "gmail";
 
-/* "AAAA-MM-JJ HH:MM" → "JJ/MM/AAAA à HH:MM" */
-function dateLisible(t) {
-  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(t || "");
-  return m ? `${m[3]}/${m[2]}/${m[1]} à ${m[4]}` : t;
-}
+/* Dates lisibles (D282) : « le 14 déc. à 9 h », « aujourd'hui à 14 h 15 » */
+const leJourHeure = t => leJour(dateLisible(t, { heure: true })) || t;
 
 function message(texte, ok) {
   const el = $("[data-ce-message]");
@@ -49,7 +46,7 @@ function rendre(r) {
   if (!c) {
     etat.textContent = "Aucun compte configuré : les candidatures spontanées ne peuvent pas partir.";
   } else if (c.verifie) {
-    etat.textContent = `${c.adresse} : configuré, vérifié le ${dateLisible(c.verifie_le)}.`;
+    etat.textContent = `${c.adresse} : configuré, vérifié ${leJourHeure(c.verifie_le)}.`;
     etat.classList.add("is-ok");
   } else {
     etat.textContent = `${c.adresse} : configuré, pas encore vérifié. Lance « Tester la connexion ».`;

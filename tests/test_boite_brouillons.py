@@ -187,7 +187,13 @@ def test_action_fermee_pas_de_brouillon(boite, actifs):
     uid, serveur, _ = boite
     _redirection(uid)
     (rep,) = boite_db.lire_reponses(uid)
-    boite_db.marquer_action(uid, rep["id"], 0, True)
+    from datetime import datetime, timezone
+    from boite import a_faire
+    with SessionLocal() as db:            # fermée dans Gmail (l'ancienne case « fait » est retirée, D282)
+        r = db.get(ReponseMail, rep["id"])
+        r.actions = [{**a_faire.fermer(a_faire.action(r), a_faire.PAR_ARCHIVE, datetime.now(timezone.utc)),
+                      "extraites": a_faire.extraites(r)}]
+        db.commit()
     assert boite_db.brouillons_a_deposer(uid) == []
 
 

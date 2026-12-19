@@ -39,8 +39,8 @@ def test_une_seule_liste_offres_et_spontanees(alice):
                                                       ("offre", "O2")]                  # par date, la plus récente d'abord
     o1, sp, o2 = lignes
     assert (o1["entreprise"], o1["poste"], o1["date"], o1["statut"], o1["lien"]) == ("Ent O1", "Dev", hier, "envoye", "https://ft/O1")
-    assert o2["statut"] == "a_relancer"                         # envoyée depuis plus de 7 jours : calculé
-    assert lire_candidature(uid, "O2")["statut"] == "envoye"    # rien d'écrit par le calcul
+    # Une seule règle de relance (D282), celle de l'envoi programmé : une offre n'est jamais « à relancer » d'office
+    assert o2["statut"] == "envoye" and lire_candidature(uid, "O2")["statut"] == "envoye"
     assert (sp["poste"], sp["date"], sp["contact"], sp["lien"]) == ("Candidature spontanée", "2026-10-10",
                                                                     "rh0@ent0.fr", "https://ent0.fr")
 
@@ -77,24 +77,14 @@ def test_interface_une_seule_page():
     base = (config.TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
     assert 'data-page="spontanees-suivi"' not in base and 'data-page="candidatures"' in base
     page = (config.TEMPLATES_DIR / "partials" / "candidatures.html").read_text(encoding="utf-8")
-    assert 'data-list="candidatures"' in page and "data-suivi-type" in page
+    assert 'data-list="candidatures"' in page
     js = (config.STATIC_DIR / "js" / "candidatures.js").read_text(encoding="utf-8")
-    # Tableau en colonnes (D146) : une étape suivante par carte, pas de glisser-déposer
-    for colonne in ("Envoyée", "Relancée", "Entretien", "Réponse"):
-        assert f'titre: "{colonne}"' in js
-    assert "Revenir à l'étape d'avant" in js and "draggable" not in js
-    assert "api.suivi()" in js and "api.suiviStatut(" in js
+    # Refonte D282 : plus de tableau en colonnes ni de boutons d'étape ; correction à la main dans le détail
+    assert "Revenir à l'étape d'avant" not in js and "J'ai relancé" not in js and "draggable" not in js
+    assert "api.suivi()" in js and "api.suiviStatut(" in js and "Corriger l'étape à la main" in js
     assert not (config.STATIC_DIR / "js" / "suivi.js").exists()
     offres = (config.STATIC_DIR / "js" / "offres.js").read_text(encoding="utf-8")
     assert 'new Event("candidatures:maj")' in offres     # le suivi suit « J'ai postulé » sans rechargement
-
-
-def test_options_du_statut_neutres():
-    """D111, puis D146 : le menu « Changer d'étape » est un menu neutre ;
-    l'issue (acceptée, refusée) se lit à son étiquette, en couleur et en mot."""
-    js = (config.STATIC_DIR / "js" / "candidatures.js").read_text(encoding="utf-8")
-    assert '<select class="filtre-menu" data-cand-select="1">' in js
-    assert 'acceptee: ["Acceptée", "bien"], refus: ["Refusée", "refus"]' in js
 
 
 def test_etapes_relancee_et_acceptee(alice):
@@ -107,8 +97,8 @@ def test_etapes_relancee_et_acceptee(alice):
             r = client.post("/api/suivi/statut", json={"type": type_, "id": ident, "statut": statut})
             assert r.json() == {"ok": True}, (type_, statut)
             lu = next(l for l in client.get("/api/suivi").json() if l["id"] == ident)["statut"]
-            # « envoye » depuis plus de 7 jours s'affiche à relancer
-            assert lu == statut or (statut, lu) == ("envoye", "a_relancer"), (type_, statut, lu)
+            # « envoye » : une spontanée ancienne s'affiche à relancer (jours ouvrés de l'envoi programmé)
+            assert lu == statut or (type_, statut, lu) == ("spontanee", "envoye", "a_relancer"), (type_, statut, lu)
     # Adresse invalide : spontanées seulement
     assert client.post("/api/suivi/statut", json={"type": "offre", "id": "O1", "statut": "bounce"}).status_code == 404
     # Postuler à nouveau (changer la date) garde l'étape atteinte

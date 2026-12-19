@@ -3,7 +3,7 @@ database/externes_db.py
 =======================
 Candidatures faites hors de l'application (D269) : propositions du relevé
 (accusés, mails « Chasseur/À rattacher »), confirmées ou ignorées dans
-« À traiter » ; rien n'est créé sans confirmation.
+« À faire » du suivi ; rien n'est créé sans confirmation.
 
 Une candidature externe vit là où vivent les candidatures que suit la
 boîte : une entreprise (créée, ou retrouvée par son nom) et sa ligne du
@@ -18,7 +18,7 @@ import re
 import unicodedata
 
 from database.connexion import SessionLocal
-from database.dates import depuis_base, en_texte, maintenant_utc
+from database.dates import depuis_base, en_texte, fuseau_affichage, maintenant_utc
 from database.models import Entreprise, EntrepriseMode, Envoi, HistoriqueStatut, PropositionExterne, ReponseMail
 
 NOTE_EXTERNE = "Candidature externe"
@@ -76,9 +76,15 @@ def noter_propositions(user_id: int, propositions: list[dict]) -> int:
         return n
 
 
+def _iso(quand) -> str:
+    """Instant en ISO, heure d'affichage (D282 : l'interface l'écrit lisiblement)."""
+    dt = depuis_base(quand)
+    return dt.astimezone(fuseau_affichage()).isoformat() if dt else ""
+
+
 def _vers_dict(p: PropositionExterne) -> dict:
     return {"id": p.id, "origine": p.origine, "origine_texte": ORIGINES.get(p.origine, p.origine),
-            "recu_le": en_texte(p.recu_le, "%d/%m/%Y"), "expediteur": p.expediteur, "nom_expediteur": p.nom_expediteur,
+            "recu_le": _iso(p.recu_le), "expediteur": p.expediteur, "nom_expediteur": p.nom_expediteur,
             "destinataires": list(p.destinataires or []), "objet": p.objet, "ecrit_par_moi": p.type_mail == "envoye",
             "plateforme": p.plateforme, "entreprise": p.entreprise, "poste": p.poste, "mode": p.mode,
             "categorie": p.categorie, "justification": p.justification, "raison_a_trier": p.raison_a_trier,

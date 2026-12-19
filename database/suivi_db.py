@@ -12,15 +12,14 @@ Statuts de suivi communs : envoye (offre postulée ou mail envoyé),
 a_relancer, relancee, entretien, reponse, acceptee, refus, et bounce
 (adresse invalide, spontanées seulement). Les candidatures faites ailleurs
 (D269 : accusé confirmé, « J'ai postulé » sur une entreprise) sont des
-lignes d'entreprise, avec leur poste et leur plateforme. « À relancer » est aussi calculé : une
-offre encore « envoye » depuis au moins 7 jours, une candidature spontanée
-depuis RELANCE_JOURS jours ouvrés (D238), s'affiche à relancer.
+lignes d'entreprise, avec leur poste et leur plateforme. « À relancer » est
+aussi calculé, avec une seule règle, celle de l'envoi programmé (D238,
+D282) : une candidature spontanée encore « envoye » depuis RELANCE_JOURS
+jours ouvrés. Une offre n'est jamais relancée par l'application : elle
+n'est jamais « à relancer » d'office.
 """
 
-from datetime import date as Date, datetime, time, timedelta
-
 from database.candidatures_db import lire_candidature, lire_candidatures, modifier_candidature
-from database.dates import fuseau_affichage, maintenant_utc
 from database.entreprises_db import NOTE_LBA, lire_entreprises_envoyees, modifier_statut_suivi
 from database.externes_db import NOTE_SITE, NOTES_HORS_APPLICATION
 from shared.liens import lien_http
@@ -29,22 +28,16 @@ from shared.liens import lien_http
 # a_repondre : la réponse demande quelque chose (informations, autre contact), posé par la boîte (D229)
 STATUTS_SUIVI = ("envoye", "a_relancer", "relancee", "a_repondre", "entretien", "reponse", "acceptee", "refus", "bounce")
 STATUTS_OFFRE = ("envoye", "a_relancer", "relancee", "entretien", "reponse", "acceptee", "refus")   # pas de bounce sans mail
-DELAI_RELANCE = timedelta(days=7)
 OFFRE, SPONTANEE = "offre", "spontanee"
 
 
 def _offres(user_id: int, mode: str) -> list[dict]:
-    maintenant = maintenant_utc()
     lignes = []
     for o in lire_candidatures(user_id, mode=mode):
         if o.get("statut") not in STATUTS_OFFRE:
             continue
         statut = o["statut"]
         date = o.get("date_candidature") or ""
-        if statut == "envoye" and date:
-            instant = datetime.combine(Date.fromisoformat(date), time(12), tzinfo=fuseau_affichage())
-            if maintenant - instant >= DELAI_RELANCE:
-                statut = "a_relancer"
         lignes.append({"type": OFFRE, "id": o["id"], "entreprise": o.get("entreprise") or "",
                        "poste": o.get("titre") or "", "date": date, "statut": statut,
                        "lien": o.get("lien_candidature") or o.get("lien") or "",

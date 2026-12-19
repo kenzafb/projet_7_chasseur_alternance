@@ -155,11 +155,28 @@
     </fieldset>
   </div>
 
+  <!-- ─── Candidatures faites ailleurs (D269), réglage venu du suivi (D282) ─── -->
+  <div class="card profil-card" data-externes-reglage>
+    <div class="profil-card__head">
+      <span class="profil-card__num">05</span>
+      <div>
+        <h3 class="profil-card__title">Candidatures faites ailleurs</h3>
+        <p class="profil-card__sub">Les accusés de réception reçus à partir de cette date sont proposés dans
+          « À faire » du suivi, pour rattacher une candidature faite sur un site ou une plateforme.</p>
+      </div>
+    </div>
+    <label class="field">
+      <span class="field__label">Accusés reçus depuis le</span>
+      <input class="field__input" type="date" data-externes-depuis>
+    </label>
+    <span class="ce-message" data-externes-message role="status"></span>
+  </div>
+
   {% if administrateur %}
   <!-- ─── Invitations (administratrice seulement, securite) ─── -->
   <div class="card profil-card" data-invitations>
     <div class="profil-card__head">
-      <span class="profil-card__num">05</span>
+      <span class="profil-card__num">06</span>
       <div>
         <h3 class="profil-card__title">Invitations</h3>
         <p class="profil-card__sub">Un code par personne : il ne sert qu'une fois et expire au bout de
