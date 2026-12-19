@@ -17,7 +17,8 @@ ouverte), "fil" (identifiant Gmail de la conversation, pour l'ouvrir)}.
 Les listes d'avant D280 (liens, adresses, site cité, « faite » cochée)
 sont converties au relevé suivant.
 
-Fermeture constatée à chaque relevé, jamais par un clic :
+Fermeture constatée à chaque relevé ; un seul clic la ferme : « J'ai postulé »
+d'une action « postuler » (D287, annulable juste après) :
   - La personne a répondu dans le fil après le mail reçu (« Envoyés » :
     In-Reply-To ou References qui le cite), ou écrit à l'adresse indiquée
     (« Envoyés » : TO cette adresse, depuis l'ouverture) ;
@@ -43,10 +44,12 @@ OUVERTE, FERMEE = "ouverte", "fermee"
 PAR_REPONSE, PAR_ADRESSE, PAR_ACCUSE, PAR_ARCHIVE, PAR_MAIN = "reponse", "adresse", "accuse", "archive", "main"
 PAR_SANS_OBJET = "sans_objet"     # jugée sans objet au passage des libellés (D280)
 PAR_LIBELLE = "libelle"           # libellé « À faire » retiré par la personne dans Gmail (D280)
+PAR_BOUTON = "bouton"             # « J'ai postulé » dans l'application (D287), action « postuler » seulement
 FERMETURES = {PAR_REPONSE: "tu as répondu dans le fil", PAR_ADRESSE: "tu as écrit à l'adresse indiquée",
               PAR_ACCUSE: "accusé de réception reçu", PAR_ARCHIVE: "tu as archivé le mail dans Gmail",
               PAR_MAIN: "noté à la main (avant D280)", PAR_SANS_OBJET: "jugée sans objet au passage des libellés",
-              PAR_LIBELLE: "tu as retiré le libellé « À faire » dans Gmail"}
+              PAR_LIBELLE: "tu as retiré le libellé « À faire » dans Gmail",
+              PAR_BOUTON: "tu as dit avoir postulé"}
 _ANCIENS = ("lien", "adresse", "site")
 _A_REPONDRE = ("positive", "demande_infos")
 
@@ -148,6 +151,11 @@ def fermer(a: dict, par: str, quand) -> dict:
     return {**a, "etat": FERMEE, "faite": True, "fermee_par": par, "fermee_le": _iso(quand)}
 
 
+def rouvrir_apres_bouton(a: dict) -> dict:
+    """« Annuler » juste après « J'ai postulé » (D287) : la même action, rouverte."""
+    return {**{k: v for k, v in a.items() if k not in ("faite", "fermee_par", "fermee_le")}, "etat": OUVERTE}
+
+
 def rouvrir(a: dict, message_id: str, quand) -> dict:
     """Copie ouverte d'une action fermée, pour un nouveau mail de l'entreprise."""
     return {**nouvelle(a["type"], a.get("valeur", ""), message_id, quand), "rouverte": True}
@@ -238,14 +246,15 @@ def constater(user_id: int, lecture, quand, journal=print) -> dict:
 def liens_gmail(adresse: str, fil: str, message_id: str) -> dict:
     """{"web", "appli"} : la conversation dans Gmail sur le web (ordinateur,
     et repli sur iPhone), par son identifiant (X-GM-THRID en hexadécimal),
-    sinon par une recherche du Message-ID ; l'appli Gmail d'iPhone par son
-    schéma googlegmail:// (non documenté par Google, à essayer : "" sans
-    conversation connue)."""
+    sinon par une recherche du Message-ID ; l'appli Gmail d'iPhone, ouverte
+    sur sa boîte (schéma googlegmail://)."""
     from urllib.parse import quote
     compte = f"?authuser={quote(adresse)}" if adresse else ""
     if fil:
         web = f"https://mail.google.com/mail/{compte}#all/{fil}"
     else:
         web = f"https://mail.google.com/mail/{compte}#search/" + quote(f"rfc822msgid:{message_id.strip('<>')}", safe=":")
-    return {"web": web, "appli": f"googlegmail:///cv={fil}/accountId=1&create-new-tab" if fil else ""}
+    # iPhone (D287) : l'appli s'ouvre sur sa boîte, sans viser de conversation ;
+    # viser un fil échouait (lien refusé, puis la boîte quand même)
+    return {"web": web, "appli": "googlegmail://"}
 

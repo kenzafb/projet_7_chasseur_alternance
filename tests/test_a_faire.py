@@ -13,9 +13,14 @@ from database import boite_db
 from database.connexion import SessionLocal
 from database.models import ReponseMail
 from shared.compte_envoi import _compte_complet
+from pathlib import Path
+
+from shared import config
 from tests.faux_imap import ENVOYES
 from tests.test_boite import IL_Y_A_2J, MAINTENANT, MOI, boite, entreprise, mail  # noqa: F401
 from tests.test_boite_suivi import suivi  # noqa: F401
+
+RACINE = Path(__file__).resolve().parent.parent
 
 
 def _envoye(serveur, a, *, repond_a=None, quand=MAINTENANT):
@@ -133,9 +138,9 @@ def test_anciennes_actions_converties_sans_renotifier(suivi):
 def test_liens_gmail():
     l = a_faire.liens_gmail("ada@gmail.com", "18c2f0a1b2", "<abc@x.fr>")
     assert l["web"] == "https://mail.google.com/mail/?authuser=ada%40gmail.com#all/18c2f0a1b2"
-    assert l["appli"] == "googlegmail:///cv=18c2f0a1b2/accountId=1&create-new-tab"
+    assert l["appli"] == "googlegmail://"           # D287 : l'appli sur sa boîte, sans viser de conversation
     l = a_faire.liens_gmail("ada@gmail.com", "", "<abc@x.fr>")                # conversation pas encore lue
-    assert l["web"].endswith("#search/rfc822msgid:abc%40x.fr") and l["appli"] == ""
+    assert l["web"].endswith("#search/rfc822msgid:abc%40x.fr") and l["appli"] == "googlegmail://"
 
 
 def test_liste_a_faire_une_ligne_par_action_sans_rien_a_confirmer(boite):
@@ -148,7 +153,9 @@ def test_liste_a_faire_une_ligne_par_action_sans_rien_a_confirmer(boite):
     (a,) = client.get("/api/actions").json()["actions"]
     assert (a["libelle"], a["entreprise"]) == ("Répondre", "Delta")
     assert a["gmail"]["web"].startswith("https://mail.google.com/mail/?authuser=")
-    assert "message_id" not in a and "texte" not in a
+    assert "message_id" not in a
+    # D287 : expéditeur et texte gardé, pour « Lire le mail » (échappé dans la page)
+    assert a["expediteur"] == "jobs@delta.fr" and "entretien jeudi" in a["texte"]
     client.mode = "job"
     assert client.get("/api/actions").json()["actions"] == []
     assert len(client.get("/api/actions", params={"tous_modes": "true"}).json()["actions"]) == 1
@@ -284,3 +291,82 @@ def test_recalculer_une_redirection_mal_classee(boite):  # noqa: F811
     assert (a["type"], a["etat"], a["ouverte_le"]) == ("postuler", "ouverte", avant["ouverte_le"])
     assert "offres-demploi" in a["valeur"]
     assert boite_db.recalculer_actions(uid) == []
+
+
+# ─── « J'ai postulé » (D287) ─────────────────────────────────────────────────
+def _action_postuler(uid, serveur):
+    eid, ids = entreprise(uid, "Echo", ["rh@echo.fr"])
+    serveur.ajouter(mail("rh@echo.fr", "Auto", "Postulez sur https://jobs.echo.fr", repond_a=ids["stage"],
+                         quand=IL_Y_A_2J, entetes={"Auto-Submitted": "auto-replied"}))
+    _relever(uid, serveur)
+    serveur.client.mode = "stage"
+    (a,) = serveur.client.get("/api/actions").json()["actions"]
+    assert a["type"] == "postuler"
+    return a
+
+
+def test_jai_postule_ferme_puis_annuler_rouvre(boite, monkeypatch):
+    uid, serveur, _ = boite
+    monkeypatch.setattr(config, "libelles_gmail_actifs", lambda: False)     # rangement au prochain relevé
+    a = _action_postuler(uid, serveur)
+    r = serveur.client.post("/api/actions/postule", json={"id": a["id"]}).json()
+    assert r == {"ok": True, "range": False, "message": "C'est noté : action fermée. Gmail sera rangé au prochain relevé."}
+    assert serveur.client.get("/api/actions").json()["actions"] == []
+    with SessionLocal() as db:
+        x = a_faire.action(db.get(ReponseMail, a["id"]))
+    assert (x["etat"], x["fermee_par"]) == ("fermee", "bouton")
+    assert a_faire.FERMETURES["bouton"] == "tu as dit avoir postulé"
+    # Une seconde fois : plus rien à faire
+    assert serveur.client.post("/api/actions/postule", json={"id": a["id"]}).status_code == 404
+    # Annuler : l'action revient, sans trace de fermeture
+    r = serveur.client.post("/api/actions/postule/annuler", json={"id": a["id"]}).json()
+    assert r["ok"] and r["message"].startswith("Annulé : l'action est de nouveau à faire.")
+    (b,) = serveur.client.get("/api/actions").json()["actions"]
+    assert b["id"] == a["id"]
+    with SessionLocal() as db:
+        x = a_faire.action(db.get(ReponseMail, a["id"]))
+    assert x["etat"] == "ouverte" and "fermee_par" not in x and "fermee_le" not in x
+    assert serveur.client.post("/api/actions/postule/annuler", json={"id": a["id"]}).status_code == 404
+
+
+def test_jai_postule_seulement_pour_postuler_et_pour_soi(boite, utilisateur):
+    uid, serveur, _ = boite
+    eid, ids = entreprise(uid, "Delta", ["jobs@delta.fr"])
+    serveur.ajouter(mail("jobs@delta.fr", "Re", "Pouvons-nous convenir d'un entretien jeudi ?", repond_a=ids["stage"]))
+    _relever(uid, serveur)
+    serveur.client.mode = "stage"
+    (a,) = serveur.client.get("/api/actions").json()["actions"]
+    assert a["type"] == "repondre"
+    assert serveur.client.post("/api/actions/postule", json={"id": a["id"]}).status_code == 404
+    autre, _ = utilisateur("b@test.fr")
+    assert autre.post("/api/actions/postule", json={"id": a["id"]}).status_code == 404
+
+
+def test_jai_postule_range_tout_de_suite_si_possible(boite, monkeypatch):
+    """Rangement Gmail activé : le mail quitte « À faire » pour le libellé du
+    mode dès le clic ; un relevé en cours ou Gmail injoignable : au suivant."""
+    from boite import libelles
+    from routes import reponses
+    uid, serveur, _ = boite
+    a = _action_postuler(uid, serveur)
+    appels = []
+    monkeypatch.setattr(config, "libelles_gmail_actifs", lambda: True)
+    monkeypatch.setattr(libelles, "ranger_au_fil_de_l_eau", lambda u, **_: appels.append(u) or {"ranges": 1})
+    r = serveur.client.post("/api/actions/postule", json={"id": a["id"]}).json()
+    assert r["range"] is True and r["message"].endswith("Gmail est à jour.") and appels == [uid]
+
+    def injoignable(u, **_):
+        from boite.imap import ErreurImap
+        raise ErreurImap("connexion refusée")
+    monkeypatch.setattr(libelles, "ranger_au_fil_de_l_eau", injoignable)
+    r = serveur.client.post("/api/actions/postule/annuler", json={"id": a["id"]}).json()
+    assert r["ok"] and r["range"] is False
+    assert reponses._ranger_maintenant(uid) is False
+
+
+def test_page_jai_postule_et_lire_le_mail():
+    c = (RACINE / "static" / "js" / "candidatures.js").read_text(encoding="utf-8")
+    assert "data-jai-postule=" in c and ">J'ai postulé</button>" in c and "data-annuler-postule=" in c
+    assert "Dans Gmail, ouvre le libellé Chasseur/À faire." in c and "Copier l'objet" in c
+    assert "<summary>Lire le mail</summary>" in c and "${esc(a.texte)}" in c
+    assert "Le texte de ce mail n'est pas gardé dans l'application" in c

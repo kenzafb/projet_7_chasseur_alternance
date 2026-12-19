@@ -80,8 +80,57 @@ def api_actions(user: User = Depends(utilisateur_requis), mode: str = Depends(mo
     lignes = actions_ouvertes(user.id, None if tous_modes else mode)
     return {"actions": [{**{k: a[k] for k in ("id", "type", "libelle", "detail", "valeur", "entreprise", "mode",
                                                "entreprise_id", "recu_le", "objet", "justification", "candidats",
-                                               "categorie", "raison")},
+                                               "categorie", "raison", "expediteur", "texte")},
                          "gmail": liens_gmail(adresse, a["fil"], a["message_id"])} for a in lignes]}
+
+
+# ─── « J'ai postulé » (D287) ─────────────────────────────────────────────────
+def _ranger_maintenant(user_id: int) -> bool:
+    """Range tout de suite le mail sous son libellé (« À faire » retiré, celui
+    du mode posé), si le rangement Gmail est activé et qu'aucun relevé ne
+    tourne ; sinon, ou sans connexion à Gmail, le relevé suivant le fait."""
+    from boite.imap import ErreurImap
+    from boite.libelles import ranger_au_fil_de_l_eau
+    from shared.erreurs import ErreurUtilisateur
+    from shared.pipelines import BOITE
+    from shared.verrous import Verrou, nom_pipeline
+    if not config.libelles_gmail_actifs():
+        return False
+    verrou = Verrou(nom_pipeline(BOITE, user_id))
+    if not verrou.prendre():
+        return False
+    try:
+        return ranger_au_fil_de_l_eau(user_id) is not None
+    except (ErreurImap, ErreurUtilisateur, OSError):
+        return False
+    finally:
+        verrou.liberer()
+
+
+def _apres(user_id: int, range_: bool, quoi: str) -> dict:
+    return {"ok": True, "range": range_,
+            "message": quoi + (" Gmail est à jour." if range_ else " Gmail sera rangé au prochain relevé.")}
+
+
+@router.post("/api/actions/postule")
+async def api_actions_postule(body: ReponseId, user: User = Depends(utilisateur_requis),
+                              _mode: str = Depends(mode_requis)):
+    from fastapi.concurrency import run_in_threadpool
+    from database.boite_db import postule
+    from database.dates import maintenant_utc
+    if not postule(user.id, body.id, maintenant_utc()):
+        return JSONResponse({"erreur": "Plus rien à faire pour ce mail."}, status_code=404)
+    return _apres(user.id, await run_in_threadpool(_ranger_maintenant, user.id), "C'est noté : action fermée.")
+
+
+@router.post("/api/actions/postule/annuler")
+async def api_actions_postule_annuler(body: ReponseId, user: User = Depends(utilisateur_requis),
+                                      _mode: str = Depends(mode_requis)):
+    from fastapi.concurrency import run_in_threadpool
+    from database.boite_db import annuler_postule
+    if not annuler_postule(user.id, body.id):
+        return JSONResponse({"erreur": "Rien à annuler."}, status_code=404)
+    return _apres(user.id, await run_in_threadpool(_ranger_maintenant, user.id), "Annulé : l'action est de nouveau à faire.")
 
 
 # ─── Statistiques (D239) ──────────────────────────────────────────────────────

@@ -587,6 +587,15 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
 .suivi-detail__boutons { display: flex; flex-wrap: wrap; gap: 8px; }
 .suivi-detail__boutons .btn { max-width: 100%; overflow-wrap: anywhere; }
 .suivi-detail__objet, .suivi-detail__qui { font-size: 14px; color: var(--texte-3); overflow-wrap: anywhere; }
+/* Le mail reçu (D287) : expéditeur, objet, date ; texte brut replié */
+.suivi-mail { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--fond-neutre); }
+.suivi-mail__infos { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.suivi-mail__infos > div { display: flex; gap: 8px; min-width: 0; }
+.suivi-mail__infos dt { flex: none; width: 4em; color: var(--texte-2); }
+.suivi-mail__infos dd { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.suivi-mail__texte { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5;
+  max-height: 60vh; overflow-y: auto; padding: 12px; border-radius: var(--r-champ); background: var(--fond); }
+.suivi-detail__fait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-weight: 600; color: var(--succes-texte); }
 .suivi-detail__bloc { display: flex; flex-direction: column; gap: 10px; }
 .frise { display: flex; flex-direction: column; padding-left: 2px; list-style: none; }
 .frise__etape { position: relative; padding: 0 0 14px 22px; font-size: 14px; }
