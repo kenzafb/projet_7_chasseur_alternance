@@ -29,6 +29,22 @@ VERROU_BOITE = "boite_{}"
 
 def relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia: bool = True,
                          depuis_jours: int | None = None, maintenant=None, etape=None) -> dict:
+    """Relevé complet (_relever_et_appliquer), et sa fin notée pour la ligne
+    « Boîte lue à … » du suivi (D282), qu'il réussisse ou non."""
+    from boite import derniere_lecture
+    from database.dates import maintenant_utc
+    try:
+        sortie = _relever_et_appliquer(user_id, journal=journal, fabrique=fabrique, avec_ia=avec_ia,
+                                       depuis_jours=depuis_jours, maintenant=maintenant, etape=etape)
+    except Exception as e:
+        derniere_lecture.noter(user_id, maintenant_utc(), str(e) or type(e).__name__)
+        raise
+    derniere_lecture.noter(user_id, maintenant_utc())
+    return sortie
+
+
+def _relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia: bool = True,
+                          depuis_jours: int | None = None, maintenant=None, etape=None) -> dict:
     """Relevé, écriture, relances proposées, brouillons et libellés Gmail. Retourne
     {"decisions", "bilan", "sauvegarde", "relances", "alertes"}. Lève
     ErreurImap ou ErreurUtilisateur (boîte injoignable, compte absent).

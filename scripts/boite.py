@@ -20,7 +20,7 @@ rattachés ne sont jamais affichés (un nombre seulement).
 --appliquer : refusé si une campagne tourne ou si un envoi de candidatures
 est en cours pour l'utilisateur (verrous partagés, D213) ; sauvegarde de la
 base (DATA_DIR/sauvegardes/), puis écriture en une transaction ; ce qui
-demande une action est dans Candidatures, « À traiter ». Avec --appliquer
+demande une action est dans Candidatures, « À faire ». Avec --appliquer
 et BOITE_BROUILLONS_GMAIL, dépôt des brouillons de réponse dans Gmail
 (D267). Même déroulé que le début de campagne (boite/lancement.py).
 
@@ -137,8 +137,8 @@ def main(argv=None, fabrique=None) -> int:
             print(f"{resultat['brouillons']['deposes']} brouillon(s) de réponse déposé(s) dans Gmail (jamais envoyés), "
                   f"{resultat['brouillons']['deja_dans_gmail']} déjà présent(s).")
         if (x := resultat.get("externes")) and x.get("proposees"):
-            print(f"{x['proposees']} candidature(s) faite(s) ailleurs proposée(s) (à confirmer dans Candidatures, « À traiter »).")
-        print(f"{len(resultat['relances'])} relance(s) proposée(s) (rien n'est envoyé : à valider dans Candidatures, « À traiter »).")
+            print(f"{x['proposees']} candidature(s) faite(s) ailleurs proposée(s) (à confirmer dans Candidatures, « À faire »).")
+        print(f"{len(resultat['relances'])} relance(s) proposée(s) (rien n'est envoyé : à valider dans la liste de l'envoi programmé).")
         return 0
     finally:
         for v in verrous:

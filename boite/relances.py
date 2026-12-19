@@ -17,8 +17,9 @@ Jamais :
 
 Le brouillon est rédigé par l'IA locale, contrôlé contre les inventions
 (D221) et mis en typographie française (D222) ; refusé, il reste vide avec
-une note (à écrire à la main). Rien ne part sans un clic dans l'interface :
-envoyer() est appelée par la route, jamais par le relevé ni la campagne.
+une note. Rien ne part sans validation : envoyer() n'est appelée que par
+l'envoi programmé (envoyer_programmee, relance cochée dans la liste du jour,
+D280), jamais par le relevé ni la campagne ; plus d'envoi depuis le suivi (D282).
 """
 
 from datetime import datetime
@@ -253,56 +254,8 @@ def envoyer_programmee(user_id: int, relance_id: int) -> str:
     return "envoye"
 
 
-def lire(user_id: int, mode: str | None = None) -> list[dict]:
-    db = SessionLocal()
-    try:
-        q = (db.query(Relance, Entreprise).join(Entreprise, Entreprise.id == Relance.entreprise_id)
-               .filter(Relance.user_id == user_id))
-        if mode:
-            q = q.filter(Relance.mode == mode)
-        out = []
-        for rel, e in q.order_by(Relance.propose_le.desc()):
-            m = db.query(EntrepriseMode).filter_by(entreprise_id=e.id, mode=rel.mode).first()
-            out.append({"id": rel.id, "entreprise": e.nom_commercial or "", "mode": rel.mode,
-                        "destinataire": rel.destinataire, "objet": rel.objet, "brouillon": rel.brouillon,
-                        "brouillon_note": rel.brouillon_note, "etat": rel.etat,
-                        "envoye_le": f"{_jour_local(m.mail_envoye_le):%d/%m/%Y}" if m and m.mail_envoye_le else "",
-                        "envoyee_le": f"{depuis_base(rel.envoyee_le).astimezone(fuseau_affichage()):%d/%m/%Y %H:%M}"
-                                      if rel.envoyee_le else ""})
-        return out
-    finally:
-        db.close()
-
-
-def modifier(user_id: int, relance_id: int, texte: str) -> bool:
-    db = SessionLocal()
-    try:
-        rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id, etat=PROPOSEE).first()
-        if rel is None:
-            return False
-        rel.brouillon = texte
-        db.commit()
-        return True
-    finally:
-        db.close()
-
-
-def ignorer(user_id: int, relance_id: int) -> bool:
-    """Écartée : l'entreprise n'aura pas d'autre relance proposée."""
-    db = SessionLocal()
-    try:
-        rel = db.query(Relance).filter_by(user_id=user_id, id=relance_id, etat=PROPOSEE).first()
-        if rel is None:
-            return False
-        rel.etat = IGNOREE
-        db.commit()
-        return True
-    finally:
-        db.close()
-
-
 def envoyer(user_id: int, relance_id: int, texte: str) -> dict:
-    """Envoie la relance, sur un clic. Revérifie d'abord qu'elle a encore
+    """Envoie la relance validée dans l'envoi programmé. Revérifie d'abord qu'elle a encore
     lieu d'être (statut, réponse reçue entre-temps, adresse invalidée).
     Mode test du compte : le mail part vers ma propre adresse et rien n'est
     noté. Lève ErreurUtilisateur (refus) ou smtp.ErreurSmtp."""

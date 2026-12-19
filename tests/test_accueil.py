@@ -17,16 +17,28 @@ def test_a_faire_et_en_bref(utilisateur):
     _offre(uid, "M", 5)
     _offre(uid, "N", None, verdict="non_analysee")
     _offre(uid, "X", 9, statut="archive")                # écartée : ni à faire, ni à regarder
-    client.post("/api/offre/postuler", json={"id": "M", "date": "2026-01-05"})   # à relancer (plus de 7 jours)
+    client.post("/api/offre/postuler", json={"id": "M", "date": "2026-01-05"})   # une offre n'est jamais à relancer (D282)
     d = client.get("/api/accueil").json()
     assert d["prenom"] == "Alice" and d["salutation"] in ("Bonjour", "Bonsoir")
-    offre, relance, a_noter = d["a_faire"]
+    offre, a_noter = d["a_faire"]
     assert offre["titre"] == "2 offres te correspondent bien" and offre["id"] == "B1"
     assert "Poste B1, notée 8/10" in offre["texte"] and offre["page"] == "offres"
-    assert relance["titre"] == "Relance Ent M" and "5 janvier" in relance["texte"]
     assert a_noter["genre"] == "a_noter" and a_noter["nombre"] == 1 and a_noter["titre"] == "1 nouvelle offre à noter"
     assert d["en_bref"] == {"offres_a_regarder": 3, "candidatures_envoyees": 1, "reponses_recues": 0}
     assert d["profil"]["total"] == 5 and len(d["profil"]["parties"]) == 5
+
+
+def test_relance_une_seule_regle_celle_de_l_envoi_programme():
+    """D282 : la carte de l'accueil renvoie à la liste de l'envoi programmé,
+    jamais à un mail écrit à la main ; même délai que l'envoi programmé."""
+    from routes.accueil import _relances
+    from shared import config
+    assert _relances([{"statut": "envoye"}]) is None
+    une = _relances([{"statut": "a_relancer", "id": "7", "entreprise": "Ent M", "date": "2026-01-05"}])
+    assert une["titre"] == "Relance Ent M" and f"{config.RELANCE_JOURS} jours ouvrés" in une["texte"]
+    assert "envoi programmé" in une["texte"] and "petit mail" not in une["texte"]
+    deux = _relances([{"statut": "a_relancer", "id": str(i)} for i in range(2)])
+    assert deux["titre"] == "2 candidatures à relancer" and "semaine" not in deux["texte"]
 
 
 def test_isole_par_utilisateur_et_par_mode(utilisateur):

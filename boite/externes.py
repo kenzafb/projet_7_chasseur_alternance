@@ -2,7 +2,7 @@
 boite/externes.py
 =================
 Candidatures faites hors de l'application (D269), repérées au relevé et
-proposées dans « À traiter » ; rien n'est créé sans confirmation.
+proposées dans « À faire » du suivi ; rien n'est créé sans confirmation.
 
   - accusés de réception : mail non rattaché, reçu après la date de départ
     (CANDIDATURES_EXTERNES_DEPUIS, la date de la migration par défaut),
@@ -196,7 +196,7 @@ def reperer(user_id: int, *, compte: dict | None = None, fabrique=None, avec_ia:
     notees = externes_db.noter_propositions(user_id, propositions)
     n_a = sum(1 for p in propositions if p["origine"] == ACCUSE)
     log(f"Candidatures externes : {n_a} accusé(s) et {len(propositions) - n_a} mail(s) « À rattacher » "
-        f"proposé(s) dans « À traiter » (reçus depuis le {depuis:%d/%m/%Y} pour les accusés).")
+        f"proposé(s) dans « À faire » (reçus depuis le {depuis:%d/%m/%Y} pour les accusés).")
     return {"proposees": notees, "accuses": n_a, "a_rattacher": len(propositions) - n_a, "alertes": alertes}
 
 

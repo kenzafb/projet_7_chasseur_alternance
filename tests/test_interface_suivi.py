@@ -225,7 +225,7 @@ def test_actualiser_la_boite_resume(utilisateur, releve):
     assert etat["erreur"] is None and etat["fini_le"] and etat["etape"] is None
     assert etat["resume"][:3] == ["2 nouveau(x) mail(s) rattaché(s) à une candidature",
                                   "1 statut(s) changé(s), 0 adresse(s) invalidée(s)",
-                                  "1 relance(s) proposée(s), à relire dans « À traiter » (rien n'est envoyé)"]
+                                  "1 relance(s) proposée(s), à valider dans la liste de l'envoi programmé (rien n'est envoyé)"]
     assert etat["resume"][-1] == "⚠️ Rangement Gmail non fait"
     # les verrous sont rendus : un second relevé peut partir
     assert Verrou(nom_pipeline(BOITE, uid)).prendre() and Verrou(nom_pipeline("spontanees", uid)).prendre()

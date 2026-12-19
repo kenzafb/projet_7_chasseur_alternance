@@ -39,8 +39,8 @@ def test_une_seule_liste_offres_et_spontanees(alice):
                                                       ("offre", "O2")]                  # par date, la plus récente d'abord
     o1, sp, o2 = lignes
     assert (o1["entreprise"], o1["poste"], o1["date"], o1["statut"], o1["lien"]) == ("Ent O1", "Dev", hier, "envoye", "https://ft/O1")
-    assert o2["statut"] == "a_relancer"                         # envoyée depuis plus de 7 jours : calculé
-    assert lire_candidature(uid, "O2")["statut"] == "envoye"    # rien d'écrit par le calcul
+    # Une seule règle de relance (D282), celle de l'envoi programmé : une offre n'est jamais « à relancer » d'office
+    assert o2["statut"] == "envoye" and lire_candidature(uid, "O2")["statut"] == "envoye"
     assert (sp["poste"], sp["date"], sp["contact"], sp["lien"]) == ("Candidature spontanée", "2026-10-10",
                                                                     "rh0@ent0.fr", "https://ent0.fr")
 
@@ -107,8 +107,8 @@ def test_etapes_relancee_et_acceptee(alice):
             r = client.post("/api/suivi/statut", json={"type": type_, "id": ident, "statut": statut})
             assert r.json() == {"ok": True}, (type_, statut)
             lu = next(l for l in client.get("/api/suivi").json() if l["id"] == ident)["statut"]
-            # « envoye » depuis plus de 7 jours s'affiche à relancer
-            assert lu == statut or (statut, lu) == ("envoye", "a_relancer"), (type_, statut, lu)
+            # « envoye » : une spontanée ancienne s'affiche à relancer (jours ouvrés de l'envoi programmé)
+            assert lu == statut or (type_, statut, lu) == ("spontanee", "envoye", "a_relancer"), (type_, statut, lu)
     # Adresse invalide : spontanées seulement
     assert client.post("/api/suivi/statut", json={"type": "offre", "id": "O1", "statut": "bounce"}).status_code == 404
     # Postuler à nouveau (changer la date) garde l'étape atteinte

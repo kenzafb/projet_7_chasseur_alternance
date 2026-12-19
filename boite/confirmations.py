@@ -7,7 +7,7 @@ Reconnaissance PAR L'OBJET, quel que soit l'expéditeur : un mail non
 rattaché dont l'objet ressemble à un accusé de réception (« votre
 candidature », « merci pour votre candidature », « bien reçu votre
 candidature », « suite à votre candidature », « an update on your
-application »...) est proposé dans « À traiter » : accusé, refus ou suite,
+application »...) est proposé dans « À faire » : accusé, refus ou suite,
 il prouve une candidature faite ailleurs ; le statut proposé vient du tri du
 relevé (D231). Rien n'est créé sans confirmation. Écartés : réponses dans
 un fil (Re:, TR:, Fwd:), vérifications d'adresse ou de compte, alertes
