@@ -647,11 +647,35 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
   .suivi-detail__plus > summary, .suivi-plus > summary { min-height: 44px; display: flex; align-items: center; }
 }
 
+/* ════════════ Replié : même flèche que Candidatures (D286) ════════════ */
+details.replie > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px;
+  width: max-content; max-width: 100%; font-size: 14px; font-weight: 600; color: var(--texte-3); }
+details.replie > summary::-webkit-details-marker { display: none; }
+details.replie > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -3px 0 0 2px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.replie__corps { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; min-width: 0; }
+.profil-grid.replie__corps { display: grid; }
+
+/* Menu « Remplir plus vite » (profil) */
+.menu-remplir { position: relative; }
+.menu-remplir > summary { list-style: none; cursor: pointer; }
+.menu-remplir > summary::-webkit-details-marker { display: none; }
+.menu-remplir__liste { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); min-width: 240px; padding: 6px;
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--bordure);
+  border-radius: var(--r-carte); box-shadow: var(--ombre-menu); }
+.menu-remplir__choix { min-height: 44px; padding: 8px 12px; border-radius: var(--r-liste); text-align: left; font-size: 14px; font-weight: 600; color: var(--texte); }
+.menu-remplir__choix:hover { background: var(--fond-neutre); }
+.import-cv { flex-basis: 100%; padding: 16px; border: 1px solid var(--bordure); border-radius: var(--r-carte); background: var(--surface); }
+.import-cv__titre { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+
 /* ════════════ MON PROFIL : cinq parties (D147) ════════════ */
 .profil.is-active { max-width: 1120px; margin: 0 auto; }
 .profil__corps { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
-.parties { flex: 1 1 240px; max-width: 280px; }
-.parties__liste { display: flex; flex-direction: column; gap: 4px; }
+.parties { flex: 1 1 240px; max-width: 280px; min-width: 0; }
+.parties__liste { display: flex; flex-direction: column; gap: 4px; list-style: none; counter-reset: partie; }
+.parties__liste > li { counter-increment: partie; }
+.partie-lien__titre::before { content: counter(partie) ". "; }   /* 1. Toi … 5. Tes documents, partout */
 .partie-lien {
   display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%;
   padding: 12px 14px; border-radius: var(--r-liste); border-left: 3px solid transparent; text-align: left;
@@ -687,7 +711,10 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
   .partie-lien[aria-current] { border-bottom-color: var(--accent); }
   .profil__panneau { padding: 20px 16px; }
   .profil-save .btn { flex: 1 1 100%; min-height: 44px; }
+  .profil-save .profil-save__suivante { flex: 0 1 auto; }
   .profil-save { position: static; }
+  .parties__liste { scroll-snap-type: x proximity; }
+  .parties__liste > li { scroll-snap-align: start; }
 }
 
 /* ════════════ ENTREPRISES À CONTACTER (D148) ════════════ */
