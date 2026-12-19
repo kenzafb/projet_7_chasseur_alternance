@@ -12,7 +12,7 @@ elle est attendue sous le nom "id" (les routes font c["id"] == body.id).
 """
 
 from database.connexion import SessionLocal
-from database.dates import JOUR, en_texte, vers_utc
+from database.dates import JOUR, depuis_base, en_texte, vers_utc
 from database.insertion import inserer_ou_ignorer
 from database.models import Candidature
 from offres.pages_lba import lien_invente, page_offre
@@ -42,6 +42,9 @@ def _ecrire(c: Candidature, champ: str, valeur):
 def candidature_vers_dict(c: Candidature) -> dict:
     """Transforme une ligne de base en dict au format de l'ancien JSON."""
     d = {champ: getattr(c, champ) for champ in _CHAMPS}
+    # Instant complet (ISO, UTC) : « Nouvelle » depuis la dernière visite des Offres (D287)
+    trouvee = depuis_base(c.date_trouvee)
+    d["trouvee_le"] = trouvee.isoformat() if trouvee else ""
     for champ in _DATES:
         d[champ] = en_texte(d[champ], JOUR)
     d["id"] = c.ref_offre          # la clé "id" attendue par l'app = ref_offre

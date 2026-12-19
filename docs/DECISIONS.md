@@ -1994,3 +1994,46 @@ ajoutée), à 375 et 430 px, et échoue si la page défile de côté ou si un
 ou Node manque (la tour, dans son conteneur, n'en a pas). Sur main il
 échoue (Mon profil, Entreprises à contacter) ; sur la branche il passe.
 Captures avant et après, base fictive : `~/maquettes_chasseur/interface`.
+
+## D287 : retouches de l'interface (branche retouches-interface)
+
+- **Entreprises à contacter** : « Prêtes à envoyer » d'abord, le bouton
+  d'envoi dans la même carte ; « Trouver des entreprises » dessous, sur le
+  mode ouvert, les autres modes repliés (« Autres modes »). Un onglet à 0
+  n'apparaît pas ; grands blancs retirés (bilan vide caché, marges).
+- **Largeur commune** : `--largeur-contenu` (1300 px) pour l'en-tête et
+  toutes les pages ; plus de plafond à 1120 px page par page ni de
+  `main--etroit`. Offres sur ordinateur : même liste (380 à 520 px) et même
+  volet (760 px au plus) que Candidatures.
+- **Paramètres** : « Email de connexion » et « Mot de passe » sur une ligne
+  chacun (nom et valeur), ouverte d'un toucher ; « Envoi et notifications »
+  visible sans défiler sur téléphone (titre à 426 px sur 844).
+- **Offres** : « Nouvelle » seulement pour une offre trouvée depuis la
+  dernière visite de la page. Visite retenue par le navigateur et par mode
+  (localStorage), sans migration : `Profil.reglages` ne garde que ses clés
+  connues. Première visite d'un appareil : toute offre jamais ouverte est
+  nouvelle. L'API donne `trouvee_le` (instant complet en UTC), la date au
+  jour près ne suffisant pas.
+- **Gmail sur iPhone** : un seul bouton « Ouvrir Gmail » qui ouvre l'appli
+  sur sa boîte (`googlegmail://`, sans viser de conversation : viser un fil
+  donnait un échec de lien). Sur ordinateur, le lien direct vers la
+  conversation reste. Dans la liste « À faire » sur iPhone, le bouton
+  « Gmail » devient « Voir » et ouvre le détail.
+- **Détail d'une action** : le mail reçu (expéditeur, objet, date), « Copier
+  l'objet », « Dans Gmail, ouvre le libellé Chasseur/À faire. » et « Lire le
+  mail » replié : le texte déjà en base, en texte brut échappé (ni image, ni
+  contenu distant, liens non cliquables). Rien de changé à ce qui est
+  conservé : le texte n'est gardé que pour un mail écrit par une personne,
+  sans la citation, coupé à 4000 caractères ; un mail automatique ou repris
+  d'avant n'en a pas, et le détail le dit (« lis-le dans Gmail »). Mesuré
+  sur une copie de la base : 46 actions ouvertes sur 54 sans texte.
+- **« J'ai postulé »** (action « postuler » seulement), sous « Ouvrir le
+  site » : ferme l'action (`fermee_par` = `bouton`) ; « Annuler » proposé
+  juste après la rouvre (seulement une fermeture par ce bouton). Le mail
+  quitte « À faire » pour le libellé du mode : tout de suite si le rangement
+  Gmail est activé et qu'aucun relevé ne tourne (même verrou que le relevé),
+  sinon, ou sans connexion à Gmail, au relevé suivant. Annulé après un
+  rangement immédiat : le mail reprend « À faire » mais reste archivé (il
+  est sous le libellé). Les autres fermetures (accusé, archivage, libellé
+  retiré) sont inchangées. Plus aucun texte ne dit d'archiver le mail pour
+  fermer une action « postuler ».

@@ -129,6 +129,10 @@ def test_page_parametres_dans_chaque_mode(utilisateur, mode):
     avance = parametres[parametres.index("data-parametres-avance"):parametres.index("groupe-admin")]
     assert "data-externes-reglage" in avance and "data-reglages" in avance and "<details" in parametres
     assert "profil-card__num" not in parametres and "data-invitations" in parametres
+    # D287 : email et mot de passe en une ligne chacun, ouverte au toucher
+    compte = parametres[parametres.index('id="groupe-compte"'):parametres.index('id="groupe-envoi"')]
+    assert compte.count('<details class="replie parametres-ligne">') == 2
+    assert compte.index("<summary>") < compte.index('data-compte-form="email"')
     autre, _ = utilisateur("bob@test.fr")
     page_b = autre.get(f"/{mode}").text
     assert "groupe-admin" not in page_b and "data-invitations" not in page_b

@@ -78,6 +78,7 @@ function aller(page, { focus = false } = {}) {
   if (page === "profil" && !Profil._charge) Profil.charger();
   if (page === "candidatures") Candidatures.charger({ onglet: versAFaire ? "a_faire" : null });
   if (page === "parametres") Parametres.charger();
+  if (page === "offres") Offres.visite();
   if (page === "accueil") Accueil.charger();
   // L'Accueil a sa propre tête (salutation) : pas de titre de page en plus
   document.querySelector("[data-page-tete]").hidden = page === "accueil" || page === "lettre";
@@ -85,8 +86,6 @@ function aller(page, { focus = false } = {}) {
   const dansPlus = ["spontanees", "profil", "parametres"].includes(page);
   document.querySelector("[data-plus-bouton]")?.classList.toggle("is-courant", dansPlus);
   document.getElementById("contenu").classList.remove("detail-ouvert");
-  // Pages au contenu étroit (1120 px, comme leurs maquettes) : la tête s'aligne dessus
-  document.getElementById("contenu").classList.toggle("main--etroit", ["profil", "spontanees"].includes(page));
   const t = TOPBAR[page];
   document.querySelector('[data-topbar="title"]').textContent = t.title;
   document.querySelector('[data-topbar="phrase"]').textContent = t.phrase || "";

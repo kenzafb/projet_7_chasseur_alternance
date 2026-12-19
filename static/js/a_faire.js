@@ -3,8 +3,9 @@
    Onglet « À faire » du suivi (D280, D282) : toutes les actions ouvertes,
    groupées par geste, sans groupe vide. Toucher la ligne ouvre le détail ;
    le bouton à droite va droit au but : « Site » (lien en https seulement,
-   domaine affiché) ou « Gmail ». La personne agit dans Gmail ; le relevé
-   constate et ferme l'action. Rien à confirmer ici.
+   domaine affiché) ou « Gmail » (sur iPhone, « Voir » : le détail, D287).
+   La personne agit dans Gmail ; le relevé constate et ferme l'action, ou
+   « J'ai postulé » pour une action « postuler ».
    ═══════════════════════════════════════════════════════════════════════════ */
 import { dateLisible, esc } from "./api.js";
 
@@ -28,12 +29,14 @@ export function lienHttps(valeur) {
   } catch (_) { return null; }
 }
 
-/* Boutons « Ouvrir dans Gmail » et « Appli Gmail » (iPhone), gardés tous les deux tant que rien n'est choisi */
+/* Gmail (D287) : sur iPhone, un seul bouton qui ouvre l'appli sur sa boîte
+   (viser une conversation échouait) ; sur ordinateur, la conversation elle-même */
 export function boutonsGmail(gmail, { principal = true } = {}) {
+  const classe = `btn${principal ? " btn--primary" : ""}`;
+  if (IOS) return `<a class="${classe}" href="${esc(gmail?.appli || "googlegmail://")}">Ouvrir Gmail</a>`;
   if (!gmail?.web) return "";
-  const appli = IOS && gmail.appli ? ` <a class="btn" href="${esc(gmail.appli)}">Appli Gmail</a>` : "";
-  return `<a class="btn${principal ? " btn--primary" : ""}" href="${esc(gmail.web)}" target="_blank"
-    rel="noopener noreferrer">Ouvrir dans Gmail<span class="visuellement-cache"> (nouvel onglet)</span></a>${appli}`;
+  return `<a class="${classe}" href="${esc(gmail.web)}" target="_blank"
+    rel="noopener noreferrer">Ouvrir dans Gmail<span class="visuellement-cache"> (nouvel onglet)</span></a>`;
 }
 
 /* Bouton « Site » d'un lien sûr (nouvel onglet, sans référent) */
@@ -79,6 +82,8 @@ function ligneAction(a) {
   const sous = site ? `sur ${site.domaine}` : a.type === "ecrire" && a.valeur ? `à ${a.valeur}`
     : [pourquoi, `reçu ${dateLisible(a.recu_le)}`].filter(Boolean).join(", ");
   const bouton = site ? boutonSite(site)
+    : IOS ? `<button type="button" class="btn btn--sm" data-ouvrir="action:${esc(a.id)}">Voir<span
+        class="visuellement-cache"> le mail de ${esc(a.entreprise || "l'entreprise")}</span></button>`
     : a.gmail?.web ? `<a class="btn btn--sm" href="${esc(a.gmail.web)}" target="_blank" rel="noopener noreferrer">Gmail<span
         class="visuellement-cache"> : ouvrir le mail de ${esc(a.entreprise || "l'entreprise")}</span></a>` : "";
   return `<li class="suivi-action">

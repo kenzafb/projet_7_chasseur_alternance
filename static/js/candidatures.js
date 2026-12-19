@@ -4,8 +4,8 @@
    état (à toi de jouer, entretien, en attente, terminées repliées), un seul
    mot d'état par ligne, 20 lignes par groupe puis « Afficher la suite »,
    recherche par nom. Détail plein écran sur le téléphone (le retour garde
-   l'onglet et la position), à droite sur ordinateur. Rien à confirmer : les
-   actions se ferment dans Gmail ; « Corriger l'étape à la main » reste dans
+   l'onglet et la position), à droite sur ordinateur. Les actions se ferment
+   dans Gmail, « postuler » aussi par « J'ai postulé » (D287) ; « Corriger l'étape à la main » reste dans
    « Plus de détails », pour un entretien ou une réponse reçus par téléphone.
    Une seule route pour les candidatures (/api/suivi, D107).
    ============================================================================ */
@@ -171,9 +171,29 @@ function agir(a) {
     <p class="suivi-detail__phrase">${esc(phrase)}</p>
     <p class="suivi-detail__boutons">${site ? boutonSite(site, "Ouvrir le site", "btn btn--primary") : ""}
       ${boutonsGmail(a.gmail, { principal: !site })}</p>
+    ${a.type === "postuler" ? `<p class="suivi-detail__boutons"><button type="button" class="btn" data-jai-postule="${esc(a.id)}">J'ai postulé</button></p>` : ""}
     <p class="suivi__aide">${a.type === "postuler"
-      ? "L'action se ferme quand leur accusé de réception arrive. Pas d'accusé ? Archive le mail dans Gmail."
+      ? "L'action se ferme avec ce bouton, ou toute seule quand leur accusé de réception arrive."
       : "Une fois fait, l'action se ferme toute seule au prochain relevé de la boîte."}</p>
+    ${mailRecu(a)}
+  </div>`;
+}
+
+/* Le mail reçu (D287) : expéditeur, objet (à copier), date ; son texte gardé,
+   replié, en texte brut échappé : ni image, ni contenu distant, liens non cliquables */
+function mailRecu(a) {
+  return `<div class="suivi-mail">
+    <h3 class="suivi-detail__h">Le mail</h3>
+    <dl class="suivi-mail__infos">
+      ${a.expediteur ? `<div><dt>De</dt><dd>${esc(a.expediteur)}</dd></div>` : ""}
+      ${a.objet ? `<div><dt>Objet</dt><dd>${esc(a.objet)} <button type="button" class="lien-bouton" data-copier-objet="${esc(a.objet)}">Copier l'objet</button></dd></div>` : ""}
+      <div><dt>Reçu</dt><dd>${esc(dateLisible(a.recu_le, { heure: true }))}</dd></div>
+    </dl>
+    <p class="suivi__aide">Dans Gmail, ouvre le libellé Chasseur/À faire.</p>
+    <details class="replie"><summary>Lire le mail</summary>
+      <div class="replie__corps">${a.texte ? `<p class="suivi-mail__texte">${esc(a.texte)}</p>`
+        : `<p class="suivi__aide">Le texte de ce mail n'est pas gardé dans l'application : lis-le dans Gmail.</p>`}</div>
+    </details>
   </div>`;
 }
 
@@ -250,7 +270,6 @@ function detailCandidature(c) {
 function detailAction(a) {
   return `<p class="volet__qui">Mail reçu ${esc(dateLisible(a.recu_le, { heure: true }))}</p>
     <h2 class="volet__titre suivi-detail__titre" tabindex="-1" data-suivi-titre-detail>${esc(a.entreprise || "Expéditeur inconnu")}</h2>
-    ${a.objet ? `<p class="suivi-detail__objet">${esc(a.objet)}</p>` : ""}
     ${agir(a)}
     ${candidatsARattacher(a.id, a.candidats)}`;
 }
@@ -429,6 +448,34 @@ export const Candidatures = {
         chargerNonContactees().catch(() => {});
         message("C'est noté : l'entreprise est dans ton suivi.");
         document.dispatchEvent(new Event("spontanees:maj"));
+        return;
+      }
+      // Objet du mail copié, pour le retrouver dans Gmail (D287)
+      const objet = e.target.closest("[data-copier-objet]");
+      if (objet) {
+        try { await navigator.clipboard.writeText(objet.dataset.copierObjet); objet.textContent = "Objet copié"; }
+        catch (_) { message("Copie impossible : sélectionne l'objet à la main."); }
+        return;
+      }
+      // « J'ai postulé » (D287) : l'action se ferme ; « Annuler » reste proposé juste après
+      const fait = e.target.closest("[data-jai-postule]");
+      if (fait) {
+        const ident = fait.dataset.jaiPostule;
+        let r;
+        try { r = await api.jaiPostule(ident); } catch (err) { message(err.message); return; }
+        _actions = _actions.filter(x => String(x.id) !== ident);
+        const n = nombreAFaire();
+        majCompteur("candidatures", n, `${n} à faire`);
+        if (_onglet === "a_faire") AFaire.rendre(_actions, _externes.propositions);
+        fait.closest(".suivi-detail__agir").innerHTML = `<p class="suivi-detail__fait" role="status">${esc(r.message)}
+          <button type="button" class="btn btn--sm" data-annuler-postule="${esc(ident)}">Annuler</button></p>`;
+        return;
+      }
+      const defaire = e.target.closest("[data-annuler-postule]");
+      if (defaire) {
+        try { await api.annulerPostule(defaire.dataset.annulerPostule); } catch (err) { message(err.message); return; }
+        await this.charger();
+        message("Annulé : l'action est de nouveau à faire.");
         return;
       }
       const voir = e.target.closest("[data-voir]")?.dataset.voir;

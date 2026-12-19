@@ -493,6 +493,30 @@ def fermer_action(user_id: int, reponse_id: int, par: str, quand, adresse: str =
     return True
 
 
+def postule(user_id: int, reponse_id: int, quand) -> bool:
+    """« J'ai postulé » (D287) : ferme l'action « postuler » ouverte de la
+    réponse. Son mail passe sous le libellé du mode au rangement suivant."""
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        a = a_faire.action(r) if r else None
+        if a is None or a["type"] != a_faire.POSTULER or a["etat"] != a_faire.OUVERTE:
+            return False
+    return fermer_action(user_id, reponse_id, a_faire.PAR_BOUTON, quand)
+
+
+def annuler_postule(user_id: int, reponse_id: int) -> bool:
+    """« Annuler » après « J'ai postulé » : l'action fermée par le bouton est
+    rouverte ; une fermeture constatée autrement (accusé...) reste."""
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        a = a_faire.action(r) if r else None
+        if a is None or a["etat"] != a_faire.FERMEE or a.get("fermee_par") != a_faire.PAR_BOUTON:
+            return False
+        r.actions = [a_faire.rouvrir_apres_bouton(r.actions[0])]
+        db.commit()
+        return True
+
+
 def recalculer_actions(user_id: int, mon_adresse: str = "", appliquer: bool = False) -> list[dict]:
     """Actions « répondre » ouvertes d'une redirection, recalculées avec les
     règles du jour (boite/actions.py) : un lien pour postuler ou une adresse
@@ -624,6 +648,9 @@ def actions_ouvertes(user_id: int, mode: str | None = None) -> list[dict]:
                                    not in a_faire.AVEC_BROUILLON else ""), "valeur": a.get("valeur", ""),
                         "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
                         "recu_le": _iso(r.recu_le), "objet": r.objet, "message_id": r.message_id,
+                        # D287 : expéditeur et texte gardé (sans la citation, coupé à 4000 caractères ;
+                        # vide pour un mail automatique ou repris d'avant), lus dans le détail
+                        "expediteur": r.expediteur or "", "texte": r.texte or "",
                         "entreprise_id": r.entreprise_id, "justification": r.justification or "",
                         # raison en quelques mots (D282), sans nouvel appel à l'IA : ce que le tri a déjà noté
                         "categorie": r.categorie or "",

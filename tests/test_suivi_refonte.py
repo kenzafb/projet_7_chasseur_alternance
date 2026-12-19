@@ -73,7 +73,7 @@ JS = {n: (RACINE / "static" / "js" / f"{n}.js").read_text(encoding="utf-8")
 def test_trois_onglets_et_textes():
     assert '<h2 class="visuellement-cache">À faire</h2>' in PAGE      # titre pour les lecteurs d'écran seulement
     for texte in ('data-suivi-onglet="a_faire"', ">Spontanées<", ">Sur offre<", "À faire · ",
-                  "La liste se vide toute seule. Si une action reste affichée, archive le mail dans Gmail.",
+                  "La liste se vide toute seule quand c'est fait dans Gmail. Pour postuler sur un site : « J'ai postulé ».",
                   "Rien à faire pour l'instant.", "Filtrer, exporter, statistiques", 'data-export="csv"'):
         assert texte in PAGE, texte
     assert ">Offres<" not in PAGE                                    # déjà pris par la barre du bas
@@ -108,8 +108,10 @@ def test_lien_du_mail_traite_comme_non_fiable():
     assert "^https:\\/\\/" in a and 'u.protocol !== "https:"' in a and "u.username || u.password" in a
     assert 'rel="noopener noreferrer nofollow"' in a and 'referrerpolicy="no-referrer"' in a
     assert "lienHttps(a.valeur)" in a and "site.domaine" in a and ">Gmail<" in a
-    # Ouvrir dans Gmail et Appli Gmail restent tous les deux
-    assert "Ouvrir dans Gmail" in a and "Appli Gmail" in a
+    # D287 : sur iPhone un seul « Ouvrir Gmail » (l'appli sur sa boîte) et « Voir » dans la liste ;
+    # sur ordinateur le lien direct vers la conversation
+    assert "Ouvrir dans Gmail" in a and "Appli Gmail" not in a and ">Ouvrir Gmail</a>" in a
+    assert 'data-ouvrir="action:${esc(a.id)}">Voir<' in a
 
 
 def test_texte_des_mails_echappe():
@@ -158,7 +160,8 @@ def test_retouches_de_l_interface():
     a, c, r = JS["a_faire"], JS["candidatures"], JS["suivi_reponses"]
     assert 'positive: "Entretien proposé"' in a and "export function debut(" in a       # raison, sinon début coupé
     assert "parPriorite" in a and "estEntretien(y) - estEntretien(x)" in a              # entretien d'abord, puis récentes
-    assert "L'action se ferme quand leur accusé de réception arrive. Pas d'accusé ? Archive le mail dans Gmail." in c
+    assert "L'action se ferme avec ce bouton, ou toute seule quand leur accusé de réception arrive." in c
+    assert "Archive le mail" not in c and "archive le mail" not in PAGE                 # D287
     assert "function oublierSiCachee()" in c and "oublierSiCachee();" in c              # ordinateur : détail vidé
     assert '"Suite attendue"' in c                                                       # plus de « Réponse reçue » en attente
     assert "Boîte injoignable ${esc(aQuelleHeure(l.essai_le))}" in r and "suivi-boite__echec" in r

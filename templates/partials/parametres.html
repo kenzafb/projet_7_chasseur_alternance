@@ -5,58 +5,55 @@
 
   <section class="parametres-groupe" aria-labelledby="groupe-compte">
     <h2 class="parametres-groupe__titre" id="groupe-compte">Compte</h2>
-  <!-- ─── Email de connexion ─── -->
-  <div class="card profil-card">
-    <div class="profil-card__head">
-      <div>
-        <h3 class="profil-card__title">Email de connexion</h3>
-        <p class="profil-card__sub">L'adresse avec laquelle tu te connectes. Elle ne change ni l'email de contact de tes profils, ni le compte d'envoi.</p>
+  <!-- Email et mot de passe : une ligne chacun, ouverte au toucher (D287) -->
+  <div class="card parametres-lignes">
+    <details class="replie parametres-ligne">
+      <summary><span class="parametres-ligne__nom">Email de connexion</span>
+        <span class="parametres-ligne__valeur" data-compte-email>…</span></summary>
+      <div class="replie__corps">
+        <p class="profil-card__sub">Pour te connecter seulement : ni l'email de contact de tes profils, ni le compte d'envoi.</p>
+        <form class="profil-grid" data-compte-form="email" autocomplete="off">
+          <label class="field">
+            <span class="field__label">Nouvel email</span>
+            <input class="field__input" type="email" name="email" required autocomplete="email">
+          </label>
+          <label class="field">
+            <span class="field__label">Mot de passe actuel</span>
+            <input class="field__input" type="password" name="mot_de_passe" required autocomplete="current-password">
+          </label>
+          <div class="parametres-actions">
+            <button class="btn btn--signal" type="submit">Changer l'email</button>
+            <span class="ce-message" data-compte-message="email" role="status"></span>
+          </div>
+        </form>
       </div>
-    </div>
-    <p class="parametres-actuel">Email actuel : <strong data-compte-email>…</strong></p>
-    <form class="profil-grid" data-compte-form="email" autocomplete="off">
-      <label class="field">
-        <span class="field__label">Nouvel email</span>
-        <input class="field__input" type="email" name="email" required autocomplete="email">
-      </label>
-      <label class="field">
-        <span class="field__label">Mot de passe actuel</span>
-        <input class="field__input" type="password" name="mot_de_passe" required autocomplete="current-password">
-      </label>
-      <div class="parametres-actions">
-        <button class="btn btn--signal" type="submit">Changer l'email</button>
-        <span class="ce-message" data-compte-message="email" role="status"></span>
+    </details>
+    <details class="replie parametres-ligne">
+      <summary><span class="parametres-ligne__nom">Mot de passe</span>
+        <span class="parametres-ligne__valeur">Changer</span></summary>
+      <div class="replie__corps">
+        <p class="profil-card__sub">{{ longueur_min_mot_de_passe }} caractères minimum. Tes autres appareils seront déconnectés.</p>
+        <form class="profil-grid" data-compte-form="mot_de_passe" autocomplete="off">
+          <label class="field">
+            <span class="field__label">Mot de passe actuel</span>
+            <input class="field__input" type="password" name="ancien" required autocomplete="current-password">
+          </label>
+          <span></span>
+          <label class="field">
+            <span class="field__label">Nouveau mot de passe</span>
+            <input class="field__input" type="password" name="nouveau" required minlength="{{ longueur_min_mot_de_passe }}" autocomplete="new-password">
+          </label>
+          <label class="field">
+            <span class="field__label">Confirmation</span>
+            <input class="field__input" type="password" name="confirmation" required minlength="{{ longueur_min_mot_de_passe }}" autocomplete="new-password">
+          </label>
+          <div class="parametres-actions">
+            <button class="btn btn--signal" type="submit">Changer le mot de passe</button>
+            <span class="ce-message" data-compte-message="mot_de_passe" role="status"></span>
+          </div>
+        </form>
       </div>
-    </form>
-  </div>
-
-  <!-- ─── Mot de passe ─── -->
-  <div class="card profil-card">
-    <div class="profil-card__head">
-      <div>
-        <h3 class="profil-card__title">Mot de passe</h3>
-        <p class="profil-card__sub">{{ longueur_min_mot_de_passe }} caractères minimum. Tes autres sessions (autres navigateurs, autres appareils) seront déconnectées ; celle-ci reste ouverte.</p>
-      </div>
-    </div>
-    <form class="profil-grid" data-compte-form="mot_de_passe" autocomplete="off">
-      <label class="field">
-        <span class="field__label">Mot de passe actuel</span>
-        <input class="field__input" type="password" name="ancien" required autocomplete="current-password">
-      </label>
-      <span></span>
-      <label class="field">
-        <span class="field__label">Nouveau mot de passe</span>
-        <input class="field__input" type="password" name="nouveau" required minlength="{{ longueur_min_mot_de_passe }}" autocomplete="new-password">
-      </label>
-      <label class="field">
-        <span class="field__label">Confirmation</span>
-        <input class="field__input" type="password" name="confirmation" required minlength="{{ longueur_min_mot_de_passe }}" autocomplete="new-password">
-      </label>
-      <div class="parametres-actions">
-        <button class="btn btn--signal" type="submit">Changer le mot de passe</button>
-        <span class="ce-message" data-compte-message="mot_de_passe" role="status"></span>
-      </div>
-    </form>
+    </details>
   </div>
   </section>
 

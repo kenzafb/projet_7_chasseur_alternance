@@ -139,3 +139,15 @@ def test_marques_enregistrees_et_affichees(utilisateur):
     assert o1["marques"] == ["niveau_different"]
     assert o1["etiquettes"] == ["Niveau différent du tien", "Indice d'école ou de CFA : « cfa »"]
     assert (o2["marques"], o2["etiquettes"]) == ([], [])
+
+
+def test_instant_trouve_pour_nouvelle_depuis_la_visite(utilisateur):
+    """D287 : « Nouvelle » compare l'instant où l'offre a été trouvée à la
+    dernière visite ; la date au jour près ne suffit pas, l'instant complet
+    (ISO avec fuseau) est donné à côté."""
+    from datetime import datetime, timezone
+    client, uid = utilisateur("a@test.fr")
+    _offre(uid, "O1", date_trouvee="2026-12-19T14:05:00+00:00")
+    o = next(x for x in client.get("/api/candidatures").json() if x["id"] == "O1")
+    assert datetime.fromisoformat(o["trouvee_le"]) == datetime(2026, 12, 19, 14, 5, tzinfo=timezone.utc)
+    assert o["date_trouvee"] == "2026-12-19"

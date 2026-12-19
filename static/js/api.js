@@ -261,6 +261,8 @@ export const api = {
   suiviStatut:   (type, id, statut) => post("/api/suivi/statut", { type, id, statut }),
   // Réponses reçues (D229)
   actions:       (tousModes) => get(`/api/actions${tousModes ? "?tous_modes=true" : ""}`),
+  jaiPostule:    (id) => post("/api/actions/postule", { id }),            // D287
+  annulerPostule: (id) => post("/api/actions/postule/annuler", { id }),
   reponses:      (categorie, tousModes) => get(`/api/reponses?categorie=${encodeURIComponent(categorie || "")}${tousModes ? "&tous_modes=true" : ""}`),
   reponseAnnuler:   (id)        => post("/api/reponses/annuler", { id }),
   reponseRattacher: (id, entreprise_id, mode_candidature) => post("/api/reponses/rattacher", { id, entreprise_id, mode_candidature }),

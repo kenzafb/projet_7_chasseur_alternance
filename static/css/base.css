@@ -7,6 +7,8 @@
 
 /* ── Jetons ──────────────────────────────────────────────────────────────── */
 :root {
+  /* Largeur du contenu, commune à toutes les pages (D287) : liste 520 + 20 + détail 760, comme Candidatures */
+  --largeur-contenu: 1300px;
   /* Surfaces et traits */
   --fond:           #F7F8F7;   /* fond de page */
   --surface:        #FFFFFF;   /* cartes, panneaux */
@@ -70,7 +72,7 @@ ul { list-style: none; }
 /* ── En-tête ─────────────────────────────────────────────────────────────── */
 .entete { background: var(--surface); border-bottom: 1px solid var(--bordure); }
 .entete__int {
-  max-width: 1360px; margin: 0 auto; padding: 14px 24px;
+  max-width: calc(var(--largeur-contenu) + 48px); margin: 0 auto; padding: 14px 24px;
   display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px;
 }
 
@@ -144,14 +146,13 @@ ul { list-style: none; }
 .compte__lien:hover, .compte__lien[aria-current="page"] { background: var(--fond-neutre); color: var(--texte); }
 
 /* ── Cadre de page ───────────────────────────────────────────────────────── */
-.main { max-width: 1360px; margin: 0 auto; padding: 32px 24px 64px; }
+.main { max-width: calc(var(--largeur-contenu) + 48px); margin: 0 auto; padding: 32px 24px 64px; }
 .main:focus { outline: none; }
 
 .page-tete {
   display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
   gap: 12px 16px; margin-bottom: 20px;
 }
-.main--etroit .page-tete, .main--etroit .runbar, .main--etroit .confirmation { max-width: 1120px; margin-left: auto; margin-right: auto; }
 .page-tete__titre { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
 .page-tete__phrase { margin-top: 4px; color: var(--texte-2); }
 .page-tete__phrase:empty { display: none; }
