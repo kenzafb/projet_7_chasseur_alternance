@@ -631,6 +631,10 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
   .suivi__liste.is-cachee-mobile { display: none; }
   .suivi-detail__boutons .btn { flex: 1 1 100%; min-height: 44px; }
   .suivi-detail__plus > summary, .suivi-plus > summary { min-height: 44px; display: flex; align-items: center; }
+  /* Chaque ligne s'ouvre (D288) : chevron discret dans la ligne, à part des boutons Site et Voir
+     (texte encadré) ; ignoré des lecteurs d'écran (texte de remplacement vide) */
+  .suivi-ligne::after { content: "›"; content: "›" / ""; flex: none; margin: 0 -2px 0 -4px; font-size: 24px;
+    font-weight: 400; line-height: 1; color: var(--texte-2); }
 }
 
 /* ════════════ PARAMÈTRES : quatre groupes (D286) ════════════ */

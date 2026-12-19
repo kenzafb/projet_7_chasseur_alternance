@@ -2037,3 +2037,45 @@ Captures avant et après, base fictive : `~/maquettes_chasseur/interface`.
   est sous le libellé). Les autres fermetures (accusé, archivage, libellé
   retiré) sont inchangées. Plus aucun texte ne dit d'archiver le mail pour
   fermer une action « postuler ».
+
+## D288 : finitions (branche finitions)
+
+- **Dates du stage** (vérifié en lecture seule) : profil stage du 8 février
+  au 18 avril 2027 ; objet, modèle de mail, lettre type, lettres déjà
+  écrites et CV joint disent tous « du 8 février au 18 avril 2027 ». Les
+  dates « du 6 avril au 12 juin 2027 » du rapport D285 venaient du profil
+  fictif des tests. Les relances écrivent maintenant « un stage du 8 février
+  au 18 avril 2027 », comme l'objet, sans durée calculée (« 10 semaines »
+  aurait contredit « 8 à 10 semaines » partout ailleurs).
+- **Archive de l'alternance** (D232) : les réponses à l'état `archive`
+  n'ont jamais d'action, même si la conversion D280 en a écrit une (41
+  actions ouvertes en alternance sur la base, toutes de l'archive, mai à
+  septembre 2026). Effets évités : rappel de 18 h (il comptait tous les
+  modes), libellé « À faire » dans Gmail, brouillons déposés dans Gmail,
+  notifications. Filtre à la lecture (`a_faire.action`) : rien n'est écrit
+  en base, aucune migration. Les relances excluaient déjà l'archive.
+- **Liste des candidatures sur téléphone** : un chevron « › » sans cadre sur
+  chaque ligne des trois onglets, muet pour les lecteurs d'écran, distinct
+  des boutons « Site » et « Voir ».
+- **« Lire le mail »** : un texte absent de la base est lu dans Gmail à
+  l'ouverture du repli (`boite/lire_mail.py`, route
+  `/api/actions/{id}/texte`) : EXAMINE de « Tous les messages », recherche
+  par Message-ID, BODY.PEEK (jamais marqué lu), texte sans la citation,
+  jamais enregistré, affiché par textContent. Gmail injoignable, pas
+  connecté ou mail supprimé : un message clair, nouvel essai à la
+  réouverture. Rien ne change à ce qui est conservé.
+- **« Annuler » après « J'ai postulé »** : l'action rouverte porte une
+  demande `remettre` ; si le rangement avait sorti le mail de la boîte de
+  réception, le rangement suivant (immédiat ou au relevé) l'y remet avec
+  « À faire » et retire le libellé du mode, puis efface la demande. Une
+  nouvelle fermeture l'efface aussi.
+- **scripts/anciens_noms.py --contactees** : seulement les entreprises
+  contactées (un envoi, tous modes) ou prêtes à envoyer (liste de chaque
+  mode). Une requête Sirene toutes les 2 s (limite de 30 par minute ; la
+  pause de 0,5 s allait quatre fois trop vite), aussi à la récupération ;
+  durée annoncée avant de commencer.
+- **Relances** : textes définitifs (sans réponse, à l'étude, revenez plus
+  tard) ; CV du mode joint (la pièce jointe du profil dont le nom contient
+  « CV ») ; un texte qui annonce le CV ne part pas sans CV (refus clair, la
+  relance reste proposée). Envoi dans la conversation d'origine : déjà fait
+  (In-Reply-To et References au Message-ID de la candidature, objet « Re: »).
