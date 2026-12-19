@@ -155,6 +155,9 @@ export const ReponsesSuivi = {
 };
 
 /* ─── Ligne « Boîte lue à 14 h 15 » et « Actualiser » (D266, D282) ─────── */
+/* « à 14 h 15 » aujourd'hui, « hier à 2 h 54 », « 14 déc. à 9 h » */
+const aQuelleHeure = t => dateLisible(t, { heure: true }).replace(/^aujourd'hui /, "");
+
 const Boite = {
   _minuteur: null,
   _vuEnCours: false,
@@ -173,9 +176,11 @@ const Boite = {
     } else if (etat.erreur && !echec) {    // bouton : erreur avant même la lecture (verrou, compte)
       texte.textContent = `Boîte non lue : ${etat.erreur}`;
     } else if (echec) {
-      texte.textContent = `Lecture échouée ${dateLisible(l.essai_le, { heure: true })} : ${l.erreur}`;
+      // court ; la cause complète au toucher
+      texte.innerHTML = `<details class="suivi-boite__echec"><summary>Boîte injoignable ${esc(aQuelleHeure(l.essai_le))}</summary>
+        <p>${esc(l.erreur)}</p></details>`;
     } else {
-      texte.textContent = l.lue_le ? `Boîte lue ${dateLisible(l.lue_le, { heure: true })}` : "Boîte pas encore lue";
+      texte.textContent = l.lue_le ? `Boîte lue ${aQuelleHeure(l.lue_le)}` : "Boîte pas encore lue";
     }
   },
 

@@ -44,10 +44,40 @@ export function boutonSite(lien, texte = "Site", classe = "btn btn--sm btn--prim
 
 const geste = a => a.type in { repondre: 1, ecrire: 1, postuler: 1, verifier: 1 } ? a.type : "verifier";
 
+/* Raison en quelques mots (Répondre, Vérifier), prise dans ce que le tri a
+   déjà noté ; à défaut, le début de la phrase justifiée, coupé proprement */
+const RAISONS_TRI = { "plusieurs candidatures possibles": "Plusieurs candidatures possibles",
+  "mail sans texte lisible": "Mail sans texte lisible", "tri par l'IA non demandé": "Pas encore trié",
+  "justification absente du mail : catégorie non vérifiable": "Catégorie incertaine" };
+const RAISONS_CATEGORIE = { positive: "Entretien proposé", demande_infos: "Demande d'informations",
+  redirection: "Redirection" };
+export const estEntretien = a => a.type === "repondre" && a.categorie === "positive";
+
+export function debut(texte, n = 44) {
+  const t = String(texte || "").replace(/\s+/g, " ").replace(/^[«"“\s]+|[»"”\s]+$/g, "").trim();
+  if (t.length <= n) return t.replace(/[.\s]+$/, "");
+  const coupe = t.slice(0, n + 1);
+  const espace = coupe.lastIndexOf(" ");
+  return `${(espace > n / 2 ? coupe.slice(0, espace) : t.slice(0, n)).replace(/[\s,;:.!?'’-]+$/, "")}…`;
+}
+
+export function raison(a) {
+  if (a.type === "verifier" && a.raison) {
+    return RAISONS_TRI[a.raison] || debut(a.raison.split(":")[0].replace(/^./, x => x.toUpperCase()));
+  }
+  if (a.type === "repondre" && RAISONS_CATEGORIE[a.categorie]) return RAISONS_CATEGORIE[a.categorie];
+  return debut(a.justification).replace(/^./, x => x.toUpperCase());
+}
+
+/* Dans chaque groupe, la plus récente d'abord ; une proposition d'entretien avant tout le reste */
+const recentes = (x, y) => String(y.recu_le || "").localeCompare(String(x.recu_le || ""));
+export const parPriorite = (x, y) => (estEntretien(y) - estEntretien(x)) || recentes(x, y);
+
 function ligneAction(a) {
   const site = a.type === "postuler" ? lienHttps(a.valeur) : null;
+  const pourquoi = a.type === "repondre" || a.type === "verifier" ? raison(a) : "";
   const sous = site ? `sur ${site.domaine}` : a.type === "ecrire" && a.valeur ? `à ${a.valeur}`
-    : `reçu ${dateLisible(a.recu_le)}`;
+    : [pourquoi, `reçu ${dateLisible(a.recu_le)}`].filter(Boolean).join(", ");
   const bouton = site ? boutonSite(site)
     : a.gmail?.web ? `<a class="btn btn--sm" href="${esc(a.gmail.web)}" target="_blank" rel="noopener noreferrer">Gmail<span
         class="visuellement-cache"> : ouvrir le mail de ${esc(a.entreprise || "l'entreprise")}</span></a>` : "";
@@ -71,8 +101,8 @@ export const AFaire = {
     const zone = document.querySelector("[data-a-faire-groupes]");
     if (!zone) return;
     const groupes = GESTES.map(([cle, titre]) => {
-      const lignes = cle === "rattacher" ? externes.map(ligneExterne)
-        : actions.filter(a => geste(a) === cle).map(ligneAction);
+      const lignes = cle === "rattacher" ? [...externes].sort(recentes).map(ligneExterne)
+        : actions.filter(a => geste(a) === cle).sort(parPriorite).map(ligneAction);
       return lignes.length ? `<section class="suivi-groupe" aria-label="${esc(titre)}">
         <h3 class="suivi-groupe__titre">${esc(titre)} <span class="suivi-groupe__nombre">${lignes.length}</span></h3>
         <ul class="suivi-lignes">${lignes.join("")}</ul></section>` : "";

@@ -9,6 +9,7 @@ import pytest
 
 from boite import derniere_lecture
 from boite.imap import ErreurImap
+from tests.test_boite import boite  # noqa: F401
 
 
 # ─── Dernière lecture de la boîte ─────────────────────────────────────────────
@@ -70,6 +71,7 @@ JS = {n: (RACINE / "static" / "js" / f"{n}.js").read_text(encoding="utf-8")
 
 
 def test_trois_onglets_et_textes():
+    assert '<h2 class="visuellement-cache">À faire</h2>' in PAGE      # titre pour les lecteurs d'écran seulement
     for texte in ('data-suivi-onglet="a_faire"', ">Spontanées<", ">Sur offre<", "À faire · ",
                   "La liste se vide toute seule. Si une action reste affichée, archive le mail dans Gmail.",
                   "Rien à faire pour l'instant.", "Filtrer, exporter, statistiques", 'data-export="csv"'):
@@ -128,3 +130,38 @@ def test_dates_lisibles():
     api = JS["api"]
     assert "export function dateLisible" in api and '"aujourd\'hui"' in api and '"hier"' in api
     assert "${d.getHours()} h" in api
+
+
+# ─── Retouches après les captures (D282) ─────────────────────────────────────
+def test_actions_avec_leur_raison_sans_appel_a_l_ia(boite):
+    """Répondre et Vérifier : la catégorie et la raison du tri, déjà en base, partent avec l'action."""
+    from boite import a_faire
+    from database.connexion import SessionLocal
+    from database.models import ReponseMail
+    from tests.test_boite import IL_Y_A_2J, entreprise
+    uid, serveur, _ = boite
+    eid, _ = entreprise(uid, "Delta", ["jobs@delta.fr"])
+    with SessionLocal() as db:
+        for mid, cat, etat, raison, typ in (("<a@x.fr>", "positive", "traitee", "", "repondre"),
+                                            ("<b@x.fr>", "autre", "a_trier", "plusieurs candidatures possibles", "verifier")):
+            db.add(ReponseMail(user_id=uid, message_id=mid, entreprise_id=eid, mode="stage", recu_le=IL_Y_A_2J,
+                               type="humaine", categorie=cat, etat=etat, raison_a_trier=raison, justification="Venez jeudi.",
+                               notifiee_le=IL_Y_A_2J, actions=[a_faire.nouvelle(typ, "", mid, IL_Y_A_2J)]))
+        db.commit()
+    serveur.client.mode = "stage"
+    actions = {a["type"]: a for a in serveur.client.get("/api/actions").json()["actions"]}
+    assert (actions["repondre"]["categorie"], actions["repondre"]["raison"]) == ("positive", "")
+    assert actions["verifier"]["raison"] == "plusieurs candidatures possibles"
+
+
+def test_retouches_de_l_interface():
+    a, c, r = JS["a_faire"], JS["candidatures"], JS["suivi_reponses"]
+    assert 'positive: "Entretien proposé"' in a and "export function debut(" in a       # raison, sinon début coupé
+    assert "parPriorite" in a and "estEntretien(y) - estEntretien(x)" in a              # entretien d'abord, puis récentes
+    assert "L'action se ferme quand leur accusé de réception arrive. Pas d'accusé ? Archive le mail dans Gmail." in c
+    assert "function oublierSiCachee()" in c and "oublierSiCachee();" in c              # ordinateur : détail vidé
+    assert '"Suite attendue"' in c                                                       # plus de « Réponse reçue » en attente
+    assert "Boîte injoignable ${esc(aQuelleHeure(l.essai_le))}" in r and "suivi-boite__echec" in r
+    css = (RACINE / "static" / "css" / "pages.css").read_text(encoding="utf-8")
+    assert ".suivi-plus > summary::after" in css and ".suivi-detail__plus > summary::after" in css
+    assert "max-width: 520px" in css and "max-width: 760px" in css

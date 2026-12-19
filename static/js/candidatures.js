@@ -38,6 +38,13 @@ const cle = c => `${c.type}:${c.id}`;
 const sansAccents = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 const actionDe = c => c.type === "spontanee" ? _actions.find(a => String(a.entreprise_id) === String(c.id)) : null;
+/* Clé de la ligne affichée pour un détail (une action rattachée s'ouvre sur sa candidature) */
+function cleAffichee(k) {
+  if (!k?.startsWith("action:")) return k;
+  const a = _actions.find(x => String(x.id) === k.slice(7));
+  const c = a && candDe(a);
+  return c ? cle(c) : k;
+}
 const repsDe = c => c.type === "spontanee"
   ? _reps.filter(r => r.mode === MODE && String(r.entreprise_id) === String(c.id)) : [];
 const candDe = a => a.entreprise_id ? _cands.find(c => c.type === "spontanee" && String(c.id) === String(a.entreprise_id)) : null;
@@ -54,6 +61,7 @@ function mot(c) {
   const a = actionDe(c);
   if (a) return MOTS_ACTION[a.type] || "À vérifier";
   if (c.statut === "a_repondre") return "Répondre";
+  if (c.statut === "reponse") return "Suite attendue";     // réponse reçue, sans rien à faire : on attend leur suite
   if (c.statut === "envoye") {
     if (repsDe(c).some(r => r.categorie === "accuse")) return "Accusé reçu";
     return c.type === "offre" ? "Postulée" : "Envoyée";
@@ -140,7 +148,9 @@ function agir(a) {
     <p class="suivi-detail__phrase">${esc(phrase)}</p>
     <p class="suivi-detail__boutons">${site ? boutonSite(site, "Ouvrir le site", "btn btn--primary") : ""}
       ${boutonsGmail(a.gmail, { principal: !site })}</p>
-    <p class="suivi__aide">Une fois fait, l'action se ferme toute seule au prochain relevé de la boîte.</p>
+    <p class="suivi__aide">${a.type === "postuler"
+      ? "L'action se ferme quand leur accusé de réception arrive. Pas d'accusé ? Archive le mail dans Gmail."
+      : "Une fois fait, l'action se ferme toute seule au prochain relevé de la boîte."}</p>
   </div>`;
 }
 
@@ -277,11 +287,21 @@ function fermer() {
   }
 }
 
+/* Ordinateur : si la ligne choisie n'est plus dans la liste affichée (autre
+   onglet, recherche), le détail se vide */
+function oublierSiCachee() {
+  if (!_choisi || etroit()) return;
+  const panneau = document.querySelector(`[data-suivi-panneau="${_onglet === "a_faire" ? "a_faire" : "liste"}"]`);
+  const visibles = [...panneau.querySelectorAll("[data-ouvrir]")].map(b => cleAffichee(b.dataset.ouvrir));
+  if (!visibles.includes(cleAffichee(_choisi))) _choisi = null;
+}
+
 /* ─── Rendu d'ensemble ─────────────────────────────────────────────────── */
 function rendre() {
   rendreOnglets();
   if (_onglet === "a_faire") AFaire.rendre(_actions, _externes.propositions);
   else rendreListe();
+  oublierSiCachee();
   rendreDetail();
 }
 
@@ -321,10 +341,11 @@ export const Candidatures = {
     document.querySelector("[data-suivi-recherche]").addEventListener("input", e => {
       _recherche = sansAccents(e.target.value.trim());
       rendreListe();
+      if (_choisi && !etroit()) { oublierSiCachee(); rendreDetail(); }
     });
     document.querySelector("[data-suivi-categorie]")?.addEventListener("change", e => {
       _categorie = e.target.value;
-      if (_onglet !== "spontanee") choisirOnglet("spontanee"); else rendreListe();
+      if (_onglet !== "spontanee") choisirOnglet("spontanee"); else rendre();
     });
     document.querySelector("[data-suivi-retour]").addEventListener("click", () => {
       if (history.state?.suiviDetail) history.back(); else fermer();

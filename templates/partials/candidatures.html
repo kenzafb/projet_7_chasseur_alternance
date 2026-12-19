@@ -13,10 +13,10 @@
 
       <!-- À faire : une ligne par action, faite dans Gmail ; l'application la constate au relevé (D280) -->
       <div class="suivi__panneau" id="a-faire" data-suivi-panneau="a_faire" hidden>
-        <h2 class="suivi__titre">À faire</h2>
+        <h2 class="visuellement-cache">À faire</h2>
         <p class="suivi__aide">La liste se vide toute seule. Si une action reste affichée, archive le mail dans Gmail.</p>
         <div class="suivi-boite" data-boite role="status" aria-live="polite">
-          <p class="suivi-boite__texte" data-boite-texte></p>
+          <div class="suivi-boite__texte" data-boite-texte></div>
           <button type="button" class="btn btn--sm btn--ghost" data-boite-actualiser>Actualiser</button>
         </div>
         <div data-a-faire-groupes></div>

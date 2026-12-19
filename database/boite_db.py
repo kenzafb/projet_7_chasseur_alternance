@@ -550,6 +550,9 @@ def actions_ouvertes(user_id: int, mode: str | None = None) -> list[dict]:
                         "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
                         "recu_le": _iso(r.recu_le), "objet": r.objet, "message_id": r.message_id,
                         "entreprise_id": r.entreprise_id, "justification": r.justification or "",
+                        # raison en quelques mots (D282), sans nouvel appel à l'IA : ce que le tri a déjà noté
+                        "categorie": r.categorie or "",
+                        "raison": r.raison_a_trier or "" if r.etat == "a_trier" else "",
                         "candidats": r.candidats or [] if r.etat == "a_trier" else [],
                         "fil": a.get("fil", ""), "ouverte_le": a["ouverte_le"],
                         "notifiee": r.notifiee_le is not None})

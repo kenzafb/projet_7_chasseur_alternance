@@ -531,12 +531,12 @@
 
 .suivi { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .suivi__liste {
-  flex: 1 1 340px; max-width: 460px; min-width: 0;
+  flex: 1 1 380px; max-width: 520px; min-width: 0;
   display: flex; flex-direction: column; gap: 14px; padding: 14px;
   background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
 .suivi__detail {
-  flex: 999 1 480px; min-width: 0; padding: 28px;
+  flex: 999 1 480px; min-width: 0; max-width: 760px; padding: 28px;
   display: flex; flex-direction: column; gap: 16px;
   background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
@@ -558,11 +558,19 @@
 
 .suivi-groupe { display: flex; flex-direction: column; gap: 2px; }
 .suivi-groupe__titre { display: flex; align-items: center; gap: 8px; padding: 10px 4px 4px; font-size: 14px; font-weight: 700; color: var(--texte-3); }
-summary.suivi-groupe__titre { cursor: pointer; list-style: none; min-height: 44px; }
-summary.suivi-groupe__titre::-webkit-details-marker { display: none; }
-summary.suivi-groupe__titre::after { content: ""; width: 7px; height: 7px; margin: -3px 0 0 2px;
+/* Même flèche partout : Terminées, Plus de détails, Filtrer…, cause d'un échec de lecture */
+summary.suivi-groupe__titre, .suivi-plus > summary, .suivi-detail__plus > summary, .suivi-boite__echec > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+summary.suivi-groupe__titre { min-height: 44px; }
+summary.suivi-groupe__titre::-webkit-details-marker, .suivi-plus > summary::-webkit-details-marker,
+.suivi-detail__plus > summary::-webkit-details-marker, .suivi-boite__echec > summary::-webkit-details-marker { display: none; }
+summary.suivi-groupe__titre::after, .suivi-plus > summary::after, .suivi-detail__plus > summary::after,
+.suivi-boite__echec > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -3px 0 0 2px;
   border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
-details[open] > summary.suivi-groupe__titre::after { margin-top: 3px; transform: rotate(-135deg); }
+details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary::after,
+.suivi-detail__plus[open] > summary::after, .suivi-boite__echec[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.suivi-boite__echec > summary { min-height: 36px; }
+.suivi-boite__echec > p { padding: 2px 0 6px; overflow-wrap: anywhere; }
 .suivi-groupe__nombre { font-size: 12px; font-weight: 700; color: var(--texte-2); background: var(--fond-neutre);
   padding: 0 8px; border-radius: var(--r-pill); }
 .suivi-lignes { display: flex; flex-direction: column; gap: 2px; }
