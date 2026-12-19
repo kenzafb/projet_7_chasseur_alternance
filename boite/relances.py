@@ -290,7 +290,9 @@ def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = T
 def a_programmer(user_id: int, mode: str, maintenant: datetime | None = None) -> list[dict]:
     """Relances du mode pour la liste de l'envoi programmé (D280) : proposées,
     brouillon écrit, candidature toujours à relancer selon son cas (D283),
-    brouillon rédigé après leur dernière réponse. Éléments de
+    brouillon rédigé après leur dernière réponse. Ordre (D283) : celles qui
+    ont dit étudier la candidature (ou de revenir), puis les silencieuses, de
+    la plus ancienne candidature à la plus récente. Éléments de
     la liste du jour : {"id": "r<id>", "relance", "entreprise_id", "nom", "adresses"}."""
     aujourd_hui = (maintenant or maintenant_utc()).astimezone(fuseau_affichage()).date()
     with SessionLocal() as db:
@@ -299,11 +301,15 @@ def a_programmer(user_id: int, mode: str, maintenant: datetime | None = None) ->
                        .filter(Relance.user_id == user_id, Relance.mode == mode, Relance.etat == PROPOSEE)
                        .order_by(Relance.propose_le)):
             m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=e.id, mode=mode).first()
-            if not (rel.brouillon or "").strip() or m is None or motif(db, user_id, e, m, aujourd_hui, rel=rel):
+            if not (rel.brouillon or "").strip() or m is None:
                 continue
-            out.append({"id": f"r{rel.id}", "relance": rel.id, "entreprise_id": e.id,
-                        "nom": (e.nom_commercial or e.nom or "?")[:50], "adresses": [rel.destinataire]})
-        return out
+            c = cas_de(db, user_id, e, m)
+            if motif(db, user_id, e, m, aujourd_hui, rel=rel, c=c):
+                continue
+            out.append(({regle.ETUDE: 0, regle.PLUS_TARD: 1}.get(c.cas, 2), str(m.mail_envoye_le or ""), rel.id,
+                        {"id": f"r{rel.id}", "relance": rel.id, "entreprise_id": e.id, "cas": c.cas,
+                         "nom": (e.nom_commercial or e.nom or "?")[:50], "adresses": [rel.destinataire]}))
+        return [x for *_, x in sorted(out, key=lambda t: t[:3])]
 
 
 def envoyer_programmee(user_id: int, relance_id: int) -> str:
