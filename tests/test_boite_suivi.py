@@ -3,7 +3,6 @@ réponses, adresse non destinée, relances, statistiques, activation.
 Faux serveur IMAP, fausse IA, base de test ; aucun accès réseau."""
 
 import json
-import re
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -19,16 +18,14 @@ from tests.test_boite import IL_Y_A_2J, MAINTENANT, MOI, bounce, entreprise, fai
 from tests.test_boite import boite  # noqa: F401  (fixture)
 
 IL_Y_A_20J = MAINTENANT - timedelta(days=20)
-RELANCE = ("Bonjour,\n\nJe me permets de revenir vers vous au sujet de ma candidature spontanée envoyée le {date}. "
-           "A-t-elle pu être étudiée ?\n\nCordialement,\nAlice Martin")
 REQUISITIONS = "Ce service traite uniquement les réquisitions judiciaires des opérateurs."
 
 
 class IASuivi:
     """Fausse IA : tri, adresse non destinée, brouillons ; note les consignes."""
 
-    def __init__(self, faux, relance=RELANCE):
-        self.recus, self.relance = [], relance
+    def __init__(self, faux):
+        self.recus = []
         faux.panne = self
 
     def __call__(self, corps):
@@ -53,9 +50,6 @@ class IASuivi:
             if "INVENTE" in texte:
                 return reponse_chat(json.dumps({"non_destinee": True, "phrase": "Une phrase absente du mail entier"}))
             return reponse_chat(json.dumps({"non_destinee": False, "phrase": ""}))
-        if "mail de relance" in texte:
-            jour = re.search(r"le (\d\d/\d\d/\d{4})", texte).group(1)
-            return reponse_chat(json.dumps({"texte": self.relance.format(date=jour)}))
         if "Écris la réponse" in texte:
             return reponse_chat(json.dumps({"texte": "Bonjour,\n\nMerci, avec plaisir.\n\nCordialement,\nAlice Martin"}))
         return None
@@ -280,7 +274,7 @@ def test_jours_ouvres():
     assert ecoules(date(2026, 12, 24), date(2027, 1, 4)) == 5   # 25/12 et 1/1 fériés, week-ends
 
 
-def test_relance_proposee_apres_dix_jours_ouvres_avec_brouillon_controle(suivi):
+def test_relance_proposee_apres_dix_jours_ouvres_avec_le_texte_fixe(suivi):
     uid, _, _ = suivi
     eid, _ = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
     entreprise(uid, "Recente", ["rh@recente.fr"], quand=IL_Y_A_2J)
@@ -288,18 +282,19 @@ def test_relance_proposee_apres_dix_jours_ouvres_avec_brouillon_controle(suivi):
     assert (n["entreprise_id"], n["destinataire"]) == (eid, "rh@gamma.fr")
     (r,) = _relances(uid)
     assert r["etat"] == "proposee" and r["brouillon"].startswith("Bonjour,") and "Alice Martin" in r["brouillon"]
-    assert "\xa0?" in r["brouillon"]            # typographie française (D222)
+    assert "Je me permets de revenir vers vous" in r["brouillon"] and r["brouillon_note"] == ""   # texte fixe (D285)
+    assert "Gamma" not in r["brouillon"] and "Gamma" not in r["objet"]     # jamais le nom de l'entreprise
     assert r["objet"].startswith("Re: ") or r["objet"].startswith("Relance")
     assert relances.proposer(uid) == []        # une seule par entreprise
 
 
-def test_brouillon_de_relance_qui_invente_refuse(suivi):
+def test_relance_sans_ia(suivi):
+    """D285 : plus de rédaction par l'IA, aucun appel pour une relance."""
     uid, _, ia = suivi
-    ia.relance = "Bonjour,\n\nTitulaire d'un doctorat en Kubernetes, je relance ma candidature du {date}.\n\nAlice Martin"
     entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    avant = len(ia.recus)
     relances.proposer(uid)
-    (r,) = _relances(uid)
-    assert r["brouillon"] == "" and "Kubernetes" in r["brouillon_note"]
+    assert len(ia.recus) == avant and _relances(uid)[0]["brouillon"]
 
 
 @pytest.mark.parametrize("cas", ["refus", "redirection", "bounce", "humaine", "statut", "historique", "invalide"])

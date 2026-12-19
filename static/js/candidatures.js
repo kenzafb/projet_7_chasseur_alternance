@@ -109,7 +109,7 @@ function ligne(c) {
 
 function garder(c) {
   if (c.type !== _onglet) return false;
-  if (_recherche && !sansAccents(`${c.entreprise} ${c.poste}`).includes(_recherche)) return false;
+  if (_recherche && !sansAccents(`${c.entreprise} ${c.ancien_nom || ""} ${c.poste}`).includes(_recherche)) return false;   // D285 : l'ancien nom aussi
   if (!_categorie || c.type !== "spontanee") return true;
   const reps = repsDe(c);
   return _categorie === "sans_reponse" ? !reps.length : reps.some(r => deLaCategorie(r, _categorie));
@@ -208,6 +208,7 @@ function plusDeDetails(c, reps) {
   return `<details class="suivi-detail__plus">
     <summary>Plus de détails</summary>
     <div class="suivi-detail__plus-corps">
+      ${c.ancien_nom ? `<p>Ancien nom : ${esc(c.ancien_nom)}</p>` : ""}
       ${c.contact ? `<p>Contact : ${esc(c.contact)}</p>` : ""}
       ${autres ? `<p>${autres}</p>` : ""}
       <p class="suivi-detail__liens">

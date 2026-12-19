@@ -17,6 +17,9 @@ scripts/verifications/insee/verification_api.json, décision D54).
 
 URL_RECHERCHE = "https://api.insee.fr/api-sirene/3.11/siret"
 ENTETE_CLE = "X-INSEE-Api-Key-Integration"
+# Unité légale et ses périodes (D285) : anciennes dénominations d'un SIREN.
+# À vérifier sur la vraie API par scripts/anciens_noms.py (lecture seule).
+URL_SIREN = "https://api.insee.fr/api-sirene/3.11/siren/{siren}"
 
 # ─── Variables de la requête (syntaxe Lucene de l'API) ────────────────────────
 # Code NAF de l'unité légale par nomenclature (shared.config.nomenclature_naf).

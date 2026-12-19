@@ -55,7 +55,8 @@ def _spontanees(user_id: int, mode: str) -> list[dict]:
         if e.get("mail_note") == NOTE_LBA and e.get("lba"):
             # Candidature déposée sur La Bonne Alternance (D130) : lien vers sa page
             lignes.append({"type": SPONTANEE, "id": str(e["_id"]),
-                           "entreprise": e.get("nom_commercial") or e.get("nom") or "",
+                           "entreprise": e.get("nom_montre") or e.get("nom_commercial") or e.get("nom") or "",
+                           "ancien_nom": e.get("ancien_nom") or "",   # D285
                            "poste": "Candidature spontanée", "date": (e.get("mail_envoye_le") or "").split(" ")[0],
                            "statut": e.get("statut_suivi") or "envoye", "lien": e["lba"]["url"],
                            "contact": "La Bonne Alternance", "historique": False,
@@ -64,7 +65,8 @@ def _spontanees(user_id: int, mode: str) -> list[dict]:
         if e.get("mail_note") in NOTES_HORS_APPLICATION:
             # Faite ailleurs (D269) : plateforme, site de l'entreprise ou à la main
             lignes.append({"type": SPONTANEE, "id": str(e["_id"]),
-                           "entreprise": e.get("nom_commercial") or e.get("nom") or "",
+                           "entreprise": e.get("nom_montre") or e.get("nom_commercial") or e.get("nom") or "",
+                           "ancien_nom": e.get("ancien_nom") or "",   # D285
                            "poste": e.get("poste") or ("Candidature sur le site" if e["mail_note"] == NOTE_SITE
                                                        else "Candidature externe"),
                            "date": (e.get("mail_envoye_le") or "").split(" ")[0],
@@ -75,7 +77,8 @@ def _spontanees(user_id: int, mode: str) -> list[dict]:
                            "externe": True, "contacts_autres_modes": e.get("contacts_autres_modes") or []})
             continue
         lignes.append({"type": SPONTANEE, "id": str(e["_id"]),
-                       "entreprise": e.get("nom_commercial") or e.get("nom") or "",
+                       "entreprise": e.get("nom_montre") or e.get("nom_commercial") or e.get("nom") or "",
+                       "ancien_nom": e.get("ancien_nom") or "",   # D285
                        "poste": "Candidature spontanée", "date": (e.get("mail_envoye_le") or "").split(" ")[0],
                        "statut": e.get("statut_suivi") or "envoye",
                        "lien": lien_http(site if not site or "://" in site else "https://" + site),

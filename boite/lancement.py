@@ -75,7 +75,7 @@ def _relever_et_appliquer(user_id: int, *, journal=print, fabrique=None, avec_ia
     except Exception as e:
         sortie["alertes"].append(f"Actions non constatées ({type(e).__name__} : {e}) ; nouvel essai au prochain relevé.")
     etape("Relances proposées (brouillons, rien n'est envoyé)")
-    sortie["relances"] = relances.proposer(user_id, maintenant=maintenant, avec_ia=avec_ia, journal=journal)
+    sortie["relances"] = relances.proposer(user_id, maintenant=maintenant, journal=journal)
     if config.brouillons_gmail_actifs():   # brouillons de réponse dans Gmail (D267) : jamais bloquant
         etape("Brouillons de réponse dans Gmail (jamais envoyés)")
         try:

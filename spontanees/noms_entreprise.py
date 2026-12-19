@@ -95,80 +95,110 @@ def completer(entreprise: dict) -> list[str]:
     return entreprise.get("autres_noms") or []
 
 
-# ─── Nom à montrer et à écrire (D285) ─────────────────────────────────────────
-# Formes juridiques et mots vides retirés pour comparer un nom à un domaine
+# ─── Nom montré (D285) : le nom d'établissement, sauf un ancien nom ──────────
+# Une entreprise est montrée sous son nom d'établissement (enseigne ou nom
+# commercial, sinon la raison sociale). Ce nom n'est remplacé que s'il est
+# une ancienne raison sociale du même SIREN, d'après l'historique Sirene
+# (extra.anciens_noms) : WEBALLWIN devient CONTENT SQUARE. Une filiale ou
+# une marque garde son nom, même si son site est celui du groupe (HAPSIS
+# reste HAPSIS, pas WAVESTONE). Jamais une abréviation à la place d'un nom
+# complet, ni un changement de simple ponctuation. L'ancien nom reste
+# visible dans le détail et trouvé par la recherche.
 _VIDES = {"SA", "SAS", "SASU", "SARL", "EURL", "SNC", "SCOP", "SE", "GIE", "ET", "DE", "DU", "DES", "LA", "LE",
-          "LES", "L", "D", "GROUPE", "GROUP", "FRANCE"}
-
-
-def _plat(texte: str) -> str:
-    import unicodedata
-    t = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode().upper()
-    return re.sub(r"[^A-Z0-9]+", " ", t).strip()
+          "LES", "L", "D", "AU", "AUX", "EN", "POUR", "SUR"}
 
 
 def _compact(nom: str) -> str:
-    return "".join(m for m in _plat(nom).split() if m not in _VIDES)
+    """Lettres et chiffres seulement, sans accents, en capitales."""
+    import unicodedata
+    texte = unicodedata.normalize("NFKD", nom or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^A-Z0-9]", "", texte.upper())
 
 
-def _libelle_domaine(domaine: str) -> str:
-    hote = re.sub(r"^(www\d?|fr|en)\.", "", (domaine or "").lower().split("://")[-1].split("/")[0])
-    parties = hote.split(".")
-    return _compact(parties[-2] if len(parties) >= 2 else parties[0])
+def _initiales(nom: str) -> str:
+    import unicodedata
+    texte = unicodedata.normalize("NFKD", nom or "").encode("ascii", "ignore").decode().upper()
+    return "".join(m[0] for m in re.findall(r"[A-Z0-9]+", texte) if m not in _VIDES)
 
 
-def _accord(nom: str, libelle: str) -> int:
-    """Accord d'un nom avec le libellé du domaine : 3 identique, 2 le nom
-    commence par le libellé, 1 le libellé commence par le nom, 0 sinon."""
-    c = _compact(nom)
-    if len(c) < 3 or len(libelle) < 3:
-        return 0
-    if c == libelle:
-        return 3
-    if c.startswith(libelle):
-        return 2
-    return 1 if libelle.startswith(c) else 0
+def _mots(nom: str) -> set[str]:
+    import unicodedata
+    texte = unicodedata.normalize("NFKD", nom or "").encode("ascii", "ignore").decode().upper()
+    return set(re.findall(r"[A-Z0-9]+", texte))
 
 
-def _champs(entreprise) -> tuple[str, dict, list]:
+def abreviation(court: str, long: str) -> bool:
+    """court abrège long : ses initiales (ACSP pour ASSOCIATION CREATION
+    SERVICES PARIS), ou au plus la moitié de ses lettres, prises dans l'ordre
+    (SCALIAN DS). Un nom fait de mots entiers du long n'en est pas une
+    abréviation (SEWAN pour SEWAN ENTREPRISE)."""
+    c, n = _compact(court), _compact(long)
+    if not c or len(c) >= len(n):
+        return False
+    if c == _initiales(long):
+        return True
+    if _mots(court) <= _mots(long):
+        return False
+    reste = iter(n)
+    return len(c) * 2 <= len(n) and all(x in reste for x in c)
+
+
+def _champs_nom(entreprise) -> tuple[str, dict]:
     if isinstance(entreprise, dict):
         extra = entreprise.get("_extra") or entreprise.get("extra") or {}
-        return entreprise.get("nom_commercial") or "", extra, entreprise.get("sources") or []
-    return entreprise.nom_commercial or "", entreprise.extra or {}, entreprise.sources or []
+        return (entreprise.get("nom_commercial") or "").strip(), extra
+    return (entreprise.nom_commercial or "").strip(), entreprise.extra or {}
 
 
-def raison_sociale(entreprise) -> str:
-    """Raison sociale actuelle (dénomination de l'unité légale) si connue."""
-    _, extra, _ = _champs(entreprise)
-    return (extra.get("denomination") or extra.get("nom") or "").strip()
+def noms_montres(entreprise) -> tuple[str, str]:
+    """(nom montré, ancien nom remplacé ou "") d'une entreprise (modèle, ou
+    dict avec nom_commercial et _extra ou extra)."""
+    etablissement, extra = _champs_nom(entreprise)
+    actuelle = str(extra.get("denomination") or extra.get("nom") or "").strip()
+    etablissement = etablissement or actuelle
+    anciens = {_compact(n) for n in extra.get("anciens_noms") or [] if n}
+    if (actuelle and _compact(etablissement) in anciens and _compact(etablissement) != _compact(actuelle)
+            and not abreviation(actuelle, etablissement)):
+        return actuelle, etablissement
+    return etablissement, ""
 
 
-def nom_retenu(entreprise) -> tuple[str, str]:
-    """(nom, d'où il vient) : le nom à montrer et à écrire dans un mail (D285).
-    1. la marque du site vérifié : parmi les noms connus (raison sociale,
-       enseigne, dénominations usuelles, sigle), celui qui s'accorde avec le
-       domaine du site vérifié (contentsquare.com : CONTENT SQUARE, jamais
-       WEBALLWIN), ou qui reprend le nom lu dans son titre ;
-    2. sinon l'enseigne actuelle (nom commercial de l'établissement) ;
-    3. sinon la raison sociale.
-    Sirene ne date pas les dénominations usuelles : un ancien nom n'est
-    reconnu que s'il est contredit par le site vérifié."""
-    commercial, extra, _ = _champs(entreprise)
-    sociale = raison_sociale(entreprise)
-    connus = list(dict.fromkeys(n.strip() for n in (sociale, commercial, *(extra.get("autres_noms") or []))
-                                if n and n.strip()))
-    site = extra.get("site_verifie") or {}
-    if site.get("verifie") and connus:
-        libelle = _libelle_domaine(site.get("domaine") or site.get("url") or "")
-        # À accord égal, le plus court (BULL plutôt que BULL SAS), puis l'ordre : raison sociale, enseigne
-        notes = [(_accord(n, libelle), -len(_plat(n)), -i, n) for i, n in enumerate(connus)]
-        meilleur = max(notes)
-        if meilleur[0]:
-            return meilleur[3], "site"
-        lu = _compact(" ".join(re.findall(r"«\s*([^»]+?)\s*»", site.get("detail") or "")))
-        for n in connus:
-            if lu and len(_compact(n)) >= 3 and (_compact(n) in lu or lu in _compact(n)):
-                return n, "site"
-    if commercial.strip():
-        return commercial.strip(), "enseigne"
-    return (sociale or "?"), "raison_sociale"
+def nom_montre(entreprise) -> str:
+    return noms_montres(entreprise)[0]
+
+
+def anciens_noms_sirene(siren: str, cle: str, http=None) -> list[str] | None:
+    """Anciennes raisons sociales d'un SIREN, d'après ses périodes Sirene
+    (dénominations des périodes closes, autres que l'actuelle) ; None si
+    l'API ne répond pas. Seul le SIREN est envoyé."""
+    from spontanees import parametres_sirene as P
+    siren = re.sub(r"\D", "", siren or "")
+    if len(siren) != 9 or not cle:
+        return None
+    import time
+    http = http or requests
+    try:
+        for essai in (1, 2):
+            r = http.get(P.URL_SIREN.format(siren=siren), headers={P.ENTETE_CLE: cle, "Accept": "application/json"},
+                         timeout=DELAI_S)
+            if r.status_code != 429 or essai == 2:
+                break
+            time.sleep(P.ATTENTE_429_S)      # trop de requêtes : une reprise, comme la recherche
+        if r.status_code == 404:
+            return []
+        if r.status_code != 200:
+            return None
+        periodes = (r.json().get("uniteLegale") or {}).get("periodesUniteLegale") or []
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+    actuelle = next((p.get("denominationUniteLegale") for p in periodes if p.get("dateFin") is None), "") or ""
+    anciens = [str(p.get("denominationUniteLegale") or "").strip() for p in periodes if p.get("dateFin") is not None]
+    return list(dict.fromkeys(n for n in anciens if n and _compact(n) != _compact(actuelle)))
+
+
+def a_verifier(entreprise) -> bool:
+    """Le nom d'établissement diffère de la raison sociale actuelle (hors
+    ponctuation) : son historique Sirene dit s'il est un ancien nom."""
+    etablissement, extra = _champs_nom(entreprise)
+    actuelle = str(extra.get("denomination") or extra.get("nom") or "").strip()
+    return bool(etablissement and actuelle and _compact(etablissement) != _compact(actuelle))

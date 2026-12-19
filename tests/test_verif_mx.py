@@ -199,7 +199,7 @@ def test_relance_refusee_si_le_domaine_ne_recoit_plus_de_courrier(utilisateur, s
     _, user_id = utilisateur("c@test.fr", prenom="Chloé")
     compte_verifie(smtp_simule, user_id, "chloe@gmail.com")
     eid, _ = entreprise(user_id, "Gamma", ["rh@gamma.fr"], quand=maintenant_utc() - timedelta(days=20))
-    (n,) = relances.proposer(user_id, avec_ia=False)
+    (n,) = relances.proposer(user_id)
     dns_mx.domaines["gamma.fr"] = {"MX": ("nxdomain", None)}
     avant = len(smtp_simule.messages)
     with pytest.raises(ErreurUtilisateur, match="rh@gamma.fr, domaine inexistant"):
