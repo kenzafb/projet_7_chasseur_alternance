@@ -65,6 +65,80 @@ def test_url_fetcher_refuse_fichier_et_reseau(ressources, tmp_path):
                                "file:///etc/passwd", "https://evil.test/a.png"}
 
 
+@pytest.fixture
+def serveur_local():
+    """Vrai serveur HTTP sur 127.0.0.1 : compte toute requête reçue."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    recues = []
+
+    class Gestion(BaseHTTPRequestHandler):
+        def do_GET(self):
+            recues.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css")
+            self.end_headers()
+            self.wfile.write(b"body { background: red; }")
+
+        def log_message(self, *args):
+            pass
+
+    serveur = ThreadingHTTPServer(("127.0.0.1", 0), Gestion)
+    fil = threading.Thread(target=serveur.serve_forever, daemon=True)
+    fil.start()
+    yield f"http://127.0.0.1:{serveur.server_address[1]}", recues
+    serveur.shutdown()
+    serveur.server_close()
+
+
+def test_aucune_ressource_par_aucun_chemin(ressources, serveur_local, tmp_path, monkeypatch):
+    """Dépendances (PYSEC-2026-3940, 4311, 3412) : ni le réseau, ni un fichier
+    local, ni une URI data: (image EPS comprise), ni le chargeur par défaut de
+    WeasyPrint, quelle que soit la façon de demander la ressource."""
+    import base64
+    import weasyprint.urls
+    base, recues = serveur_local
+    par_defaut = []
+    monkeypatch.setattr(weasyprint.urls.URLFetcher, "fetch",
+                        lambda self, url, *a, **k: par_defaut.append(url) or (_ for _ in ()).throw(OSError(url)))
+    local = tmp_path / "local.css"
+    local.write_text("body { background: red; }")
+    eps = base64.b64encode(b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\nshowpage\n").decode()
+    svg = base64.b64encode(f'<svg xmlns="http://www.w3.org/2000/svg"><image href="{base}/svg.png" '
+                           'width="5" height="5"/></svg>'.encode()).decode()
+    brut = f"""<html><head>
+<link rel="stylesheet" href="{base}/lien.css"><link rel="stylesheet" href="{local.as_uri()}">
+<link rel="attachment" href="{local.as_uri()}">
+<style>@import url({base}/import.css);
+@font-face {{ font-family: X; src: url({base}/police.ttf); }}
+p {{ font-family: X; background: url({local.as_uri()}); }}
+h1 {{ background-image: url({base}/fond.png); list-style-image: url({base}/puce.png); }}
+</style></head>
+<body background="{base}/attribut.png"><h1>Titre</h1><p>texte</p>
+<img src="{base}/image.png"><img src="{local.as_uri()}"><img src="local.css">
+<img src="data:application/postscript;base64,{eps}"><img src="data:image/svg+xml;base64,{svg}">
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="{base}/svg2.png" width="5" height="5"/></svg>
+<object data="{base}/objet.pdf"></object><embed src="{base}/embed.png">
+<a rel="attachment" href="{base}/piece.txt">pièce</a>
+</body></html>"""
+    pdf.rendre_pdf(brut, tmp_path / "brut.pdf")
+    assert (tmp_path / "brut.pdf").read_bytes().startswith(b"%PDF")
+    assert recues == []                 # aucune requête n'a atteint le serveur
+    assert par_defaut == []             # le chargeur par défaut n'a jamais servi
+    assert f"{base}/lien.css" in ressources and f"{base}/image.png" in ressources
+    assert local.as_uri() in ressources
+    assert any(u.startswith("data:application/postscript") for u in ressources)
+
+
+def test_rendu_sans_options_de_chargement():
+    """rendre_pdf ne passe ni stylesheets, ni xmp_metadata, ni
+    presentational_hints à WeasyPrint (PYSEC-2026-3940 et 3412)."""
+    import inspect
+    source = inspect.getsource(pdf.rendre_pdf)
+    for option in ("stylesheets", "xmp_metadata", "presentational_hints", "attachments"):
+        assert option not in source
+
+
 def test_refuser_ressource_leve_toujours():
     with pytest.raises(pdf.RessourceInterdite):
         pdf.refuser_ressource("file:///etc/passwd")
