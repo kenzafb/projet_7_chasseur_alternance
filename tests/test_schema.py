@@ -104,7 +104,8 @@ def test_dates_stockees_en_datetime_et_rendues_en_texte():
 
     entreprises_db.ajouter_entreprises(uid, [{"siret": "1"}])
     liste = entreprises_db.lire_entreprises(uid)
-    liste[0].update(mail_envoye=True, mail_envoye_le="2020-01-02 09:30")
+    # D283 : une adresse où relancer (sans adresse valide, jamais « à relancer »)
+    liste[0].update(mail_envoye=True, mail_envoye_le="2020-01-02 09:30", mail_destinataires=["rh@exemple.fr"])
     entreprises_db.sauvegarder_entreprises(uid, liste)
     envoyee = entreprises_db.lire_entreprises_envoyees(uid)[0]
     assert envoyee["mail_envoye_le"] == "2020-01-02 09:30"
