@@ -1941,3 +1941,47 @@ Reporté : une seule offre postulée, ce qui ne justifie ni migration ni nouvell
 - **Ensuite** : l'IA ne fait que classer un mail rattaché ; entretien : « Répondre » et notification ; demande : « Répondre » ; refus : « Terminées » ; accusé : rien ; jamais de relance.
 - **Risques** : homonymes, alertes qui ressemblent à des réponses, mail personnel d'une personne de l'entreprise, intitulés génériques, offres anonymes, même employeur en spontanée et sur offre.
 - **Migration probable** : `reponses.candidature_id` (facultative, indexée), et la même possibilité pour les propositions à rattacher.
+
+## D286 : revue de cinq écrans, téléphone d'abord (branche interface)
+
+Mêmes composants que la page Candidatures : un bloc replié (`details.replie`,
+même flèche) pour tout ce qui est secondaire, le mot d'état des lignes de
+suivi, un seul bouton principal par écran. Un commit par écran.
+
+- **Mon profil** : la barre des parties défilait hors de l'écran (740 px sur
+  un téléphone de 375 px) ; elle reste dans sa largeur. Parties numérotées 1
+  à 5. Champs facultatifs repliés. Copie depuis un autre profil et import du
+  CV dans un menu « Remplir plus vite ». « Partie suivante » devient
+  secondaire : un seul bouton principal, en bas.
+- **Accueil** : ligne « Candidatures : N actions » vers l'onglet À faire, avec
+  le calcul de cette page (`routes.reponses.nombre_a_faire`). « Ta recherche
+  en bref » retirée, ainsi que la barre d'avancement et la liste des parties
+  manquantes du profil : une phrase et un lien à la place. Plus de
+  « {paragraphe} » ni de « 1 parties ». Les relances ne sont citées que si
+  l'envoi programmé du mode est activé.
+- **Entreprises à contacter** : les dix éléments qui dépassaient venaient du
+  tableau « Tes chiffres » (494 px, défilant dans sa boîte) ; il tient dans
+  la largeur. Un seul bouton de recherche ; étapes et filtres repliés. La
+  liste « Déjà contactées » devient un lien vers Candidatures. Sur chaque
+  ligne, un badge seulement pour une adresse à valider ; les pastilles
+  d'origine et de raison de l'adresse sont retirées des lignes (le filtre
+  Origine et le détail « Ses N adresses » restent). « J'ai postulé
+  ailleurs » passe dans Candidatures (onglet des spontanées, liste des
+  entreprises pas encore contactées).
+- **Paramètres** : quatre groupes, Compte ; Envoi et notifications ; Avancé
+  (replié : réglages du mode et « Candidatures faites ailleurs ») ;
+  Administration (administratrice seulement : invitations). Plus de numéros.
+  Un compte ordinaire ne voit plus de nom de variable ni de script quand
+  l'envoi de mails ou les notifications ne sont pas réglés sur le serveur :
+  ce qui ne marche pas, et « préviens l'administratrice »
+  (`shared/messages_serveur.py`). L'administratrice garde la cause technique.
+- **Offres** : le point de couleur d'une offre pas encore vue devient le mot
+  « Nouvelle ». Onglet « Gardées » inchangé.
+
+Vérification : `tests/test_largeur_pages.py` ouvre les six pages dans Chrome
+sans tête (piloté par Node, `tests/outils/largeur.mjs`, aucune dépendance
+ajoutée), à 375 et 430 px, et échoue si la page défile de côté ou si un
+élément sort de l'écran hors d'une boîte qui défile. Il est ignoré si Chrome
+ou Node manque (la tour, dans son conteneur, n'en a pas). Sur main il
+échoue (Mon profil, Entreprises à contacter) ; sur la branche il passe.
+Captures avant et après, base fictive : `~/maquettes_chasseur/interface`.
