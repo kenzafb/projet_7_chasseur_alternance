@@ -152,8 +152,11 @@ def test_accuse_ne_bloque_pas_la_relance_et_n_est_pas_une_reponse(boite):   # no
     eid, ids = entreprise(uid, "Ohana", ["rh@ohana.fr"], quand=MAINTENANT - timedelta(days=30))
     serveur.ajouter(mail("rh@ohana.fr", "Re: candidature", ENEDIS, repond_a=ids["stage"], quand=IL_Y_A_10J))
     boite_db.appliquer(uid, faire(uid, serveur)["decisions"])
+    from database.models import Entreprise, EntrepriseMode
     with SessionLocal() as db:
-        assert relances.bloquee_par_reponse(db, uid, eid) == ""
+        e = db.get(Entreprise, eid)
+        m = db.query(EntrepriseMode).filter_by(user_id=uid, entreprise_id=eid, mode="stage").first()
+        assert relances.cas_de(db, uid, e, m).cas == "silence"        # D283 : simple accusé, relance après l'envoi
     s = statistiques(uid)["total"]
     assert (s["humaines"], s["automatiques"]) == (0, 1)
 

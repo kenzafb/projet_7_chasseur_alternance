@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import selectinload
 
 from database.connexion import SessionLocal
-from database.dates import JOUR, JOUR_HEURE, depuis_base, en_texte, maintenant_utc, vers_utc
+from database.dates import JOUR, JOUR_HEURE, depuis_base, en_texte, vers_utc
 from database.models import EmailContacte, Entreprise, EntrepriseMode
 from offres.pages_lba import page_entreprise
 from shared.geo import distances, lieu_entreprise, points_du_profil
@@ -1074,28 +1074,24 @@ def lire_entreprises_envoyees(user_id: int, mode: str = MODE_DEFAUT) -> list[dic
     """
     Entreprises où un mail a été envoyé dans ce mode, pour le tableau de
     suivi (contactées avant la refonte comprises, notées « historique »).
-    Calcule automatiquement le statut 'a_relancer' si envoyé par
-    l'application depuis RELANCE_JOURS jours ouvrés (D238) et toujours au
-    statut 'envoye'.
+    « À relancer » et date de relance prévue : une seule règle, celle de
+    l'envoi programmé, selon le cas de la réponse (D283, boite/relances.py).
     """
+    from boite.relances import infos_suivi
     db = SessionLocal()
     try:
         envoyees = [(e, m) for e, m in _du_mode(db, user_id, mode) if m.mail_envoye]
         ailleurs = contacts_autres_modes(db, user_id, mode, [e for e, _ in envoyees])
-        from database.dates import fuseau_affichage
-        from shared import config
-        from shared.jours_ouvres import ecoules
-        aujourd_hui = maintenant_utc().astimezone(fuseau_affichage()).date()
+        relance = infos_suivi(user_id, envoyees)
         resultat = []
         for e, m in envoyees:
             statut = m.statut_suivi or "envoye"
-            # Calcul auto "à relancer" : seulement si encore au statut brut "envoye" (même délai que D238)
-            if statut == "envoye" and m.mail_envoye_le and not m.historique:
-                envoye = depuis_base(m.mail_envoye_le).astimezone(fuseau_affichage()).date()
-                if ecoules(envoye, aujourd_hui) >= config.RELANCE_JOURS:
-                    statut = "a_relancer"
+            info = relance.get(e.id)
+            if statut == "envoye" and info and info["maintenant"]:
+                statut = "a_relancer"
             d = _entreprise_vers_dict(e, m, ailleurs.get(e.id, []))
             d["statut_suivi"] = statut
+            d["relance"] = info or {}
             resultat.append((depuis_base(m.mail_envoye_le) or _TRES_ANCIEN, d))
         # Tri sur l'instant UTC (pas sur le texte affiché) : les plus récentes en premier
         resultat.sort(key=lambda paire: paire[0], reverse=True)

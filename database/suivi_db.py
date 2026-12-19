@@ -14,9 +14,11 @@ a_relancer, relancee, entretien, reponse, acceptee, refus, et bounce
 (D269 : accusé confirmé, « J'ai postulé » sur une entreprise) sont des
 lignes d'entreprise, avec leur poste et leur plateforme. « À relancer » est
 aussi calculé, avec une seule règle, celle de l'envoi programmé (D238,
-D282) : une candidature spontanée encore « envoye » depuis RELANCE_JOURS
-jours ouvrés. Une offre n'est jamais relancée par l'application : elle
-n'est jamais « à relancer » d'office.
+D282, D283) : selon le cas de sa réponse (boite/regle_relance.py), avec
+la date prévue (« relance ») et le cas qui range la ligne (refus, « pas de
+stage » : terminées). Une offre n'est jamais relancée par l'application :
+« À relancer » et « Relancée » ne s'affichent pas pour elle (lue
+« envoye », la valeur en base est gardée, D283).
 """
 
 from database.candidatures_db import lire_candidature, lire_candidatures, modifier_candidature
@@ -36,7 +38,7 @@ def _offres(user_id: int, mode: str) -> list[dict]:
     for o in lire_candidatures(user_id, mode=mode):
         if o.get("statut") not in STATUTS_OFFRE:
             continue
-        statut = o["statut"]
+        statut = "envoye" if o["statut"] in ("a_relancer", "relancee") else o["statut"]   # D283 : affichage seul
         date = o.get("date_candidature") or ""
         lignes.append({"type": OFFRE, "id": o["id"], "entreprise": o.get("entreprise") or "",
                        "poste": o.get("titre") or "", "date": date, "statut": statut,
@@ -79,6 +81,7 @@ def _spontanees(user_id: int, mode: str) -> list[dict]:
                        "lien": lien_http(site if not site or "://" in site else "https://" + site),
                        "contact": ", ".join(e.get("mail_destinataires") or e.get("emails_trouves") or []),
                        "historique": bool(e.get("historique")),
+                       "relance": {k: (e.get("relance") or {}).get(k, "") for k in ("cas", "prevue_le", "relance")},
                        "contacts_autres_modes": e.get("contacts_autres_modes") or []})
     return lignes
 

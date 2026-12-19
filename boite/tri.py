@@ -91,6 +91,17 @@ def phrase_presente(phrase: str, texte: str) -> bool:
         return False
     if p in _norm(texte):
         return True
+    if _suite_suffisante(p, texte):
+        return True
+    # Un lien recopié (paramètres de suivi, chevrons) compte pour beaucoup de mots : comparé sans les liens (D283)
+    sans_p, sans_t = _URL.sub(" ", phrase), _URL.sub(" ", texte or "")
+    return sans_p != phrase and len(_norm(sans_p)) >= LONGUEUR_PHRASE_MIN and _suite_suffisante(_norm(sans_p), sans_t)
+
+
+_URL = re.compile(r"<?https?://\S+>?", re.I)
+
+
+def _suite_suffisante(p: str, texte: str) -> bool:
     mots = _mots(p)
     return bool(mots) and plus_longue_suite(mots, _mots(texte)) >= SEUIL_MOTS_SUIVIS * len(mots)
 

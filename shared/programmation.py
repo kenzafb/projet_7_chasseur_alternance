@@ -582,7 +582,7 @@ class Programmation:
         essai = self.essai(j.user_id)
         rep = reportes(j.user_id, j.mode, j.jour, essai, r["objectif"])
         nouvelles = self._nouvelles(j.user_id, j.mode, [x["id"] for x in rep], r["objectif"] - len(rep))
-        relances = self.relances(j.user_id, j.mode) if r["prevenir"] else []    # à cocher : jamais d'office
+        relances = self.relances_a_valider(j, j.user_id, j.mode) if r["prevenir"] else []    # à cocher : jamais d'office
         n = len(rep) + len(nouvelles) + len(relances)
         debut, fin = plage(r, j.jour)
         if rep:
@@ -618,9 +618,14 @@ class Programmation:
         return self._nouvelles(j.user_id, j.mode, [x["id"] for x in validees], r["objectif"] - len(validees))
 
     def relances_a_valider(self, j: Journee | None, user_id: int, mode: str) -> list[dict]:
-        """Relances pas encore dans la liste du jour (bloc à part, D280)."""
+        """Relances pas encore dans la liste du jour (bloc à part, D280),
+        dans l'ordre de relances_pretes (D283 : étude d'abord, puis les plus
+        anciennes), autant qu'il reste de place aujourd'hui (10 par jour au
+        plus, tous modes) ; aucune n'est cochée d'avance."""
         deja = {x["id"] for x in j.liste if x.get("valide", True)} if j else set()
-        return [x for x in self.relances(user_id, mode) if x["id"] not in deja]
+        jour = j.jour if j else date.today()
+        place = max(0, RELANCES_PAR_JOUR - self.relances_du_jour(user_id, jour))
+        return [x for x in self.relances(user_id, mode) if x["id"] not in deja][:place]
 
     def relances_du_jour(self, user_id: int, jour: date) -> int:
         """Relances déjà validées ce jour-là, tous modes du compte."""
@@ -637,11 +642,11 @@ class Programmation:
         # Relances (D280) : seulement celles cochées (jamais d'office), RELANCES_PAR_JOUR au plus,
         # dans un bloc à part, comptées dans le plafond
         cochees = set(relances or ())
-        relances = [x for x in self.relances_a_valider(j, j.user_id, j.mode) if x["relance"] in cochees]
-        if cochees and not relances:
-            raise ErreurUtilisateur("Aucune des relances cochées n'est encore à envoyer dans ce mode.")
         place = RELANCES_PAR_JOUR - self.relances_du_jour(j.user_id, j.jour)
-        if len(relances) > place:
+        relances = [x for x in self.relances_a_valider(j, j.user_id, j.mode) if x["relance"] in cochees]
+        if cochees and not relances and len(cochees) <= place:
+            raise ErreurUtilisateur("Aucune des relances cochées n'est encore à envoyer dans ce mode.")
+        if len(cochees) > place:
             raise ErreurUtilisateur(f"{RELANCES_PAR_JOUR} relances par jour au plus : il en reste {max(place, 0)} "
                                     "à cocher aujourd'hui.")
         if ids is not None:
