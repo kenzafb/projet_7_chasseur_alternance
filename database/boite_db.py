@@ -523,6 +523,80 @@ def recalculer_actions(user_id: int, mon_adresse: str = "", appliquer: bool = Fa
     return out
 
 
+RAISON_JUSTIFICATION = "justification absente du mail : catégorie non vérifiable"
+
+
+def trancher_a_trier(user_id: int, mon_adresse: str = "", appliquer: bool = False) -> list[dict]:
+    """Réponses « à trier » faute de justification vérifiable, revérifiées
+    avec le contrôle du jour (boite/tri.phrase_presente : phrase mise en gras
+    ou lien recopié, D283), sans nouvel appel à l'IA. Seulement deux cas
+    tranchés, ceux dont le sens est sûr :
+      - refus : le statut passe « refus » (s'il n'est pas protégé), l'action
+        « vérifier » se ferme ;
+      - redirection avec un lien pour postuler : l'action « vérifier »
+        devient « postuler » (même état, même date, même fil), statut
+        « à répondre » comme une redirection triée.
+    Le reste (adresse donnée, service client, plusieurs candidatures
+    possibles...) reste à trier, avec la raison. Rien n'est écrit sans
+    appliquer ; le statut se décide comme au relevé (decider_statut), noté
+    dans l'historique pour pouvoir être annulé.
+    [{"reponse_id", "entreprise", "mode", "categorie", "decision", "statut_avant", "statut_apres", "raison"}]."""
+    from boite import actions as A
+    from boite.tri import phrase_presente
+    out = []
+    with SessionLocal() as db:
+        contactees = {}
+        for e in db.query(Envoi).filter_by(user_id=user_id):
+            contactees.setdefault(e.entreprise_id, set()).update(x.lower() for x in e.destinataires or [])
+        noms = {e.id: e.nom_commercial or e.nom or "" for e in db.query(Entreprise).filter_by(user_id=user_id)}
+        for r in (db.query(ReponseMail).filter_by(user_id=user_id, type="humaine", etat="a_trier")
+                  .order_by(ReponseMail.recu_le)):
+            ligne = {"reponse_id": r.id, "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
+                     "categorie": r.categorie, "decision": "", "statut_avant": "", "statut_apres": "", "raison": ""}
+            out.append(ligne)
+            if r.raison_a_trier != RAISON_JUSTIFICATION or not r.entreprise_id or not r.mode:
+                ligne["raison"] = r.raison_a_trier or "à trier"
+                continue
+            if not phrase_presente(r.justification or "", r.texte or ""):
+                ligne["raison"] = "justification toujours introuvable dans le mail"
+                continue
+            # Liens et adresses relevés au relevé (sur le mail entier, HTML compris), sinon relus dans le texte
+            extraites = a_faire.extraites(r) or A.extraire(r.texte or "", deja_visees=contactees.get(r.entreprise_id, ()),
+                                                          mon_adresse=mon_adresse)
+            apres = a_faire.type_pour(r.type, r.categorie, "traitee", extraites)
+            if r.categorie == "refus":
+                ligne["decision"], vise = "refus", "refus"
+            elif r.categorie == "redirection" and apres and apres[0] == a_faire.POSTULER:
+                ligne["decision"], vise = f"postuler sur {apres[1] or 'leur site'}", "a_repondre"
+            else:
+                ligne["raison"] = ("adresse ou service à vérifier (pas de lien pour postuler)"
+                                   if r.categorie == "redirection" else f"catégorie « {r.categorie} » laissée à trier")
+                continue
+            choix = decider_statut(db, user_id, r.entreprise_id, r.mode, vise)
+            ligne["statut_avant"], ligne["statut_apres"] = choix["avant"], choix["apres"]
+            ligne["raison"] = choix["raison"]
+            if not appliquer:
+                continue
+            a = a_faire.action(r)
+            maintenant = maintenant_utc()
+            if r.categorie == "refus":
+                if a and a["etat"] == a_faire.OUVERTE:
+                    a = a_faire.fermer(a, "main", maintenant)
+                r.actions = [{**a, "extraites": extraites}] if a else r.actions
+            else:
+                base = a or a_faire.nouvelle(apres[0], apres[1], r.message_id, r.recu_le)
+                r.actions = [{**base, "type": apres[0], "valeur": apres[1] or "", "extraites": extraites}]
+            r.etat, r.raison_a_trier, r.statut_avant = "traitee", "", choix["avant"]
+            if choix["apres"]:
+                m = db.query(EntrepriseMode).filter_by(user_id=user_id, entreprise_id=r.entreprise_id, mode=r.mode).first()
+                m.statut_suivi = r.statut_apres = choix["apres"]
+                db.add(HistoriqueStatut(user_id=user_id, entreprise_id=r.entreprise_id, mode=r.mode, ancien=choix["avant"],
+                                        nouveau=choix["apres"], source="boite", reponse_id=r.id, le=maintenant))
+        if appliquer:
+            db.commit()
+    return out
+
+
 def noter_fil(user_id: int, message_id: str, fil: str) -> None:
     """Identifiant Gmail de la conversation (X-GM-THRID), pour « Ouvrir dans Gmail »."""
     with SessionLocal() as db:
