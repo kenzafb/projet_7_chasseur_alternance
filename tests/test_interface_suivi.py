@@ -287,7 +287,7 @@ def test_page_sans_onglet_reponses_avec_les_nouveaux_blocs(utilisateur):
     client, _ = utilisateur("a@test.fr", prenom="Ada")
     page = client.get("/stage").text
     assert 'href="#reponses"' not in page and 'data-page-content="reponses"' not in page
-    for morceau in ("data-boite-actualiser", "data-suivi-categorie", "data-a-traiter", "data-rep-stats-bloc",
+    for morceau in ("data-boite-actualiser", "data-suivi-categorie", "data-rep-stats-bloc",
                     "data-campagne-lancer", "data-campagne-mode", "data-tout-cocher", "Envoyer la sélection"):
         assert morceau in page, morceau
     assert "Dernière campagne automatique" not in page

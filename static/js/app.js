@@ -24,10 +24,7 @@ const TOPBAR = {
     const demandee = limite("offres");
     confirmerLancement("offres", demandee, await api.recherche(demandee));
   } },
-  candidatures: { title: "Candidatures",
-                  phrase: "Où en est chaque candidature envoyée, les réponses reçues et ce qui attend ton action. "
-                    + "Rien ne part sans ton clic.",
-                  action: null },   // rechargée à chaque ouverture de la page
+  candidatures: { title: "Candidatures", action: null },   // trois onglets (D282), rechargée à chaque ouverture
   spontanees:   { title: "Entreprises à contacter",
                   phrase: "Des entreprises de ton domaine qui ne publient pas forcément d'offre. "
                     + "Le Chasseur les trouve, cherche leur email et leur envoie ta candidature.",
@@ -46,7 +43,7 @@ const PAGES_VALIDES = ["accueil", "offres", "candidatures", "spontanees", "profi
 function pageDeLAncre() {
   const ancre = location.hash.replace("#", "");
   // « reponses » : ancien onglet fondu dans le suivi (D266)
-  // « a-faire » : liste « À faire » en tête du suivi (D280, lien des notifications)
+  // « a-faire » : onglet « À faire » du suivi (D280, D282, lien des notifications)
   const page = ["spontanees-suivi", "reponses", "a-faire"].includes(ancre) ? "candidatures" : ancre;
   // Ma lettre sans offre ouverte (page rechargée) : retour aux offres
   if (page === "lettre" && !Lettre.id()) return "offres";
@@ -79,7 +76,7 @@ function aller(page, { focus = false } = {}) {
   });
 
   if (page === "profil" && !Profil._charge) Profil.charger();
-  if (page === "candidatures") Candidatures.charger();
+  if (page === "candidatures") Candidatures.charger({ onglet: versAFaire ? "a_faire" : null });
   if (page === "parametres") Parametres.charger();
   if (page === "accueil") Accueil.charger();
   // L'Accueil a sa propre tête (salutation) : pas de titre de page en plus
@@ -101,7 +98,6 @@ function aller(page, { focus = false } = {}) {
   // Page choisie dans le menu : le lecteur d'écran repart du contenu
   if (focus) (page === "lettre" ? document.getElementById("lettre-titre")
     : document.getElementById("contenu")).focus({ preventScroll: true });
-  if (versAFaire) document.getElementById("a-faire")?.scrollIntoView({ block: "start" });
 }
 
 /* ── Menus repliables : Mon compte (rond aux initiales), Plus (téléphone) ── */
@@ -243,7 +239,6 @@ async function sauvegarderProfil() {
 /* ── Recherche contextuelle (filtre les lignes de la page courante) ──────── */
 const LISTES_RECHERCHE = {
   offres:             { liste: '[data-list="offres"]',        ligne: ".offres__item" },
-  candidatures:       { liste: '[data-list="candidatures"]',  ligne: ".carte-cand" },
   spontanees:         { liste: '[data-list="spontanees"]',    ligne: ".ent" },
 };
 

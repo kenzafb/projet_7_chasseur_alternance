@@ -77,24 +77,14 @@ def test_interface_une_seule_page():
     base = (config.TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
     assert 'data-page="spontanees-suivi"' not in base and 'data-page="candidatures"' in base
     page = (config.TEMPLATES_DIR / "partials" / "candidatures.html").read_text(encoding="utf-8")
-    assert 'data-list="candidatures"' in page and "data-suivi-type" in page
+    assert 'data-list="candidatures"' in page
     js = (config.STATIC_DIR / "js" / "candidatures.js").read_text(encoding="utf-8")
-    # Tableau en colonnes (D146) : une étape suivante par carte, pas de glisser-déposer
-    for colonne in ("Envoyée", "Relancée", "Entretien", "Réponse"):
-        assert f'titre: "{colonne}"' in js
-    assert "Revenir à l'étape d'avant" in js and "draggable" not in js
-    assert "api.suivi()" in js and "api.suiviStatut(" in js
+    # Refonte D282 : plus de tableau en colonnes ni de boutons d'étape ; correction à la main dans le détail
+    assert "Revenir à l'étape d'avant" not in js and "J'ai relancé" not in js and "draggable" not in js
+    assert "api.suivi()" in js and "api.suiviStatut(" in js and "Corriger l'étape à la main" in js
     assert not (config.STATIC_DIR / "js" / "suivi.js").exists()
     offres = (config.STATIC_DIR / "js" / "offres.js").read_text(encoding="utf-8")
     assert 'new Event("candidatures:maj")' in offres     # le suivi suit « J'ai postulé » sans rechargement
-
-
-def test_options_du_statut_neutres():
-    """D111, puis D146 : le menu « Changer d'étape » est un menu neutre ;
-    l'issue (acceptée, refusée) se lit à son étiquette, en couleur et en mot."""
-    js = (config.STATIC_DIR / "js" / "candidatures.js").read_text(encoding="utf-8")
-    assert '<select class="filtre-menu" data-cand-select="1">' in js
-    assert 'acceptee: ["Acceptée", "bien"], refus: ["Refusée", "refus"]' in js
 
 
 def test_etapes_relancee_et_acceptee(alice):

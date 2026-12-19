@@ -58,3 +58,73 @@ def test_etat_de_la_boite_dit_la_derniere_lecture(utilisateur):
     assert client.get("/api/boite/etat").json()["lecture"]["lue_le"].startswith("2026-12-19T13:15")
     autre, _ = utilisateur("b@test.fr", prenom="Bob")
     assert autre.get("/api/boite/etat").json()["lecture"]["lue_le"] == ""      # chacun la sienne
+
+
+# ─── Page en trois onglets (D282) ────────────────────────────────────────────
+from pathlib import Path  # noqa: E402
+
+RACINE = Path(__file__).resolve().parent.parent
+PAGE = (RACINE / "templates" / "partials" / "candidatures.html").read_text(encoding="utf-8")
+JS = {n: (RACINE / "static" / "js" / f"{n}.js").read_text(encoding="utf-8")
+      for n in ("candidatures", "a_faire", "suivi_reponses", "api", "app", "parametres")}
+
+
+def test_trois_onglets_et_textes():
+    for texte in ('data-suivi-onglet="a_faire"', ">Spontanées<", ">Sur offre<", "À faire · ",
+                  "La liste se vide toute seule. Si une action reste affichée, archive le mail dans Gmail.",
+                  "Rien à faire pour l'instant.", "Filtrer, exporter, statistiques", 'data-export="csv"'):
+        assert texte in PAGE, texte
+    assert ">Offres<" not in PAGE                                    # déjà pris par la barre du bas
+    c = JS["candidatures"]
+    assert '"À toi de jouer"' in c and '"Terminées"' in c and "PAR_PAGE = 20" in c and "Afficher la suite" in c
+    assert "entreprise${n > 1 ? \"s\" : \"\"} contactée" in c and "Plus de détails" in c
+    assert "Pour un entretien ou une réponse reçus par téléphone." in c
+    assert 'nombreAFaire() ? "a_faire" : "spontanee"' in c           # À faire d'abord s'il reste des actions
+    assert "history.pushState" in c and "_scroll" in c               # retour : même onglet, même position
+
+
+def test_retires_de_la_page():
+    tout = PAGE + "".join(JS.values())
+    for retire in ("data-a-traiter", "data-action-rep", "relanceEnvoyer", "relanceBrouillon", "relanceIgnorer",
+                   "reponseAction", "J'ai un entretien", "J'ai eu la réponse", "Envoyer la relance",
+                   "data-externes-depuis\"", "7 jours"):
+        assert retire not in tout, retire
+    assert "data-externes-depuis" not in PAGE and "data-externes-depuis" in JS["parametres"]   # dans Paramètres
+    params = (RACINE / "templates" / "partials" / "parametres.html").read_text(encoding="utf-8")
+    assert "data-externes-depuis" in params and "Accusés reçus depuis le" in params
+
+
+def test_csp_ni_style_ni_gestionnaire_en_ligne():
+    import re
+    tout = PAGE + "".join(JS[n] for n in ("candidatures", "a_faire", "suivi_reponses"))
+    assert not re.search(r"\sstyle=", tout) and not re.search(r"\son[a-z]+=", tout)
+    assert "https://" not in PAGE                                    # aucune ressource externe
+
+
+def test_lien_du_mail_traite_comme_non_fiable():
+    a = JS["a_faire"]
+    assert "^https:\\/\\/" in a and 'u.protocol !== "https:"' in a and "u.username || u.password" in a
+    assert 'rel="noopener noreferrer nofollow"' in a and 'referrerpolicy="no-referrer"' in a
+    assert "lienHttps(a.valeur)" in a and "site.domaine" in a and ">Gmail<" in a
+    # Ouvrir dans Gmail et Appli Gmail restent tous les deux
+    assert "Ouvrir dans Gmail" in a and "Appli Gmail" in a
+
+
+def test_texte_des_mails_echappe():
+    """Chaque valeur venue d'un mail passe par esc() avant d'entrer dans le HTML
+    (les lignes qui n'écrivent pas de HTML : recherche, textContent, messages)."""
+    import re
+    hors_html = ("sansAccents(", "textContent", "message(`", "phrase =", "ecrire: `", "postuler: site ?", "const sous =")  # phrase, sous : esc() à l'usage
+    for nom in ("candidatures", "a_faire", "suivi_reponses"):
+        for ligne in JS[nom].splitlines():
+            if any(h in ligne for h in hors_html):
+                continue
+            for champ in ("justification", "objet", "entreprise", "valeur", "expediteur", "erreur", "adresse"):
+                for m in re.finditer(r"\$\{([^{}]*\.%s\b[^{}]*)\}" % champ, ligne):
+                    assert "esc(" in m.group(1), (nom, ligne.strip())
+
+
+def test_dates_lisibles():
+    api = JS["api"]
+    assert "export function dateLisible" in api and '"aujourd\'hui"' in api and '"hier"' in api
+    assert "${d.getHours()} h" in api

@@ -26,6 +26,26 @@ export function majCompteur(cle, n, libelle) {
   });
 }
 
+/* Dates lisibles (D282) : « aujourd'hui à 14 h 15 », « hier », « 14 déc. »,
+   « 3 mars 2025 » une autre année ; jamais « 2026-12-14 01:54 ». Accepte
+   « AAAA-MM-JJ » (un jour) ou un instant ISO (avec heure si heure: true). */
+const MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+export function heureLisible(d) {
+  return d.getMinutes() ? `${d.getHours()} h ${String(d.getMinutes()).padStart(2, "0")}` : `${d.getHours()} h`;
+}
+export function dateLisible(valeur, { heure = false, maintenant = new Date() } = {}) {
+  const texte = String(valeur ?? "").trim();
+  if (!texte) return "";
+  const jourSeul = /^\d{4}-\d{2}-\d{2}$/.test(texte);
+  const d = jourSeul ? new Date(`${texte}T12:00:00`) : new Date(texte);
+  if (Number.isNaN(d.getTime())) return "";
+  const jour = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ecart = Math.round((jour(maintenant) - jour(d)) / 86400000);
+  const quand = ecart === 0 ? "aujourd'hui" : ecart === 1 ? "hier"
+    : `${d.getDate()} ${MOIS_COURTS[d.getMonth()]}${d.getFullYear() === maintenant.getFullYear() ? "" : ` ${d.getFullYear()}`}`;
+  return heure && !jourSeul ? `${quand} à ${heureLisible(d)}` : quand;
+}
+
 /* Texte sûr dans du HTML construit par les modules */
 export function esc(texte) {
   return String(texte ?? "").replace(/[&<>"']/g, c =>
@@ -239,11 +259,6 @@ export const api = {
   reponses:      (categorie, tousModes) => get(`/api/reponses?categorie=${encodeURIComponent(categorie || "")}${tousModes ? "&tous_modes=true" : ""}`),
   reponseAnnuler:   (id)        => post("/api/reponses/annuler", { id }),
   reponseRattacher: (id, entreprise_id, mode_candidature) => post("/api/reponses/rattacher", { id, entreprise_id, mode_candidature }),
-  reponseAction:    (id, index, faite) => post("/api/reponses/action", { id, index, faite }),
-  relances:         (tousModes) => get(`/api/relances${tousModes ? "?tous_modes=true" : ""}`),
-  relanceBrouillon: (id, texte) => post("/api/relances/brouillon", { id, texte }),
-  relanceEnvoyer:   (id, texte) => post("/api/relances/envoyer", { id, texte }),
-  relanceIgnorer:   (id)        => post("/api/relances/ignorer", { id }),
   boiteActualiser:  ()          => post("/api/boite/actualiser"),
   boiteEtat:        ()          => get("/api/boite/etat"),
   statistiques:     (depuis, jusqua) => get(`/api/statistiques?depuis=${encodeURIComponent(depuis || "")}&jusqua=${encodeURIComponent(jusqua || "")}`),

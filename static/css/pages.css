@@ -520,45 +520,123 @@
 .domaine-case small { color: var(--texte-3); }
 .reglages__info { margin-top: 14px; font-size: 14px; color: var(--texte-2); }
 
-/* ════════════ CANDIDATURES : tableau en colonnes (D146) ════════════ */
-.cand-barre { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; margin-bottom: 16px; }
-.cand-barre__aide { font-size: 14px; color: var(--texte-2); }
+/* ════════════ CANDIDATURES : suivi en trois onglets (D282) ════════════ */
+/* Liste à gauche, détail à droite (comme Offres) ; téléphone : la liste, puis
+   le détail en plein écran. Un seul mot d'état par ligne, pas de barre colorée. */
+.cand-barre { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; }
 .filtre--ligne { flex-direction: row; align-items: center; gap: 10px; font-size: 14px; }
-.cand-message { min-height: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; color: var(--succes-texte); }
+.cand-message { font-size: 14px; font-weight: 600; color: var(--succes-texte); padding: 0 4px; }
 .cand-message:empty { display: none; }
-.tableau { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.colonne {
-  display: flex; flex-direction: column; gap: 10px; padding: 14px;
-  background: var(--fond-neutre); border-radius: var(--r-panneau); min-height: 160px;
+.cand-export { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.suivi { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.suivi__liste {
+  flex: 1 1 340px; max-width: 460px; min-width: 0;
+  display: flex; flex-direction: column; gap: 14px; padding: 14px;
+  background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
-.colonne__titre { display: flex; align-items: center; gap: 8px; padding: 2px 4px; font-size: 16px; font-weight: 700; }
-.colonne__nombre { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--texte-2); background: var(--surface);
+.suivi__detail {
+  flex: 999 1 480px; min-width: 0; padding: 28px;
+  display: flex; flex-direction: column; gap: 16px;
+  background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
+}
+.suivi__detail-corps { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.suivi__panneau { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.suivi__titre { padding: 2px 4px 0; font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+.suivi__aide { padding: 0 4px; font-size: 13px; color: var(--texte-2); }
+.suivi__vide { padding: 24px 12px; text-align: center; color: var(--texte-2); font-size: 14px; }
+.suivi__recherche { min-width: 0; width: 100%; }
+
+.suivi-boite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 0 0 0 4px; }
+.suivi-boite__texte { flex: 1 1 180px; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); }
+.suivi-boite__texte.is-erreur { color: var(--refus); }
+.suivi-boite .btn { min-height: 36px; }
+.boite__roue { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+  animation: boite-tour 0.9s linear infinite; }
+@keyframes boite-tour { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .boite__roue { animation: none; } }
+
+.suivi-groupe { display: flex; flex-direction: column; gap: 2px; }
+.suivi-groupe__titre { display: flex; align-items: center; gap: 8px; padding: 10px 4px 4px; font-size: 14px; font-weight: 700; color: var(--texte-3); }
+summary.suivi-groupe__titre { cursor: pointer; list-style: none; min-height: 44px; }
+summary.suivi-groupe__titre::-webkit-details-marker { display: none; }
+summary.suivi-groupe__titre::after { content: ""; width: 7px; height: 7px; margin: -3px 0 0 2px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+details[open] > summary.suivi-groupe__titre::after { margin-top: 3px; transform: rotate(-135deg); }
+.suivi-groupe__nombre { font-size: 12px; font-weight: 700; color: var(--texte-2); background: var(--fond-neutre);
   padding: 0 8px; border-radius: var(--r-pill); }
-.colonne__aide { padding: 18px 12px; font-size: 14px; color: var(--texte-2); text-align: center;
-  border: 2px dashed var(--bordure-champ); border-radius: var(--r-carte); }
-.colonne__cartes { display: flex; flex-direction: column; gap: 10px; }
-.carte-cand {
-  display: flex; flex-direction: column; gap: 6px; padding: 14px;
-  background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-carte);
+.suivi-lignes { display: flex; flex-direction: column; gap: 2px; }
+.suivi-ligne {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px;
+  padding: 10px 12px; border-radius: var(--r-liste); text-align: left; color: var(--texte);
 }
-.carte-cand__tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.carte-cand__poste { font-size: 15px; font-weight: 700; line-height: 1.3; }
-.carte-cand__qui { font-size: 13px; color: var(--texte-2); }
-.carte-cand__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.carte-cand__actions:empty { display: none; }
-.carte-cand__avant { align-self: flex-start; font-size: 13px; }
-.carte-cand__plus summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--texte-3); padding: 4px 0; width: max-content; }
-.carte-cand__plus-corps { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; font-size: 13px; }
-.carte-cand__plus-corps .cand-date { min-height: 38px; padding: 6px 8px; font: inherit;
-  border: 1px solid var(--bordure-champ); border-radius: var(--r-champ); }
-.carte-cand__contact { color: var(--texte-2); overflow-wrap: anywhere; }
-.carte-cand__liens { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-weight: 600; }
-@media (max-width: 1100px) { .tableau { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 640px) {
-  .tableau { grid-template-columns: 1fr; }
-  .carte-cand__actions .btn { flex: 1 1 100%; min-height: 44px; }
-  .carte-cand__avant { min-height: 44px; }
-  .carte-cand__plus summary { padding: 12px 0; }
+.suivi-ligne:hover { background: var(--fond-neutre); }
+.suivi-ligne[aria-current="true"] { background: var(--accent-doux); }
+.suivi-ligne__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.suivi-ligne__titre { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.suivi-ligne__sous { font-size: 13px; color: var(--texte-2); overflow-wrap: anywhere; }
+.suivi-ligne__etat { flex: none; max-width: 40%; text-align: right; font-size: 13px; font-weight: 600; color: var(--texte-2); }
+.suivi-ligne__etat.is-a-toi { color: var(--accent-survol); font-weight: 700; }
+.suivi-action { display: flex; align-items: center; gap: 6px; }
+.suivi-action .suivi-ligne { flex: 1; min-width: 0; }
+.suivi-action > .btn { flex: none; }
+.suivi-suite { align-self: flex-start; margin: 4px 12px 0; }
+
+.suivi-plus { border-top: 1px solid var(--fond-neutre); padding-top: 6px; font-size: 14px; }
+.suivi-plus > summary { cursor: pointer; padding: 8px 4px; width: max-content; font-size: 13px; font-weight: 600; color: var(--texte-2); }
+.suivi-plus__corps { display: flex; flex-direction: column; gap: 14px; padding: 8px 4px; }
+.suivi-plus .rep-bloc > summary { cursor: pointer; font-weight: 600; color: var(--texte-3); padding: 4px 0; }
+.suivi-stats { overflow-x: auto; }
+
+/* Détail */
+.suivi-detail__titre { margin-top: -10px; overflow-wrap: anywhere; }
+.suivi-detail__etat { align-self: flex-start; margin-top: -6px; padding: 2px 10px; border-radius: var(--r-pill);
+  background: var(--fond-neutre); color: var(--texte-3); font-size: 13px; font-weight: 700; }
+.suivi-detail__agir { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--r-carte); background: var(--accent-doux); }
+.suivi-detail__agir .suivi__aide { padding: 0; }
+.suivi-detail__h { font-size: 13px; font-weight: 700; color: var(--texte-2); }
+.suivi-citation { margin: -4px 0 0; font-size: 15px; font-style: italic; white-space: pre-line; overflow-wrap: anywhere; }
+.suivi-citation::before { content: "« "; }
+.suivi-citation::after { content: " »"; }
+.suivi-detail__phrase { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.suivi-detail__boutons { display: flex; flex-wrap: wrap; gap: 8px; }
+.suivi-detail__boutons .btn { max-width: 100%; overflow-wrap: anywhere; }
+.suivi-detail__objet, .suivi-detail__qui { font-size: 14px; color: var(--texte-3); overflow-wrap: anywhere; }
+.suivi-detail__bloc { display: flex; flex-direction: column; gap: 10px; }
+.frise { display: flex; flex-direction: column; padding-left: 2px; list-style: none; }
+.frise__etape { position: relative; padding: 0 0 14px 22px; font-size: 14px; }
+.frise__etape::before { content: ""; position: absolute; left: 0; top: 6px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--bordure-champ); }
+.frise__etape::after { content: ""; position: absolute; left: 4px; top: 18px; bottom: 0; width: 2px; background: var(--fond-neutre); }
+.frise__etape.is-derniere { padding-bottom: 0; font-weight: 700; }
+.frise__etape.is-derniere::before { background: var(--accent); }
+.frise__etape.is-derniere::after { display: none; }
+.frise__quand { color: var(--texte-2); font-weight: 400; }
+.suivi-detail__plus { border-top: 1px solid var(--fond-neutre); padding-top: 8px; }
+.suivi-detail__plus > summary { cursor: pointer; width: max-content; padding: 8px 0; font-size: 14px; font-weight: 600; color: var(--texte-3); }
+.suivi-detail__plus-corps { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 6px; font-size: 14px; }
+.suivi-detail__plus-corps > p { overflow-wrap: anywhere; }
+.suivi-detail__liens { display: flex; flex-wrap: wrap; gap: 8px 20px; font-weight: 600; }
+.suivi-detail__liens:empty { display: none; }
+.suivi-detail__corriger { align-self: stretch; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px;
+  padding: 12px; border-radius: var(--r-carte); background: var(--fond); }
+.suivi-detail__corriger .suivi-detail__h, .suivi-detail__corriger .suivi__aide { flex-basis: 100%; padding: 0; }
+.suivi-reponses { align-self: stretch; display: flex; flex-direction: column; gap: 8px; }
+.suivi-reponse { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px;
+  border: 1px solid var(--bordure); border-radius: var(--r-liste); }
+.suivi-reponse__objet { color: var(--texte-2); overflow-wrap: anywhere; }
+
+@media (min-width: 901px) {
+  .suivi__retour { display: none; }
+  .suivi__detail { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
+@media (max-width: 900px) {
+  .suivi__liste { max-width: none; flex-basis: 100%; padding: 12px; }
+  .suivi__detail { display: none; flex-basis: 100%; padding: 16px; }
+  .suivi__detail.is-ouvert-mobile { display: flex; }
+  .suivi__liste.is-cachee-mobile { display: none; }
+  .suivi-detail__boutons .btn { flex: 1 1 100%; min-height: 44px; }
+  .suivi-detail__plus > summary, .suivi-plus > summary { min-height: 44px; display: flex; align-items: center; }
 }
 
 /* ════════════ MON PROFIL : cinq parties (D147) ════════════ */
@@ -709,32 +787,17 @@
   .lettre__gauche { max-width: none; }
 }
 
-/* ── Réponses reçues (D229) ───────────────────────────────────────────────── */
-.rep-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.rep-carte { background: var(--surface, #fff); border: 1px solid var(--bordure-champ); border-radius: 10px; padding: 14px; }
-.rep-carte__tete { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
-.rep-carte__quoi { margin: 0 0 6px; font-weight: 600; }
-.rep-carte__phrase { margin: 6px 0; font-style: italic; }
-.rep-carte__brouillon { width: 100%; min-height: 140px; font: inherit; margin-top: 6px; }
-.rep-carte__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-/* Candidature faite ailleurs (D269) : champs pré-remplis, modifiables */
-.rep-externe { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
-.rep-externe label { display: flex; flex-direction: column; gap: 2px; font-size: .9em; }
+/* ── Candidature faite ailleurs (D269) : champs pré-remplis, modifiables ──── */
+.rep-externe { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.rep-externe label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--texte-2); }
 .rep-externe label[hidden] { display: none; }
-.rep-externe input[type="text"] { min-width: 14em; }
+.rep-externe input[type="text"] { min-width: 14em; max-width: 100%; }
 .ent__postule { margin-top: 6px; }
 .ent__postule summary { cursor: pointer; font-size: .9em; }
-.rep-carte__note { color: var(--attention, #a60); margin: 6px 0; }
-.rep-bloc { margin: 0 0 16px; }
-.rep-bloc__titre { font-size: 1.05rem; margin: 12px 0 8px; }
-.rep-actions { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
-.rep-actions li { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
-.rep-actions .faite { text-decoration: line-through; opacity: .6; }
+.rep-bloc { margin: 0; }
 .rep-stats { border-collapse: collapse; width: 100%; font-size: .92rem; margin-top: 8px; }
 .rep-stats th, .rep-stats td { border-bottom: 1px solid var(--bordure-champ); padding: 4px 6px; text-align: right; }
 .rep-stats th:first-child, .rep-stats td:first-child { text-align: left; }
-/* Export du suivi (D253) */
-.cand-export { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
 /* Case à cocher dans une barre de filtres (D263 : « Garder celles sans durée connue ») */
 .filtre--case { flex-direction: row; align-items: center; gap: 6px; min-height: 38px; align-self: flex-end; }
@@ -750,15 +813,6 @@
 .selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .selection__nombre { font-size: 14px; color: var(--texte-2); }
 .ent__case { flex: none; width: 22px; height: 22px; margin: 9px; accent-color: currentColor; }
-
-/* ─── Boîte de réception dans le suivi (D266) ──────────────────────────── */
-.boite__tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-.boite__etape { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.boite__roue { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
-  animation: boite-tour 0.9s linear infinite; }
-@keyframes boite-tour { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .boite__roue { animation: none; } }
-.boite__resume { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
 
 /* Invitations (Paramètres, administratrice, securite) */
 .invitation-code { margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: var(--accent-doux); font-family: ui-monospace, monospace; font-size: 15px; user-select: all; }
