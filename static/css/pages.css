@@ -313,7 +313,7 @@
 .sp-taux__rempli { display: block; height: 100%; background: var(--accent); }
 
 /* ════════════ ACCUEIL (D144) ════════════ */
-.accueil.is-active { display: flex; flex-direction: column; gap: 32px; max-width: 1120px; margin: 16px auto 0; }
+.accueil.is-active { display: flex; flex-direction: column; gap: 32px; margin: 16px 0 0; }
 .accueil__titre { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -0.025em; }
 .accueil__phrase { margin-top: 8px; color: var(--texte-2); font-size: 17px; }
 .accueil__corps { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
@@ -378,8 +378,8 @@
 .bandeau-noter__sous { color: var(--texte-2); }
 
 .offres { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.offres__liste {
-  flex: 1 1 340px; max-width: 460px; min-width: 0;
+.offres__liste {   /* mêmes largeurs que la liste et le détail de Candidatures (D287) */
+  flex: 1 1 380px; max-width: 520px; min-width: 0;
   display: flex; flex-direction: column; gap: 10px; padding: 14px;
   background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
@@ -424,7 +424,7 @@
 .note--faible, .verdict--faible, .note--attente, .verdict--attente { background: var(--neutre-fond); color: var(--neutre); }
 
 .volet {
-  flex: 999 1 480px; min-width: 0; padding: 28px;
+  flex: 999 1 480px; min-width: 0; max-width: 760px; padding: 28px;
   display: flex; flex-direction: column; gap: 18px;
   background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
@@ -475,7 +475,7 @@
 /* Téléphone et tablette étroite : la liste, puis le détail en plein écran */
 @media (max-width: 900px) {
   .offres__liste { max-width: none; flex-basis: 100%; }
-  .volet { display: none; flex-basis: 100%; padding: 20px 16px; }
+  .volet { display: none; flex-basis: 100%; max-width: none; padding: 20px 16px; }
   .volet.is-ouvert-mobile { display: flex; }
   .offres__liste.is-cachee-mobile { display: none; }
   .volet__colonnes { grid-template-columns: 1fr; }
@@ -655,7 +655,6 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 .import-cv__titre { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
 
 /* ════════════ MON PROFIL : cinq parties (D147) ════════════ */
-.profil.is-active { max-width: 1120px; margin: 0 auto; }
 .profil__corps { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
 .parties { flex: 1 1 240px; max-width: 280px; min-width: 0; }
 .parties__liste { display: flex; flex-direction: column; gap: 4px; list-style: none; counter-reset: partie; }
@@ -703,7 +702,7 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 }
 
 /* ════════════ ENTREPRISES À CONTACTER (D148) ════════════ */
-.entreprises.is-active { display: flex; flex-direction: column; gap: 22px; max-width: 1120px; margin: 0 auto; }
+.entreprises.is-active { display: flex; flex-direction: column; gap: 16px; }
 .bandeau-essai {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
   padding: 12px 16px; border-radius: var(--r-carte); background: var(--attention-fond); color: var(--attention); font-size: 14px;
@@ -772,6 +771,7 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 .ent-table th, .ent-table td { padding: 8px; text-align: left; border-bottom: 1px solid var(--fond-neutre); }
 .ent-table thead th { font-size: 13px; color: var(--texte-2); }
 .campagne__bilan { margin: 12px 0; font-size: 14px; }
+.campagne__bilan:empty { display: none; }   /* pas d'espace vide avant le premier lancement (D287) */
 .campagne__journal { max-height: 320px; overflow: auto; padding: 12px; border-radius: var(--r-champ); background: var(--fond);
   font-family: var(--police); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--texte-3); }
 .reglages__sous-titre { margin: 18px 0 10px; font-size: 15px; font-weight: 700; }
@@ -835,12 +835,18 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 .filtre--case input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent, currentColor); }
 
 /* ─── Lancer une recherche, sélection dans « Prêtes » (D266) ─────────────── */
-.recherche-auto { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; padding: 20px;
+.recherche-auto { display: flex; flex-direction: column; gap: 8px; padding: 20px;
   background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-carte); }
 .recherche-auto__reglages { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .recherche-auto__modes { display: flex; flex-wrap: wrap; gap: 12px; border: 0; padding: 0; margin: 0; }
 .recherche-auto__modes legend { float: left; margin-right: 8px; font-weight: 600; }
 .recherche-auto__cible { width: 6em; }
+.recherche-auto__autres { flex-basis: 100%; }
+.recherche-auto__autres > .replie__corps { flex-direction: row; flex-wrap: wrap; gap: 8px 16px; }
+/* Envoi dans la carte des prêtes (D287) : à plat, sous la liste */
+.ent-liste__envoi { padding: 14px 4px 2px; background: none; border: 0; border-top: 1px solid var(--fond-neutre); border-radius: 0; }
+.ent-liste__envoi.is-active { border-color: var(--fond-neutre); box-shadow: none; }
+.ent-liste__envoi .etape__titre { font-size: 16px; }
 .selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .selection__nombre { font-size: 14px; color: var(--texte-2); }
 .ent__case { flex: none; width: 22px; height: 22px; margin: 9px; accent-color: currentColor; }

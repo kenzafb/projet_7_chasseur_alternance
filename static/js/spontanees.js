@@ -198,8 +198,13 @@ function rendreTable() {
     const nb = document.querySelector(`[data-sp-nombre="${k}"]`);
     if (nb) nb.textContent = fmt(n);
   }
-  document.querySelectorAll('[data-filters="spontanees"] [data-filter]').forEach(b =>
-    b.setAttribute("aria-pressed", String(b.dataset.filter === filtre)));
+  // Onglets à 0 cachés (D287) ; l'onglet choisi devenu vide passe au premier qui ne l'est pas
+  const boutons = [...document.querySelectorAll('[data-filters="spontanees"] [data-filter]')];
+  boutons.forEach(b => { b.hidden = !compte[b.dataset.filter]; });
+  if (!compte[filtre]) filtre = boutons.find(b => !b.hidden)?.dataset.filter || "pretes";
+  const groupe = document.querySelector('[data-filters="spontanees"]');
+  if (groupe) groupe.hidden = boutons.every(b => b.hidden);
+  boutons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.filter === filtre)));
   const aide = document.querySelector("[data-sp-aide]");
   if (aide) aide.textContent = AIDES[filtre] || "";
   const bloc = document.querySelector("[data-a-valider]");

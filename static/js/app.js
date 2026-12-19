@@ -85,8 +85,6 @@ function aller(page, { focus = false } = {}) {
   const dansPlus = ["spontanees", "profil", "parametres"].includes(page);
   document.querySelector("[data-plus-bouton]")?.classList.toggle("is-courant", dansPlus);
   document.getElementById("contenu").classList.remove("detail-ouvert");
-  // Pages au contenu étroit (1120 px, comme leurs maquettes) : la tête s'aligne dessus
-  document.getElementById("contenu").classList.toggle("main--etroit", ["profil", "spontanees"].includes(page));
   const t = TOPBAR[page];
   document.querySelector('[data-topbar="title"]').textContent = t.title;
   document.querySelector('[data-topbar="phrase"]').textContent = t.phrase || "";

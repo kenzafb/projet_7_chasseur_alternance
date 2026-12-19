@@ -31,6 +31,15 @@ def test_page_en_trois_etapes(utilisateur):
     assert "<summary>Filtrer et trier</summary>" in entreprises
     assert "data-limite=" not in entreprises            # les plafonds sont dans Paramètres
     assert 'data-reglage="mails"' in page and "Scraper" not in entreprises
+    # D287 : « Prêtes à envoyer » d'abord, avec l'envoi dans la même carte ; la recherche dessous, sur le mode
+    # en cours, les autres modes repliés
+    liste = entreprises[entreprises.index('class="ent-liste"'):entreprises.index('data-campagne-bloc')]
+    assert 'data-step="envoyer"' in liste and 'data-sp-bouton="envoyer"' in liste
+    assert entreprises.index('data-filter="pretes"') < entreprises.index('id="recherche-auto-titre"')
+    recherche = entreprises[entreprises.index("data-campagne-bloc"):]
+    assert '<input type="checkbox" data-campagne-mode value="alternance" checked hidden>' in recherche
+    autres = recherche[recherche.index("recherche-auto__autres"):recherche.index("</details>", recherche.index("recherche-auto__autres"))]
+    assert 'value="stage"' in autres and 'value="job"' in autres and 'value="alternance"' not in autres
 
 
 def test_postule_ailleurs_dans_candidatures(utilisateur):
