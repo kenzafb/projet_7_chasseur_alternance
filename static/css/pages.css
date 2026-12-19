@@ -773,6 +773,8 @@ details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135d
 .ent-liste__contactees { align-self: flex-start; padding: 0 4px; font-size: 14px; font-weight: 600; }
 .ent-liste__filtres { padding: 0 4px; }
 .ent-liste__barre.replie__corps { flex-direction: row; justify-content: flex-start; padding: 6px 0 0; }
+.ent-liste__barre .filtre { max-width: 100%; min-width: 0; }
+.ent-liste__barre .filtre-menu { min-width: 0; max-width: 100%; flex: 1 1 auto; }
 .etapes.replie__corps { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 8px; }
 .ent__deja::first-letter { text-transform: uppercase; }
 .etape--envoi .etape__titre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
