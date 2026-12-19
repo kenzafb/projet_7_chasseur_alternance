@@ -14,26 +14,10 @@
       </ul>
     </section>
 
-    <div class="accueil__cote">
-      <section class="accueil__carte" aria-labelledby="accueil-bref">
-        <h2 class="accueil__h3" id="accueil-bref">Ta recherche en bref</h2>
-        <dl class="bref">
-          <div class="bref__ligne"><dt>Offres à regarder</dt><dd data-accueil-bref="offres_a_regarder">—</dd></div>
-          <div class="bref__ligne"><dt>Candidatures envoyées</dt><dd data-accueil-bref="candidatures_envoyees">—</dd></div>
-          <div class="bref__ligne"><dt>Réponses reçues</dt><dd data-accueil-bref="reponses_recues">—</dd></div>
-        </dl>
-      </section>
-
-      <section class="accueil__carte" aria-labelledby="accueil-profil">
-        <h2 class="accueil__h3" id="accueil-profil">Ton profil</h2>
-        <div class="avancement" role="progressbar" aria-labelledby="accueil-profil" aria-valuemin="0"
-             aria-valuemax="5" aria-valuenow="0" data-accueil-avancement>
-          <span class="avancement__rempli" data-accueil-avancement-barre></span>
-        </div>
-        <p class="accueil__texte" data-accueil-profil-texte></p>
-        <ul class="parties-manquantes" data-accueil-manques></ul>
-        <a class="accueil__lien" href="#profil" data-page="profil" data-accueil-profil-lien>Compléter mon profil</a>
-      </section>
-    </div>
+    <section class="accueil__carte accueil__profil" aria-labelledby="accueil-profil">
+      <h2 class="visuellement-cache" id="accueil-profil">Ton profil</h2>
+      <p class="accueil__texte" data-accueil-profil-texte></p>
+      <a class="accueil__lien" href="#profil" data-page="profil" data-accueil-profil-lien>Compléter mon profil</a>
+    </section>
   </div>
 </section>

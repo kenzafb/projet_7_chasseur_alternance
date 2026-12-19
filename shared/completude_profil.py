@@ -80,7 +80,7 @@ def _documents(profil: dict) -> list[str]:
     if not profil.get("pieces_jointes"):
         manquants.append("ton CV")
     if "{paragraphe}" not in (profil.get("lettre_type") or ""):
-        manquants.append("une lettre type avec {paragraphe}")
+        manquants.append("une lettre type où le Chasseur peut ajouter son paragraphe")
     return manquants
 
 

@@ -43,7 +43,7 @@ def test_parcours_recherche_documents():
     recherche = _partie(r, "recherche")
     assert recherche["manque"] == "Il manque un domaine (ou « indifférent ») et un département."
     assert recherche["conseil"].startswith("Conseil")   # taille : conseillée, pas obligatoire
-    assert _partie(r, "documents")["manque"] == "Il manque ton CV et une lettre type avec {paragraphe}."
+    assert _partie(r, "documents")["manque"] == "Il manque ton CV et une lettre type où le Chasseur peut ajouter son paragraphe."
     # Indifférent choisi explicitement : la partie est complète sans domaine
     ok = completude({**COMMUN, "recherche": {"domaines_indifferent": True, "departements": ["92"]}}, "job")
     assert _partie(ok, "recherche")["complet"] and _partie(ok, "recherche")["conseil"]

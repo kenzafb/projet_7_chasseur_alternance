@@ -1,9 +1,9 @@
 """
 routes/accueil.py
 =================
-Accueil d'un mode (D144) : salutation, ce qui attend (offres bien notées,
-candidatures à relancer, offres à noter), la recherche en bref et
-l'avancement du profil, en une requête.
+Accueil d'un mode (D144, D286) : salutation, ce qui attend (actions du
+suivi, offres bien notées, relances de l'envoi programmé s'il est activé,
+offres à noter) et l'avancement du profil, en une requête.
 """
 
 from datetime import date as Date
@@ -16,6 +16,7 @@ from database.dates import maintenant_affichage
 from database.models import User
 from database.profil_db import lire_profil
 from database.suivi_db import lire_suivi
+from routes.reponses import nombre_a_faire
 from offres.analyse import VERDICT_NON_ANALYSEE
 from offres.analyse_differee import estimation_file
 from routes.commun import mode_requis, routeur_prive
@@ -28,7 +29,6 @@ router = routeur_prive()
 NOTE_BIEN = 6
 # Offres encore à regarder : ni gardées, ni écartées, ni postulées
 STATUTS_A_VOIR = ("nouveau", "en_cours", "", None)
-STATUTS_REPONSE = ("reponse", "a_repondre", "entretien", "refus", "acceptee")
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
         "novembre", "décembre")
 
@@ -74,9 +74,19 @@ def _offres_bien_notees(offres: list[dict]) -> dict | None:
             "bouton": "Voir l'offre", "page": "offres"}
 
 
+def _candidatures(n: int) -> dict | None:
+    """Actions du suivi, même calcul que l'onglet « À faire » (D286)."""
+    if not n:
+        return None
+    return {"genre": "candidatures", "id": "", "nombre": n,
+            "titre": f"Candidatures : {n} action{'s' if n > 1 else ''}",
+            "texte": "Des réponses attendent un geste de ta part.", "bouton": "Voir", "page": "a-faire"}
+
+
 def _relances(suivi: list[dict]) -> dict | None:
     """Une seule règle de relance (D282) : celle de l'envoi programmé ; la
-    relance se valide dans sa liste du jour, jamais depuis le suivi."""
+    relance se valide dans sa liste du jour, jamais depuis le suivi. Rien
+    quand l'envoi programmé du mode est désactivé (D286)."""
     from shared import config
     a_relancer = [c for c in suivi if c.get("statut") == "a_relancer"]
     if not a_relancer:
@@ -109,10 +119,12 @@ def api_accueil(user: User = Depends(utilisateur_requis), mode: str = Depends(mo
     profil = lire_profil(user.id, mode=mode)
     offres = lire_candidatures(user.id, mode=mode)
     suivi = lire_suivi(user.id, mode)
-    a_faire = [x for x in (_offres_bien_notees(offres), _relances(suivi), _a_noter(user.id, mode)) if x]
     # Envoi programmé (D274) : une ligne par mode où il est activé, le mode de la page d'abord
     from shared import programmation
     modes_prog = sorted({m for uid, m, _ in programmation.actifs() if uid == user.id}, key=lambda m: m != mode)
+    relances = _relances(suivi) if mode in modes_prog else None
+    a_faire = [x for x in (_candidatures(nombre_a_faire(user.id, mode)), _offres_bien_notees(offres), relances,
+                           _a_noter(user.id, mode)) if x]
     prog = [{"mode": m, "texte": (r := programmation.resume(user.id, m))["texte"], "a_valider": r["a_valider"]}
             for m in modes_prog]
     return {
@@ -121,8 +133,5 @@ def api_accueil(user: User = Depends(utilisateur_requis), mode: str = Depends(mo
         "phrase": phrase_du_mode(profil, mode),
         "a_faire": a_faire,
         "programmation": prog,
-        "en_bref": {"offres_a_regarder": sum(o.get("statut") in STATUTS_A_VOIR for o in offres),
-                    "candidatures_envoyees": len(suivi),
-                    "reponses_recues": sum(c.get("statut") in STATUTS_REPONSE for c in suivi)},
         "profil": completude(profil, mode),
     }

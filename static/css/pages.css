@@ -335,12 +335,12 @@
   background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
 .accueil__h2 { margin: 16px 0 4px; font-size: 18px; font-weight: 700; }
-.accueil__cote { flex: 1 1 280px; display: flex; flex-direction: column; gap: 16px; }
+.accueil__profil { flex: 1 1 280px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.accueil__profil .accueil__texte, .accueil__profil .accueil__lien { margin-top: 0; }
 .accueil__carte {
   padding: 20px 22px; background: var(--surface);
   border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
-.accueil__h3 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
 .accueil__texte { margin-top: 12px; color: var(--texte-2); font-size: 14px; }
 .accueil__lien { display: inline-block; margin-top: 10px; font-weight: 700; font-size: 14px; text-decoration: underline; }
 
@@ -357,19 +357,11 @@
 .afaire__icone svg { width: 20px; height: 20px; }
 .afaire__icone--offre { background: var(--accent-doux); color: var(--accent-survol); }
 .afaire__icone--relance { background: var(--attention-fond); color: var(--attention); }
+.afaire__icone--candidatures { background: var(--accent-doux); color: var(--accent-survol); }
 .afaire__txt { flex: 1 1 260px; display: flex; flex-direction: column; }
 .afaire__txt span { color: var(--texte-2); font-size: 14px; }
 .afaire__vide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 18px 0; color: var(--texte-2); }
-
-.bref { display: flex; flex-direction: column; gap: 4px; }
-.bref__ligne { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 15px; }
-.bref__ligne dd { font-weight: 700; font-variant-numeric: tabular-nums; }
-
-.avancement { height: 8px; border-radius: var(--r-pill); background: var(--fond-neutre); overflow: hidden; }
-.avancement__rempli { display: block; height: 100%; width: 0; background: var(--accent); border-radius: var(--r-pill); }
-.parties-manquantes { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--texte-2); }
-.parties-manquantes strong { color: var(--texte); font-weight: 600; }
 
 @media (max-width: 720px) {
   .accueil.is-active { gap: 24px; margin-top: 0; }
