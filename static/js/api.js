@@ -34,7 +34,8 @@ export function heureLisible(d) {
   return d.getMinutes() ? `${d.getHours()} h ${String(d.getMinutes()).padStart(2, "0")}` : `${d.getHours()} h`;
 }
 export function dateLisible(valeur, { heure = false, maintenant = new Date() } = {}) {
-  const texte = String(valeur ?? "").trim();
+  // « AAAA-MM-JJ HH:MM » (heure de Paris, routes plus anciennes) : lu comme une heure locale
+  const texte = String(valeur ?? "").trim().replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/, "$1T$2");
   if (!texte) return "";
   const jourSeul = /^\d{4}-\d{2}-\d{2}$/.test(texte);
   const d = jourSeul ? new Date(`${texte}T12:00:00`) : new Date(texte);
@@ -45,6 +46,9 @@ export function dateLisible(valeur, { heure = false, maintenant = new Date() } =
     : `${d.getDate()} ${MOIS_COURTS[d.getMonth()]}${d.getFullYear() === maintenant.getFullYear() ? "" : ` ${d.getFullYear()}`}`;
   return heure && !jourSeul ? `${quand} à ${heureLisible(d)}` : quand;
 }
+
+/* « le 14 déc. », mais « aujourd'hui », « hier » sans « le » */
+export const leJour = d => (/^\d/.test(d) ? `le ${d}` : d);
 
 /* Texte sûr dans du HTML construit par les modules */
 export function esc(texte) {

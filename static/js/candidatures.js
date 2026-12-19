@@ -9,7 +9,7 @@
    « Plus de détails », pour un entretien ou une réponse reçus par téléphone.
    Une seule route pour les candidatures (/api/suivi, D107).
    ============================================================================ */
-import { MODE, api, dateLisible, esc, lienSur, majCompteur } from "./api.js";
+import { MODE, api, dateLisible, esc, leJour, lienSur, majCompteur } from "./api.js";
 import { AFaire, boutonSite, boutonsGmail, lienHttps } from "./a_faire.js";
 import { LigneBoite, ReponsesSuivi, STATUTS, candidatsARattacher, deLaCategorie, formulaireExterne, listeReponses,
   message, motReponse } from "./suivi_reponses.js";
@@ -36,7 +36,6 @@ let _premier = true;
 const etroit = () => matchMedia("(max-width: 900px)").matches;
 const cle = c => `${c.type}:${c.id}`;
 const sansAccents = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const leJour = d => (/^\d/.test(d) ? `le ${d}` : d);
 
 const actionDe = c => c.type === "spontanee" ? _actions.find(a => String(a.entreprise_id) === String(c.id)) : null;
 const repsDe = c => c.type === "spontanee"
