@@ -316,6 +316,19 @@ class Lecture(_Base):
         data = self._appel("SEARCH", self._conn.uid, "SEARCH", *criteres)
         return sorted({int(x) for x in (data[0] or b"").split()}) if data else []
 
+    def chercher_libelle(self, nom: str, *avant: str) -> list[int]:
+        """UID des mails qui portent le libellé Gmail `nom` (et vérifient
+        `avant`). Gmail ne trouve rien pour un nom accentué écrit en UTF-7
+        (« Chasseur/&AMA- faire ») : le nom part en UTF-8, en littéral, à la
+        fin de la commande (CHARSET UTF-8), vérifié sur Gmail."""
+        self._verifier("SEARCH")
+        self._conn.literal = nom.encode("utf-8")
+        try:
+            data = self._appel("SEARCH", self._conn.uid, "SEARCH", "CHARSET", "UTF-8", *avant, "X-GM-LABELS")
+        finally:
+            self._conn.literal = None
+        return sorted({int(x) for x in (data[0] or b"").split()}) if data else []
+
     def chercher_par_lots(self, prefixe: list[str], termes: list[str]) -> list[int]:
         """UID des mails qui vérifient `prefixe` et au moins un des termes,
         en commandes de LOT_RECHERCHE termes au plus."""
@@ -463,7 +476,8 @@ class Ecriture(_Base):
                     crees.append(chemin)
         return crees
 
-    def modifier_libelles(self, dossier: str, uidvalidity: str | None, changements: dict, controle=None) -> dict:
+    def modifier_libelles(self, dossier: str, uidvalidity: str | None, changements: dict, controle=None,
+                          avant_lot=None, apres_lot=None) -> dict:
         """Pose et retire des libellés Gmail par UID STORE ±X-GM-LABELS.SILENT
         (D250), et rien d'autre : seulement des libellés du Chasseur et
         \\Inbox (archiver, remettre dans la boîte de réception). changements :
@@ -472,7 +486,10 @@ class Ecriture(_Base):
         infos relues juste avant) rend le changement à faire (éventuellement
         réduit) ou une raison (str) de ne rien faire. \\Seen relevé avant et
         après chaque lot : un changement est remis comme avant et tout
-        s'arrête (ErreurImap). Retourne {"faits": {uid: changement}, "ecartes": {uid: raison}}."""
+        s'arrête (ErreurImap). avant_lot(changements du lot), juste avant ses
+        STORE, et apres_lot(changements faits), juste après : la base suit
+        lot par lot (une coupure n'en laisse qu'un en suspens). Retourne
+        {"faits": {uid: changement}, "ecartes": {uid: raison}}."""
         for ch in changements.values():
             for nom in (*ch.get("ajouter", ()), *ch.get("retirer", ())):
                 if nom != BOITE_DE_RECEPTION and not libelle_du_chasseur(nom):
@@ -500,6 +517,8 @@ class Ecriture(_Base):
                         ecartes[u] = ch
                     elif ch and (ch.get("ajouter") or ch.get("retirer")):
                         a_faire[u] = ch
+                if avant_lot is not None and a_faire:
+                    avant_lot(a_faire)
                 for (signe, nom), groupe in self._groupes(a_faire).items():
                     valeur = nom if nom == BOITE_DE_RECEPTION else chaine(utf7_imap(nom))
                     self._appel("STORE", self._conn.uid, "STORE", ",".join(map(str, groupe)),
@@ -513,6 +532,8 @@ class Ecriture(_Base):
                     raise ErreurImap(f"Drapeau « lu » changé sur {len(changes)} mail(s) : remis comme avant, "
                                      "rangement arrêté.")
                 faits.update(a_faire)
+                if apres_lot is not None and a_faire:
+                    apres_lot(a_faire)
         finally:
             self._liberer()
         return {"faits": faits, "ecartes": ecartes}
@@ -530,14 +551,18 @@ class Ecriture(_Base):
 
     @staticmethod
     def _groupes(a_faire: dict) -> dict:
-        """{("+"|"-", libellé): [uid...]} : retirer d'abord, puis poser."""
+        """{("+"|"-", libellé): [uid...]}, dans l'ordre sûr en cas de coupure :
+        poser d'abord (\\Inbox compris : remettre), puis retirer, et sortir
+        de la boîte de réception en tout dernier. Coupé en route, un mail
+        garde au pire un libellé de trop et reste dans la boîte de réception."""
         groupes = {}
         for u, ch in a_faire.items():
             for nom in ch.get("retirer", ()):
                 groupes.setdefault(("-", nom), []).append(u)
             for nom in ch.get("ajouter", ()):
                 groupes.setdefault(("+", nom), []).append(u)
-        return dict(sorted(groupes.items(), key=lambda kv: kv[0][0] == "+"))
+        rang = lambda kv: (0 if kv[0][0] == "+" else 2 if kv[0][1] == BOITE_DE_RECEPTION else 1)   # noqa: E731
+        return dict(sorted(groupes.items(), key=rang))
 
     def _liberer(self):
         """Quitte le dossier sans rien effacer : UNSELECT si le serveur

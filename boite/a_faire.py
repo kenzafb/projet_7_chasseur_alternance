@@ -42,9 +42,11 @@ AVEC_BROUILLON = (REPONDRE, ECRIRE)     # brouillon déposé dans Gmail au relev
 OUVERTE, FERMEE = "ouverte", "fermee"
 PAR_REPONSE, PAR_ADRESSE, PAR_ACCUSE, PAR_ARCHIVE, PAR_MAIN = "reponse", "adresse", "accuse", "archive", "main"
 PAR_SANS_OBJET = "sans_objet"     # jugée sans objet au passage des libellés (D280)
+PAR_LIBELLE = "libelle"           # libellé « À faire » retiré par la personne dans Gmail (D280)
 FERMETURES = {PAR_REPONSE: "tu as répondu dans le fil", PAR_ADRESSE: "tu as écrit à l'adresse indiquée",
               PAR_ACCUSE: "accusé de réception reçu", PAR_ARCHIVE: "tu as archivé le mail dans Gmail",
-              PAR_MAIN: "noté à la main (avant D280)", PAR_SANS_OBJET: "jugée sans objet au passage des libellés"}
+              PAR_MAIN: "noté à la main (avant D280)", PAR_SANS_OBJET: "jugée sans objet au passage des libellés",
+              PAR_LIBELLE: "tu as retiré le libellé « À faire » dans Gmail"}
 _ANCIENS = ("lien", "adresse", "site")
 _A_REPONDRE = ("positive", "demande_infos")
 

@@ -3,7 +3,9 @@ Faux serveur IMAP pour les tests de la boîte (D229).
 
 Parle le vrai protocole à imaplib, par une paire de sockets (aucune
 connexion réseau) : LOGIN, CAPABILITY, LIST (attributs RFC 6154), EXAMINE,
-SELECT, UID SEARCH (SINCE, NOT, OR, FROM, HEADER), UID FETCH (UID, FLAGS,
+SELECT, UID SEARCH (SINCE, NOT, OR, FROM, HEADER ; X-GM-LABELS : un nom
+accentué en UTF-7 ne trouve rien, comme Gmail ; CHARSET UTF-8 et nom en
+littéral, oui), UID FETCH (UID, FLAGS,
 BODY.PEEK[...], BODY[...] qui pose \\Seen, INTERNALDATE, X-GM-LABELS),
 UID STORE, UID MOVE (si avec_move), APPEND, CLOSE, UNSELECT, LOGOUT. Toute commande reçue est notée (commandes), avec ses arguments ;
 les UID dont il a envoyé les en-têtes ou le corps sont notés (lus).
@@ -43,6 +45,10 @@ class FauxServeurImap:
         self.marque_lu_au_peek = False
         self.avec_move = True
         self.marque_lu_au_store = False
+        # Coupure réseau au n-ième UID STORE (1 = le premier) : connexion fermée sans réponse,
+        # le STORE fait (réponse perdue) si coupe_apres_ecriture, sinon pas fait
+        self.couper_au_store: int | None = None
+        self.coupe_apres_ecriture = True
         self.libelles_crees: list[str] = []        # noms encodés, dans l'ordre de création
         self.uidvalidity = 7
         self._uid = 0
@@ -100,6 +106,13 @@ class FauxServeurImap:
                     sous, _, args = args.partition(" ")
                     commande = f"UID {sous.upper()}"
                 self.commandes.append((commande, args))
+                if commande == "UID STORE" and self.couper_au_store is not None:
+                    self.couper_au_store -= 1
+                    if self.couper_au_store <= 0:
+                        self.couper_au_store = None
+                        if self.coupe_apres_ecriture:
+                            self._traiter(commande, args, litteral, etat, lambda _ligne: None, tag)
+                        return          # connexion coupée, sans réponse
                 if self._traiter(commande, args, litteral, etat, ecrire, tag) == "fin":
                     return
         except (OSError, ValueError):
@@ -161,7 +174,12 @@ class FauxServeurImap:
         if boite is None:
             return ecrire(f"{tag} BAD aucun dossier ouvert".encode())
         if commande == "UID SEARCH":
-            trouves = [m["uid"] for m in boite if _verifie(_jetons(args), m)]
+            jetons = _jetons(args)
+            if jetons[:2] == ["CHARSET", "UTF-8"]:
+                jetons = jetons[2:]
+            if litteral is not None:          # libellé en UTF-8, en littéral à la fin (comme Gmail le comprend)
+                jetons.append("\x00utf8:" + litteral.decode("utf-8"))
+            trouves = [m["uid"] for m in boite if _verifie(jetons, m)]
             ecrire(("* SEARCH " + " ".join(map(str, trouves))).strip().encode())
             return ok()
         if commande == "UID FETCH":
@@ -316,7 +334,13 @@ def _verifie(jetons: list[str], m: dict) -> bool:
         if cle == "ALL":
             return True
         if cle == "X-GM-LABELS":
-            return pile.pop(0) in m.get("libelles", [])
+            from boite.imap import depuis_utf7_imap
+            nom = pile.pop(0)
+            if nom.startswith("\x00utf8:"):
+                return nom[len("\x00utf8:"):] in [depuis_utf7_imap(x) for x in m.get("libelles", [])]
+            if re.search(r"&[A-Za-z0-9+,]+-", nom):
+                return False       # comme Gmail : un nom accentué en UTF-7 ne trouve rien
+            return nom in m.get("libelles", [])
         raise ValueError(f"critère non pris en charge : {cle}")
 
     resultat = True
