@@ -38,7 +38,7 @@ def cas(*reponses, statut="envoye", invalide=False):
     ((rep(categorie="refus", texte="Nous avons atteint notre capacité maximale d'accueil de stagiaires."),), R.PAS_DE_STAGE),
     ((rep(categorie="refus", texte="Nous ne pouvons donner une suite favorable."),), R.REFUS),
     ((rep(categorie="refus", texte="Pas de place, n'hésitez pas à nous recontacter."),), R.REFUS),   # sans période
-    ((rep(categorie="refus", texte="Pas de place : recontactez-nous en septembre."),), R.PLUS_TARD),
+    ((rep(categorie="refus", texte="Pas de place : recontactez-nous en septembre."),), R.REFUS),   # refus d'abord
     ((rep(categorie="autre", texte="Revenez vers nous plus tard."),), R.PLUS_TARD),
     ((rep("automatique", "", actions=[{"type": "postuler", "valeur": "https://x.fr"}]),), R.SITE),
     ((rep(categorie="redirection", actions=[{"type": "postuler", "valeur": "https://x.fr"}]),), R.SITE),
@@ -163,3 +163,121 @@ def test_interface_range_selon_le_cas():
     assert '"Postulé sur leur site"' in js and 'postuleSurLeSite(c)) return "attente"' in js
     assert '!["bounce", "relancee"].includes(v)' in js                 # offre : jamais « Relancée » à choisir
     assert "relance prévue ${quand}" in js and "Ils ont dit de revenir vers eux plus tard" in js
+
+
+# ─── Un refus ou un « pas de stage » l'emporte toujours (D283) ───────────────
+J1, J2, J3 = date(2026, 11, 26), date(2026, 11, 27), date(2026, 12, 2)
+
+
+@pytest.mark.parametrize("reponses, attendu", [
+    # accusé avant, absence après : le refus reste
+    ((rep("automatique", "", recu=J1), rep(categorie="refus", texte="Pas de suite favorable.", recu=J2),
+      rep("automatique", "", recu=J3)), R.REFUS),
+    # « à l'étude » puis refus, ou refus puis « à l'étude » : refus
+    ((rep(texte="Votre candidature est à l'étude.", recu=J1), rep(categorie="refus", texte="Non retenue.", recu=J2)),
+     R.REFUS),
+    ((rep(categorie="refus", texte="Non retenue.", recu=J1), rep(texte="Votre candidature est à l'étude.", recu=J2)),
+     R.REFUS),
+    # refus puis « revenez en septembre » : refus
+    ((rep(categorie="refus", texte="Non retenue.", recu=J1), rep(texte="Recontactez-nous en septembre.", recu=J2)),
+     R.REFUS),
+    # refus puis lien vers leur site : refus (jamais « Postulé sur leur site »)
+    ((rep(categorie="refus", texte="Non retenue.", recu=J1),
+      rep(categorie="redirection", actions=[{"type": "postuler", "valeur": "https://x.fr"}], recu=J2)), R.REFUS),
+    # « pas de stage » puis accusé, ou accusé puis « pas de stage »
+    ((rep(categorie="refus", texte="Nous ne prenons pas de stagiaire.", recu=J1), rep("automatique", "", recu=J2)),
+     R.PAS_DE_STAGE),
+    ((rep(categorie="accuse", texte="Bien reçu.", recu=J1), rep(categorie="autre", texte="Pas de stage cette année.",
+                                                                recu=J2)), R.PAS_DE_STAGE),
+    # refus noté sur le statut seulement (à la main)
+    ((rep("automatique", "", recu=J1),), "statut_refus"),
+])
+def test_refus_ou_pas_de_stage_l_emporte(reponses, attendu):
+    if attendu == "statut_refus":
+        assert cas(*reponses, statut="refus").cas == R.REFUS
+        return
+    c = cas(*reponses)
+    assert c.cas == attendu and R.prevue_le(c, J1, 10) is None
+
+
+def test_phrase_en_gras_ou_avec_un_lien_reconnue():
+    from boite.tri import phrase_presente
+    texte = ("Bonjour, après étude, nous ne sommes malheureusement pas en mesure de donner une suite favorable "
+             "à votre demande. Avez-vous regardé nos offres <https://jobs.exemple.fr/x?utm_source=a&_gl=1*abc> ? "
+             "Bonne journée.")
+    assert phrase_presente("**Nous ne sommes malheureusement pas en mesure de donner une suite favorable.**", texte)
+    assert phrase_presente("Avez-vous regardé nos offres <https://jobs.exemple.fr/x?utm_medium=b&_gl=2*zz> ?", texte)
+    assert not phrase_presente("Merci de consulter https://a.fr/x", "Bonjour, autre chose https://a.fr/x")
+
+
+# ─── Réponses « à trier » revérifiées (D283) ─────────────────────────────────
+def _a_trier(uid, eid, categorie, justification, texte, actions=()):
+    from database.boite_db import RAISON_JUSTIFICATION
+    with SessionLocal() as db:
+        r = ReponseMail(user_id=uid, message_id=f"<t{eid}{categorie}@x.fr>", entreprise_id=eid, mode="stage",
+                        recu_le=IL_Y_A_2J, type="humaine", categorie=categorie, etat="a_trier",
+                        raison_a_trier=RAISON_JUSTIFICATION, justification=justification, texte=texte,
+                        notifiee_le=IL_Y_A_2J,
+                        actions=[{**a_faire.nouvelle("verifier", "", f"<t{eid}@x.fr>", IL_Y_A_2J), "extraites": list(actions)}])
+        db.add(r)
+        db.commit()
+        return r.id
+
+
+def test_trancher_a_trier_affiche_puis_applique(suivi):  # noqa: F811
+    from database.boite_db import trancher_a_trier
+    from database.models import EntrepriseMode, HistoriqueStatut
+    from tests.test_boite import statut
+    uid, _, _ = suivi
+    refus, _ = entreprise(uid, "Ciril", ["rh@ciril.fr"], quand=IL_Y_A_20J)
+    site, _ = entreprise(uid, "Sfeir", ["rh@sfeir.fr"], quand=IL_Y_A_20J)
+    poste, _ = entreprise(uid, "Poste", ["rh@poste.fr"], quand=IL_Y_A_20J)
+    _a_trier(uid, refus, "refus", "**Nous ne pouvons pas donner une suite favorable à votre demande.**",
+             "Bonjour, nous ne pouvons pas donner une suite favorable à votre demande. Cordialement")
+    _a_trier(uid, site, "redirection", "**Consultez nos offres sur notre page Carrières.**",
+             "Bonjour, consultez nos offres sur notre page Carrières : https://sfeir.fr/carrieres",
+             [{"type": "lien", "valeur": "https://sfeir.fr/carrieres"}])
+    _a_trier(uid, poste, "redirection", "**Pour joindre le service client, écrivez à client@poste.fr.**",
+             "Pour joindre le service client, écrivez à client@poste.fr.", [{"type": "adresse", "valeur": "client@poste.fr"}])
+    lignes = {x["entreprise"]: x for x in trancher_a_trier(uid)}
+    assert (lignes["Ciril"]["decision"], lignes["Ciril"]["statut_apres"]) == ("refus", "refus")
+    assert lignes["Sfeir"]["decision"].startswith("postuler") and lignes["Poste"]["decision"] == ""
+    assert statut(uid, refus) == "envoye"                                     # lecture seule : rien d'écrit
+    trancher_a_trier(uid, appliquer=True)
+    assert statut(uid, refus) == "refus" and statut(uid, site) == "a_repondre" and statut(uid, poste) == "envoye"
+    with SessionLocal() as db:
+        etats = {r.entreprise_id: (r.etat, a_faire.action(r)["type"]) for r in db.query(ReponseMail)}
+        assert etats[refus][0] == "traitee" and etats[site] == ("traitee", "postuler") and etats[poste][0] == "a_trier"
+        assert db.query(HistoriqueStatut).filter_by(entreprise_id=refus, source="boite").count() == 1
+        e, m = db.get(__import__("database.models", fromlist=["Entreprise"]).Entreprise, refus), \
+            db.query(EntrepriseMode).filter_by(entreprise_id=refus).first()
+        assert relances.cas_de(db, uid, e, m).cas == R.REFUS
+    assert [x["decision"] for x in trancher_a_trier(uid) if x["decision"]] == []   # rien à refaire
+
+
+# ─── Ordre des relances et 10 par jour (D283) ─────────────────────────────────
+def test_relances_etude_d_abord_puis_les_plus_anciennes(suivi):  # noqa: F811
+    uid, _, _ = suivi
+    recente, _ = entreprise(uid, "Recente", ["rh@recente.fr"], quand=MAINTENANT - timedelta(days=20))
+    ancienne, _ = entreprise(uid, "Ancienne", ["rh@ancienne.fr"], quand=MAINTENANT - timedelta(days=40))
+    etude, _ = entreprise(uid, "Etude", ["rh@etude.fr"], quand=MAINTENANT - timedelta(days=10))
+    _repondre(uid, etude, "Votre candidature est à l'étude.", quand=MAINTENANT - timedelta(days=30))
+    with SessionLocal() as db:
+        for eid in (recente, ancienne, etude):
+            db.add(Relance(user_id=uid, entreprise_id=eid, mode="stage", destinataire="rh@x.fr", objet="Relance",
+                           brouillon="Bonjour, relance.", etat="proposee", propose_le=MAINTENANT))
+        db.commit()
+    assert [x["nom"] for x in relances.a_programmer(uid, "stage", maintenant=MAINTENANT + timedelta(days=30))] == [
+        "Etude", "Ancienne", "Recente"]
+
+
+def test_dix_relances_par_jour_au_plus_jamais_cochees(monkeypatch):
+    from shared import programmation as P
+    prog = P.Programmation(relances=lambda u, m: [{"id": f"r{i}", "relance": i, "entreprise_id": i, "nom": f"E{i}",
+                                                     "adresses": ["a@x.fr"]} for i in range(15)])
+    monkeypatch.setattr(prog, "relances_du_jour", lambda u, j: 3)
+    assert [x["relance"] for x in prog.relances_a_valider(None, 1, "stage")] == list(range(7))   # 10 − 3 déjà validées
+    from pathlib import Path
+    js = (Path(__file__).resolve().parent.parent / "static/js/spontanees.js").read_text(encoding="utf-8")
+    ligne = next(x for x in js.splitlines() if 'data-prog-relance="' in x)
+    assert "checked" not in ligne                                            # aucune cochée d'avance

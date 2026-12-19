@@ -730,7 +730,7 @@ def test_dix_relances_par_jour_au_plus(monde_rel):
         m.prog.valider(m.uid, "stage", a("09:00"), relances=list(range(1, 12)))
     m.prog.valider(m.uid, "stage", a("09:00"), relances=list(range(1, 11)))
     assert sum(1 for x in m.journee().liste if x.get("relance")) == 10
-    with pytest.raises(ErreurUtilisateur, match="il en reste 0"):
+    with pytest.raises(ErreurUtilisateur, match="il en reste 0|Aucune liste du jour"):
         m.prog.valider(m.uid, "stage", a("09:05"), relances=[11])
 
 
