@@ -101,6 +101,9 @@ def main(argv=None, fabrique=None) -> int:
             plan = libelles.planifier(args.utilisateur, fabrique=fabrique, passage=True, revenir=revenir)
         except (ErreurImap, ErreurUtilisateur, ValueError) as e:
             print(f"❌ {e}", file=sys.stderr)
+            if isinstance(e, ErreurImap):
+                print("Lecture seulement : rien n'a été écrit, ni dans Gmail ni en base. Relance la même commande.",
+                      file=sys.stderr)
             return 1
         traites = [m for m in plan["mails"] if not m["exclu"]]
         exclus = [m for m in plan["mails"] if m["exclu"]]
@@ -117,11 +120,21 @@ def main(argv=None, fabrique=None) -> int:
             return 0
         try:
             r = libelles.appliquer(args.utilisateur, plan, fabrique=fabrique, journal=print)
+        except libelles.Coupure as e:
+            f = e.sortie
+            print(f"❌ Coupure : {e}", file=sys.stderr)
+            print(f"Avant la coupure : {f['ranges']} mail(s) traité(s) et noté(s), dont {f['archives']} sorti(s) "
+                  f"de la boîte de réception et {f['remis']} revenu(s) dedans ; {f['fermees']} action(s) fermée(s). "
+                  "La base suit Gmail lot par lot : relance la même commande, elle reprend sans risque.",
+                  file=sys.stderr)
+            return 1
         except (ErreurImap, ErreurUtilisateur) as e:
             print(f"❌ {e}", file=sys.stderr)
+            print("Rien n'a été écrit dans Gmail : relance la même commande.", file=sys.stderr)
             return 1
-        print(f"Fait : {r['ranges']} mail(s) changé(s), {r['archives']} sorti(s) de la boîte de réception ; "
-              "drapeaux « lu » inchangés, rien de supprimé.")
+        print(f"Fait : {r['ranges']} mail(s) changé(s), {r['archives']} sorti(s) de la boîte de réception, "
+              f"{r['remis']} revenu(s) dedans, {r['fermees']} action(s) fermée(s) ; drapeaux « lu » inchangés, "
+              "rien de supprimé.")
         return 0
     finally:
         if args.appliquer:

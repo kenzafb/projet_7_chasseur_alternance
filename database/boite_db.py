@@ -492,6 +492,37 @@ def fermer_action(user_id: int, reponse_id: int, par: str, quand, adresse: str =
     return True
 
 
+def recalculer_actions(user_id: int, mon_adresse: str = "", appliquer: bool = False) -> list[dict]:
+    """Actions « répondre » ouvertes d'une redirection, recalculées avec les
+    règles du jour (boite/actions.py) : un lien pour postuler ou une adresse
+    trouvés maintenant changent le type, la date d'ouverture et le fil
+    restent. Rien n'est écrit sans appliquer. Un brouillon déjà déposé dans
+    Gmail est signalé (brouillon_gmail), jamais supprimé.
+    [{"reponse_id", "avant", "apres", "valeur", "brouillon_gmail"}]."""
+    from boite import actions as A
+    out = []
+    with SessionLocal() as db:
+        contactees = {}
+        for e in db.query(Envoi).filter_by(user_id=user_id):
+            contactees.setdefault(e.entreprise_id, set()).update(x.lower() for x in e.destinataires or [])
+        for r in db.query(ReponseMail).filter_by(user_id=user_id, type="humaine", categorie="redirection"):
+            a = a_faire.action(r)
+            if not a or a["etat"] != a_faire.OUVERTE or a["type"] != a_faire.REPONDRE:
+                continue
+            extraites = A.extraire(r.texte or "", deja_visees=contactees.get(r.entreprise_id, ()),
+                                   mon_adresse=mon_adresse)
+            t = a_faire.type_pour(r.type, r.categorie, r.etat, extraites)
+            if t is None or t[0] == a_faire.REPONDRE:
+                continue
+            out.append({"reponse_id": r.id, "avant": a["type"], "apres": t[0], "valeur": t[1],
+                        "brouillon_gmail": r.brouillon_gmail_le is not None})
+            if appliquer:
+                r.actions = [{**a, "type": t[0], "valeur": t[1] or "", "extraites": extraites}]
+        if appliquer:
+            db.commit()
+    return out
+
+
 def noter_fil(user_id: int, message_id: str, fil: str) -> None:
     """Identifiant Gmail de la conversation (X-GM-THRID), pour « Ouvrir dans Gmail »."""
     with SessionLocal() as db:

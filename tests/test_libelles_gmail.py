@@ -15,6 +15,7 @@ from boite.imap import CommandeInterdite, Ecriture, ErreurImap, depuis_utf7_imap
 from boite.lancement import relever_et_appliquer
 from database import boite_db
 from database.connexion import SessionLocal
+from database.dates import maintenant_utc
 from database.models import LibelleGmail, ReponseMail
 from tests.faux_imap import RECEPTION
 from tests.test_boite import IL_Y_A_10J, MOI, PERSO, boite, entreprise, faire, mail  # noqa: F401
@@ -347,14 +348,171 @@ def test_passage_sans_le_choisir_action_sans_objet_reste_dehors(monde):
 
 
 def test_archive_sans_le_libelle_a_faire_ne_ferme_rien(monde):
-    """D280 : un archivage ne ferme une action que si le mail portait « Chasseur/À faire »."""
+    """D280 : un archivage ne ferme une action que si l'application avait posé et noté « À faire »."""
+    s = monde.serveur
+    _ouvrir_action(monde.uid)
+    m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
+    m["libelles"] = []                                                # archivé avant tout rangement
+    r = L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert r["fermees"] == 0 and _action(monde.uid)["etat"] == "ouverte"
+    assert libelles_de(s, monde.refus) == [A_FAIRE]                  # « À faire », laissé hors de la boîte
+
+
+@pytest.mark.parametrize("archive", [False, True])
+def test_retirer_a_faire_dans_gmail_ferme_l_action_le_mail_reste_ou_il_est(monde, archive):
+    """Règle D280 : une action ouverte se ferme toujours depuis Gmail, aussi en retirant « À faire »."""
+    from boite import a_faire
     s = monde.serveur
     _ouvrir_action(monde.uid)
     L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
     m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
-    m["libelles"] = []                                                # libellé retiré puis archivé par Kenza
+    m["libelles"] = [] if archive else [INBOX]                       # geste de Kenza dans Gmail
     r = L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
-    assert r["fermees"] == 0 and _action(monde.uid)["etat"] == "ouverte"
+    a = _action(monde.uid)
+    assert r["fermees"] == 1 and (a["etat"], a["fermee_par"]) == ("fermee", a_faire.PAR_LIBELLE)
+    assert libelles_de(s, monde.refus) == ([REFUS] if archive else [INBOX, REFUS])   # jamais déplacé
+
+
+def test_hors_de_la_boite_jamais_vu_dedans_se_ferme_en_retirant_le_libelle(monde):
+    """« À faire » hors de la boîte de réception (archivé avant le relevé) : l'archiver ne peut rien
+    dire, retirer le libellé si."""
+    s = monde.serveur
+    _ouvrir_action(monde.uid)
+    m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
+    m["libelles"] = []
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert libelles_de(s, monde.refus) == [A_FAIRE] and _action(monde.uid)["etat"] == "ouverte"
+    m["libelles"] = []
+    r = L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert r["fermees"] == 1 and libelles_de(s, monde.refus) == [REFUS]
+
+
+def test_retrait_par_l_application_ne_compte_jamais(monde):
+    """Action fermée dans l'application : l'application retire « À faire » ; ce n'est pas un geste de
+    Kenza, rien n'est fermé une deuxième fois. Coupé avant d'écrire puis repris : pareil."""
+    from boite import a_faire
+    s = monde.serveur
+    _ouvrir_action(monde.uid)
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    boite_db.fermer_action(monde.uid, _reponse_id(), a_faire.PAR_REPONSE, maintenant_utc())
+    s.couper_au_store, s.coupe_apres_ecriture = 1, True      # écrit, réponse perdue
+    with pytest.raises(L.Coupure):
+        L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    r = L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert r["fermees"] == 0 and _action(monde.uid)["fermee_par"] == a_faire.PAR_REPONSE
+    _d_accord(monde)
+
+
+def _action_de(s, uid):
+    from boite import a_faire
+    with SessionLocal() as db:
+        return a_faire.action(db.query(ReponseMail).filter_by(message_id=_mid(s, uid)).one())
+
+
+def _reponse_id():
+    with SessionLocal() as db:
+        return db.query(ReponseMail).one().id
+
+
+def _d_accord(monde):
+    """La base et Gmail disent la même chose, mail par mail : libellé noté = libellé Chasseur porté ;
+    « archivé par nous » = hors de la boîte de réception ; « À faire » vu dedans = dedans."""
+    s = monde.serveur
+    with SessionLocal() as db:
+        lignes = {x.message_id: x for x in db.query(LibelleGmail).filter_by(user_id=monde.uid)}
+    for m in s.dossiers[RECEPTION]:
+        mid = _mid(s, m["uid"])
+        if mid not in lignes:
+            continue
+        x, libs = lignes[mid], libelles_de(s, m["uid"])
+        assert [y for y in libs if y.startswith("Chasseur")] == [x.libelle], (mid, libs, x.libelle)
+        if x.archive:
+            assert INBOX not in libs, mid
+        if x.etat == "a_faire":
+            assert INBOX in libs, mid
+        assert x.etat != L.EN_ECRITURE, mid
+
+
+@pytest.mark.parametrize("apres_ecriture", [False, True])
+@pytest.mark.parametrize("au_store", [1, 2, 3])
+def test_coupure_en_plein_rangement_puis_reprise_sans_risque(monde, au_store, apres_ecriture):
+    """Coupure à chaque étape d'écriture, STORE fait ou non : jamais de désaccord après la reprise,
+    le geste de Kenza fermé une fois, le compte de ce qui était fait avant la coupure."""
+    from boite import a_faire
+    s = monde.serveur
+    _ouvrir_action(monde.uid)
+    u2 = s.ajouter(mail("RH <rh@gamma.fr>", "Re: candidature", "nous ne donnerons pas suite",
+                        repond_a=monde.ids["stage"]), libelles=[INBOX])
+    boite_db.appliquer(monde.uid, faire(monde.uid, s)["decisions"])
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    # Kenza archive l'« À faire » ; le deuxième refus sera sorti par l'application, l'envoi rangé
+    m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
+    m["libelles"] = [utf7_imap(A_FAIRE)]
+    for x in s.dossiers[RECEPTION]:
+        if x["uid"] == u2:
+            x["libelles"] = [INBOX]
+    with SessionLocal() as db:
+        db.query(LibelleGmail).filter_by(message_id=_mid(s, u2)).delete()
+        db.commit()
+    s.couper_au_store, s.coupe_apres_ecriture = au_store, apres_ecriture
+    try:
+        L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+        coupe = None
+    except L.Coupure as e:
+        coupe = e.sortie
+    assert coupe is not None and coupe["ranges"] == 0          # un seul lot : rien de confirmé avant
+    assert _action_de(s, monde.refus)["fermee_par"] == a_faire.PAR_ARCHIVE   # geste de Kenza, fermé avant d'écrire
+    plan = L.planifier(monde.uid, fabrique=s.fabrique)
+    r = L.appliquer(monde.uid, plan, fabrique=s.fabrique)
+    assert r["fermees"] == 0
+    _d_accord(monde)
+    # Une troisième passe ne change plus rien
+    r = L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert r["ranges"] == 0
+    _d_accord(monde)
+    assert INBOX not in libelles_de(s, u2)
+    with SessionLocal() as db:
+        assert db.query(LibelleGmail).filter_by(message_id=_mid(s, u2)).one().archive
+
+
+def test_mail_rattache_par_le_domaine_seul_jamais_archive(monde):
+    """Règle D280 : ni fil, ni adresse écrite : libellé possible, jamais sorti de la boîte de réception."""
+    s = monde.serveur
+    u = s.ajouter(mail("Paul <paul@gamma.fr>", "Votre candidature de stage", "nous ne donnerons pas suite"), libelles=[INBOX])
+    boite_db.appliquer(monde.uid, faire(monde.uid, s)["decisions"])
+    plan = L.planifier(monde.uid, fabrique=s.fabrique)
+    p = next(x for x in plan["mails"] if x["uid"] == u)
+    assert p["garde"] == L.DOMAINE_SEUL and not p["archive"]
+    L.appliquer(monde.uid, plan, fabrique=s.fabrique)
+    assert libelles_de(s, u) == [INBOX, REFUS]
+    assert INBOX not in libelles_de(s, monde.refus)               # le refus de l'adresse écrite, lui, sort
+
+
+def test_mail_du_domaine_dans_la_conversation_d_un_envoi_peut_sortir(monde):
+    s = monde.serveur
+    u = s.ajouter(mail("Paul <paul@gamma.fr>", "Votre candidature de stage", "nous ne donnerons pas suite"), libelles=[INBOX])
+    for x in s.dossiers[RECEPTION]:
+        if x["uid"] in (u, monde.envoi):
+            x["fil"] = 4242
+    boite_db.appliquer(monde.uid, faire(monde.uid, s)["decisions"])
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert libelles_de(s, u) == [REFUS]
+
+
+def test_libelle_accentue_cherche_en_utf8(monde):
+    """Gmail ne trouve rien pour « Chasseur/À faire » écrit en UTF-7 : recherche en UTF-8 littéral."""
+    from boite.imap import Lecture, chaine
+    s = monde.serveur
+    _ouvrir_action(monde.uid)
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    with Lecture({"identifiant": s.identifiant, "mot_de_passe": s.mot_de_passe, "imap_hote": "x"}, s.fabrique,
+                 libelles=True) as lec:
+        lec.examiner(RECEPTION)
+        assert lec.chercher("X-GM-LABELS", chaine(utf7_imap(A_FAIRE))) == []
+        assert lec.chercher_libelle(A_FAIRE) == [monde.refus]
+        assert lec.chercher_libelle(REFUS) == [monde.envoi]
+
+
 def test_a_faire_jamais_vu_en_reception_reste_ouverte(monde):
     s = monde.serveur
     m = next(x for x in s.dossiers[RECEPTION] if x["uid"] == monde.refus)
@@ -418,4 +576,52 @@ def test_passage_lecture_seule_puis_appliquer(monde, capsys):
 
 def test_raisons_de_fermeture_communes():
     from boite import a_faire
-    assert (L.PAR_ARCHIVE, L.PAR_SANS_OBJET) == (a_faire.PAR_ARCHIVE, a_faire.PAR_SANS_OBJET)
+    assert (L.PAR_ARCHIVE, L.PAR_SANS_OBJET, L.PAR_LIBELLE) == (a_faire.PAR_ARCHIVE, a_faire.PAR_SANS_OBJET,
+                                                               a_faire.PAR_LIBELLE)
+
+
+def test_passage_coupe_dit_ce_qui_est_fait_et_reprend(monde, capsys):
+    """--appliquer coupé (ConnectionResetError pendant SEARCH, ou en pleine écriture) : il dit combien de
+    mails étaient traités, et la même commande relancée finit le travail, base et Gmail d'accord."""
+    from scripts import passer_libelles as script
+    s = monde.serveur
+    vrai = s.fabrique
+
+    def coupe_au_search(*a):
+        conn = vrai(*a)
+        conn.uid = lambda *x: (_ for _ in ()).throw(ConnectionResetError()) if x[0] == "SEARCH" else type(
+            conn).uid(conn, *x)
+        return conn
+    assert script.main(["--utilisateur", str(monde.uid), "--appliquer"], fabrique=coupe_au_search) == 1
+    err = capsys.readouterr().err
+    assert "connexion coupée pendant SEARCH" in err and "rien n'a été écrit" in err
+    assert ecritures(s) == []
+    s.couper_au_store = 2
+    assert script.main(["--utilisateur", str(monde.uid), "--appliquer"], fabrique=s.fabrique) == 1
+    err = capsys.readouterr().err
+    assert "Avant la coupure : 0 mail(s) traité(s)" in err and "revenu(s) dedans" in err
+    assert script.main(["--utilisateur", str(monde.uid), "--appliquer"], fabrique=s.fabrique) == 0
+    out = capsys.readouterr().out
+    assert "revenu(s) dedans" in out
+    _d_accord(monde)
+    assert libelles_de(s, monde.refus) == [REFUS]
+
+
+def test_adresse_notee_contactee_compte_comme_adresse_ecrite(monde):
+    """Une adresse notée contactée (donnée par un mail, écrite à la main) est un lien fort : le mail peut sortir."""
+    from database.dedup_db import ajouter_emails_contactes
+    s = monde.serveur
+    ajouter_emails_contactes(monde.uid, "stage", ["paul@gamma.fr"])
+    u = s.ajouter(mail("Paul <paul@gamma.fr>", "Votre candidature de stage", "nous ne donnerons pas suite"),
+                  libelles=[INBOX])
+    boite_db.appliquer(monde.uid, faire(monde.uid, s)["decisions"])
+    L.appliquer(monde.uid, L.planifier(monde.uid, fabrique=s.fabrique), fabrique=s.fabrique)
+    assert libelles_de(s, u) == [REFUS]
+
+
+def test_bounce_lien_fort_par_l_adresse_visee():
+    from types import SimpleNamespace as N
+    assert L.lien_fort(N(envoi_id=None, type="bounce", adresse="RH@gamma.fr", expediteur="mailer-daemon@x.com"),
+                       {"rh@gamma.fr"})
+    assert not L.lien_fort(N(envoi_id=None, type="humaine", adresse="", expediteur="paul@gamma.fr"), {"rh@gamma.fr"})
+    assert L.lien_fort(N(envoi_id=3, type="humaine", adresse="", expediteur="paul@gamma.fr"), set())

@@ -26,7 +26,7 @@ retiré après traitement (retirer_libelles), s'il est encore là.
 """
 
 from boite import confirmations, mail
-from boite.imap import RACINE_LIBELLES, ErreurImap, Ecriture, Lecture, chaine, date_imap, ou, utf7_imap
+from boite.imap import RACINE_LIBELLES, ErreurImap, Ecriture, Lecture, chaine, date_imap, ou
 from boite.rattachement import AUCUN, Rattacheur
 
 A_RATTACHER = f"{RACINE_LIBELLES}/À rattacher"
@@ -41,10 +41,6 @@ def criteres_accuses(depuis, mon_adresse: str) -> list[str]:
     if mon_adresse:
         prefixe += ["NOT", "FROM", chaine(mon_adresse)]
     return prefixe + [ou([f"SUBJECT {chaine(t)}" for t in confirmations.TERMES_RECHERCHE])]
-
-
-def criteres_libelle() -> list[str]:
-    return ["X-GM-LABELS", chaine(utf7_imap(A_RATTACHER))]
 
 
 def examiner(msg, *, identifiant: str, mon_adresse: str, connus: set, rattacheur, depuis=None) -> dict:
@@ -161,7 +157,7 @@ def reperer(user_id: int, *, compte: dict | None = None, fabrique=None, avec_ia:
         uids_l = []
         if "\\All" in speciaux:          # libellés : Gmail seulement
             try:
-                uids_l = lecture.chercher(*criteres_libelle())
+                uids_l = lecture.chercher_libelle(A_RATTACHER)
             except ErreurImap as e:
                 alertes.append(f"Libellé « {A_RATTACHER} » non cherché : {e}")
         uids = sorted(set(uids_a) | set(uids_l))

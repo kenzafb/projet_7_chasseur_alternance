@@ -31,7 +31,8 @@ _EMAIL = re.compile(r"(?i)(?<![\w.+-])[a-z0-9][a-z0-9._%+-]*@[a-z0-9-]+(?:\.[a-z
 _MOTS_LIEN = {"carriere", "carrieres", "career", "careers", "karriere", "jobs", "job", "emploi", "emplois",
               "recrutement", "recrutements", "recruit", "recruiting", "recruitment", "talent", "talents",
               "postuler", "candidature", "candidatures", "candidat", "candidats", "apply", "joinus",
-              "join", "join-us", "join_us", "rejoindre", "rejoignez", "offres", "stages", "alternance"}
+              "join", "join-us", "join_us", "rejoindre", "rejoignez", "offres", "stages", "alternance",
+              "demploi", "dembauche"}     # « offres-demploi » : « d'emploi » sans apostrophe dans l'adresse
 # Plateformes de recrutement : le lien y mène à des offres, quel que soit le chemin
 _PLATEFORMES = ("welcometothejungle.com", "jobteaser.com", "myworkdayjobs.com", "teamtailor.com", "lever.co",
                 "greenhouse.io", "smartrecruiters.com", "taleo.net", "successfactors.com", "successfactors.eu",
@@ -43,7 +44,7 @@ _PLATEFORMES = ("welcometothejungle.com", "jobteaser.com", "myworkdayjobs.com", 
 _MOTS_SEULS = {"job", "jobs", "offres", "stages", "alternance", "join", "talent", "talents"}
 # Site carrières cité sans lien
 _SITE_CITE = re.compile(r"(?i)\b(?:career|careers|carri[eè]res?|recrutement|jobs?)\s+(?:site|page|portal|section|website)"
-                        r"|\b(?:site|page|portail|espace|rubrique|section)\s+(?:web\s+)?(?:carri[eè]res?|recrutement|emploi|careers?|jobs?)"
+                        r"|\b(?:site|page|portail|espace|rubrique|section)\s+(?:web\s+)?(?:carri[eè]res?|recrutement|emploi|careers?|jobs?|candidats?)"
                         r"|\b(?:site|page|portal|website)\s+(?:de\s+|des\s+)?(?:carri[eè]res?|careers?)")
 # Paramètres de suivi retirés des liens
 _SUIVI = re.compile(r"(?i)^(?:utm_[a-z]+|_gl|_ga|gclid|fbclid|mc_[a-z]+)$")
