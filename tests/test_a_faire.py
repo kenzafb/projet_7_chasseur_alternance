@@ -240,3 +240,45 @@ def test_reponse_automatique_qui_n_est_pas_un_accuse_ne_ferme_pas(suivi):
         db.commit()
     _constater(uid, serveur)
     assert _actions(uid)[mid]["etat"] == "ouverte"
+
+
+TEXTE_ESPACE = ("Merci pour votre candidature. Vous pouvez vous rendre directement sur notre site : "
+                "https://www.exemple-editeur.fr/fr/travailler-chez-exemple/offres-demploi-et-de-stage/ "
+                "Vous y trouverez l'espace candidat, que nous vous invitons à créer.")
+
+
+def test_lien_offres_demploi_et_espace_candidat_donnent_postuler():
+    from boite import actions as A
+    ex = A.extraire(TEXTE_ESPACE)
+    assert [x["type"] for x in ex] == ["lien"] and "offres-demploi" in ex[0]["valeur"]
+    assert a_faire.type_pour("humaine", "redirection", "traitee", ex)[0] == a_faire.POSTULER
+    sans_lien = A.extraire("Créez votre espace candidat sur notre site.", site="https://exemple-editeur.fr")
+    assert [x["type"] for x in sans_lien] == ["site"]
+    assert A.extraire("Un article : https://blog.exemple.fr/offres-de-noel") == []      # pas un lien pour postuler
+
+
+def test_recalculer_une_redirection_mal_classee(boite):  # noqa: F811
+    """« Répondre » d'autrefois devenu « postuler » ; lecture seule d'abord ; brouillon Gmail signalé."""
+    from database.dates import maintenant_utc
+    from scripts import recalculer_actions as script
+    uid, _, _ = boite
+    eid, _ = entreprise(uid, "Exemple", ["rh@exemple-editeur.fr"])
+    with SessionLocal() as db:
+        r = ReponseMail(user_id=uid, message_id="<r@exemple-editeur.fr>", entreprise_id=eid, mode="stage",
+                        recu_le=IL_Y_A_2J, expediteur="com@exemple-editeur.fr", type="humaine",
+                        categorie="redirection", texte=TEXTE_ESPACE, brouillon_gmail_le=maintenant_utc())
+        r.actions = [{**a_faire.nouvelle(a_faire.REPONDRE, "", r.message_id, IL_Y_A_2J), "extraites": []}]
+        db.add(r)
+        db.commit()
+        rid, avant = r.id, a_faire.action(r)
+    assert script.main(["--utilisateur", str(uid)]) == 0
+    with SessionLocal() as db:
+        assert a_faire.action(db.get(ReponseMail, rid))["type"] == a_faire.REPONDRE         # rien d'écrit
+    (c,) = boite_db.recalculer_actions(uid)
+    assert (c["avant"], c["apres"], c["brouillon_gmail"]) == ("repondre", "postuler", True)
+    boite_db.recalculer_actions(uid, appliquer=True)
+    with SessionLocal() as db:
+        a = a_faire.action(db.get(ReponseMail, rid))
+    assert (a["type"], a["etat"], a["ouverte_le"]) == ("postuler", "ouverte", avant["ouverte_le"])
+    assert "offres-demploi" in a["valeur"]
+    assert boite_db.recalculer_actions(uid) == []
