@@ -830,6 +830,8 @@ def test_relance_en_mode_essai_jamais_notee_faite(boite, monkeypatch, coupure): 
     uid, _, _ = boite
     definir_mode_test(uid, True)
     rid = _relance_en_base(uid)
+    from tests.test_boite_suivi import _cv
+    _cv(uid)                                   # le texte annonce le CV (D288) : sans lui, rien ne part
     if coupure:
         def coupe(*_a, **_k):
             raise smtp.ErreurSmtp("connexion", "Connexion coupée", passagere=True, etape="envoi")

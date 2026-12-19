@@ -131,6 +131,16 @@ async function get(url) {
   return r.json();
 }
 
+/* GET dont l'erreur garde le message du serveur ({"erreur"}) : « Gmail ne répond pas... » (D288) */
+async function getAvecMessage(url) {
+  url = avecMode(url);
+  const r = await appel(url);
+  verifierSession(r);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erreur || "Lecture impossible : réessaie dans un moment.");
+  return d;
+}
+
 async function post(url, body) {
   url = avecMode(url);
   const r = await appel(url, {
@@ -262,6 +272,7 @@ export const api = {
   // Réponses reçues (D229)
   actions:       (tousModes) => get(`/api/actions${tousModes ? "?tous_modes=true" : ""}`),
   jaiPostule:    (id) => post("/api/actions/postule", { id }),            // D287
+  texteMail:     (id) => getAvecMessage(`/api/actions/${encodeURIComponent(id)}/texte`),   // D288 : lu dans Gmail si absent
   annulerPostule: (id) => post("/api/actions/postule/annuler", { id }),
   reponses:      (categorie, tousModes) => get(`/api/reponses?categorie=${encodeURIComponent(categorie || "")}${tousModes ? "&tous_modes=true" : ""}`),
   reponseAnnuler:   (id)        => post("/api/reponses/annuler", { id }),

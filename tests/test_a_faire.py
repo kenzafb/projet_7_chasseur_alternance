@@ -369,4 +369,32 @@ def test_page_jai_postule_et_lire_le_mail():
     assert "data-jai-postule=" in c and ">J'ai postulé</button>" in c and "data-annuler-postule=" in c
     assert "Dans Gmail, ouvre le libellé Chasseur/À faire." in c and "Copier l'objet" in c
     assert "<summary>Lire le mail</summary>" in c and "${esc(a.texte)}" in c
-    assert "Le texte de ce mail n'est pas gardé dans l'application" in c
+    # D288 : pas en base, lu dans Gmail à l'ouverture, affiché par textContent (jamais en HTML)
+    assert 'data-lire-gmail="${esc(a.id)}"' in c and "api.texteMail(details.dataset.lireGmail)" in c
+    assert "p.textContent = texte;" in c and "Le texte de ce mail n'est pas gardé" not in c
+
+
+# ─── Archive de l'alternance (D232) : jamais d'action (D288) ─────────────────
+def test_mail_de_l_archive_ni_action_ni_notification_ni_rappel_ni_brouillon(boite):
+    """Des actions avaient été écrites sur les réponses de l'archive à la
+    conversion D280 : elles ne comptent plus nulle part, sans rien changer en base."""
+    from boite.libelles import mails_rattaches
+    from shared import evenements
+    uid, _, _ = boite
+    eid, _ = entreprise(uid, "Ancienne", ["rh@ancienne.fr"])
+    with SessionLocal() as db:
+        for i, (t, typ) in enumerate((("repondre", "humaine"), ("postuler", "automatique"), ("ecrire", "humaine"))):
+            mid = make_msgid(domain="ancienne.fr")
+            db.add(ReponseMail(user_id=uid, message_id=mid, entreprise_id=eid, mode="alternance", recu_le=IL_Y_A_2J,
+                               type=typ, etat="archive", categorie="positive", brouillon="Bonjour" if i == 0 else "",
+                               actions=[a_faire.nouvelle(t, "rh2@ancienne.fr" if t == "ecrire" else "", mid,
+                                                         IL_Y_A_2J)]))
+        db.commit()
+    assert boite_db.actions_ouvertes(uid) == [] and boite_db.actions_ouvertes(uid, "alternance") == []
+    envoyees = []
+    assert evenements.rappel(uid, notifier=lambda u, n: envoyees.append(n)) == 0
+    assert evenements.actions(uid, maintenant=MAINTENANT, notifier=lambda u, n: envoyees.append(n)) == 0
+    assert envoyees == [] and boite_db.brouillons_a_deposer(uid) == []
+    assert {m["libelle"] for m in mails_rattaches(uid) if m["reponse_id"]} == {"Chasseur/Alternance"}
+    with SessionLocal() as db:                                              # rien d'écrit
+        assert all(r.actions[0]["etat"] == "ouverte" for r in db.query(ReponseMail).filter_by(etat="archive"))

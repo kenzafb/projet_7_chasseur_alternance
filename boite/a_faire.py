@@ -123,11 +123,18 @@ def extraites(r) -> list[dict]:
     return [a for a in actions if a.get("type") in _ANCIENS]
 
 
+ARCHIVE = "archive"     # état d'un mail de l'archive de l'alternance (D232) : jamais d'action (D288)
+
+
 def action(r) -> dict | None:
     """L'action d'une réponse (ligne de reponses ou dict), au format D280,
-    convertie si elle date d'avant (sans rien écrire)."""
+    convertie si elle date d'avant (sans rien écrire). Aucune pour un mail
+    de l'archive (D232) : ni liste « À faire », ni notification, ni rappel,
+    ni libellé « À faire », même si une action y a été écrite (D288)."""
     actions = (r.get("actions") if isinstance(r, dict) else r.actions) or []
     get = r.get if isinstance(r, dict) else (lambda k, d=None: getattr(r, k, d))
+    if get("etat") == ARCHIVE:
+        return None
     if actions and "etat" in actions[0]:
         return dict(actions[0]) if actions[0]["etat"] else None
     t = type_pour(get("type", ""), get("categorie", ""), get("etat", ""), actions)
@@ -148,12 +155,19 @@ def ouverte(r) -> bool:
 
 
 def fermer(a: dict, par: str, quand) -> dict:
-    return {**a, "etat": FERMEE, "faite": True, "fermee_par": par, "fermee_le": _iso(quand)}
+    return {**{k: v for k, v in a.items() if k != REMETTRE}, "etat": FERMEE, "faite": True, "fermee_par": par,
+            "fermee_le": _iso(quand)}
+
+
+REMETTRE = "remettre"   # « Annuler » (D288) : le mail revient où il était, boîte de réception comprise
 
 
 def rouvrir_apres_bouton(a: dict) -> dict:
-    """« Annuler » juste après « J'ai postulé » (D287) : la même action, rouverte."""
-    return {**{k: v for k, v in a.items() if k not in ("faite", "fermee_par", "fermee_le")}, "etat": OUVERTE}
+    """« Annuler » juste après « J'ai postulé » (D287) : la même action,
+    rouverte ; si le rangement l'avait déjà sorti de la boîte de réception,
+    il y revient avec « À faire » au rangement suivant (D288, boite/libelles.py)."""
+    return {**{k: v for k, v in a.items() if k not in ("faite", "fermee_par", "fermee_le")}, "etat": OUVERTE,
+            REMETTRE: True}
 
 
 def rouvrir(a: dict, message_id: str, quand) -> dict:

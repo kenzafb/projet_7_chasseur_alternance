@@ -168,3 +168,14 @@ def test_retouches_de_l_interface():
     css = (RACINE / "static" / "css" / "pages.css").read_text(encoding="utf-8")
     assert ".suivi-plus > summary::after" in css and ".suivi-detail__plus > summary::after" in css
     assert "max-width: 520px" in css and "max-width: 760px" in css
+
+
+def test_chevron_sur_chaque_ligne_au_telephone():
+    """D288 : sur téléphone, chaque ligne des trois onglets montre qu'elle
+    s'ouvre (chevron sans cadre, à part des boutons Site et Voir), muet pour
+    les lecteurs d'écran ; rien sur ordinateur."""
+    css = (RACINE / "static" / "css" / "pages.css").read_text(encoding="utf-8")
+    bloc = css[css.index("@media (max-width: 900px) {\n  .suivi__liste"):]
+    bloc = bloc[:bloc.index("\n}\n")]
+    assert '.suivi-ligne::after { content: "›"; content: "›" / "";' in bloc
+    assert css.count(".suivi-ligne::after") == 1

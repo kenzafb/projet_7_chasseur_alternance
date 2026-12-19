@@ -350,6 +350,48 @@ def test_relance_envoyee_seulement_sur_clic_dans_le_fil(suivi, smtp_simule):
     assert len(smtp_simule.messages) == avant + 1
 
 
+def _cv(uid, nom="CV Alice Martin", mode="stage"):
+    from database.profil_db import ajouter_piece_jointe
+    from shared import config
+    dossier = config.UPLOADS_DIR / f"user_{uid}"
+    dossier.mkdir(parents=True, exist_ok=True)
+    (dossier / f"{nom}.pdf").write_bytes(b"%PDF-1.4 cv")
+    ajouter_piece_jointe(uid, nom, f"user_{uid}/{nom}.pdf", mode=mode)
+
+
+def test_relance_avec_le_cv_du_mode_dans_le_fil(suivi, smtp_simule):
+    """D288 : le CV du profil du mode est joint (pas la lettre de
+    recommandation), et la relance part dans la conversation d'origine."""
+    uid, _, _ = suivi
+    eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    _cv(uid, "Lettre de recommandation")
+    _cv(uid)
+    _cv(uid, "CV job", mode="job")
+    (n,) = relances.proposer(uid)
+    with SessionLocal() as db:
+        texte = db.get(Relance, n["id"]).brouillon
+    assert "CV en pièce jointe" in texte
+    relances.envoyer(uid, n["id"], texte)
+    (_, _, vers, msg) = smtp_simule.messages[-1]
+    pieces = [(p.get_filename(), p.get_content()) for p in msg.iter_attachments()]
+    assert pieces == [("CV_Alice_Martin.pdf", b"%PDF-1.4 cv")]
+    assert msg["In-Reply-To"] == msg["References"] == ids["stage"]
+
+
+def test_relance_qui_annonce_le_cv_sans_cv_ne_part_pas(suivi, smtp_simule):
+    uid, _, _ = suivi
+    entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)
+    (n,) = relances.proposer(uid)
+    with SessionLocal() as db:
+        texte = db.get(Relance, n["id"]).brouillon
+    avant = len(smtp_simule.messages)
+    from shared.erreurs import ErreurUtilisateur
+    with pytest.raises(ErreurUtilisateur, match="aucun CV"):
+        relances.envoyer(uid, n["id"], texte)
+    assert len(smtp_simule.messages) == avant
+    assert _relances(uid)[0]["etat"] == "proposee"
+
+
 def test_relance_annulee_si_reponse_recue_entre_temps(suivi, smtp_simule):
     uid, serveur, _ = suivi
     eid, ids = entreprise(uid, "Gamma", ["rh@gamma.fr"], quand=IL_Y_A_20J)

@@ -463,7 +463,7 @@ def noter_anciens_noms(entreprises: dict, cle: str, pause_s: float = None) -> in
     sociale : leurs anciennes raisons sociales Sirene (D285), une requête
     chacune. Sans réponse, rien n'est noté (le nom reste celui d'établissement)."""
     from spontanees.noms_entreprise import a_verifier, anciens_noms_sirene
-    pause_s = P.PAUSE_S if pause_s is None else pause_s
+    pause_s = P.PAUSE_UNE_A_UNE_S if pause_s is None else pause_s
     n = 0
     for e in entreprises.values():
         if e.get("_deja_en_base") or "anciens_noms" in e or not a_verifier({"nom_commercial": e.get("nom_commercial"),

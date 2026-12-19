@@ -120,24 +120,36 @@ def test_suivi_montre_le_nom_actuel_et_garde_l_ancien(suivi):  # noqa: F811
 
 
 PROFIL = {"prenom": "Alice", "nom": "Martin", "telephone": "06 00 00 00 00", "email": "alice@exemple.fr",
-          "date_debut": "2027-04-06", "date_fin": "2027-06-12"}
+          "date_debut": "2027-02-08", "date_fin": "2027-04-18"}
+SIGNATURE = "\n\nCordialement,\nAlice Martin\n06 00 00 00 00\nalice@exemple.fr"
+ATTENDUS = {   # textes définitifs (D288), au mot près
+    R.SILENCE: "Bonjour,\n\nJe me permets de revenir vers vous au sujet de ma candidature spontanée pour "
+               "{demande}, envoyée le 1er décembre 2026.\n\nMa recherche est toujours en cours et votre entreprise "
+               "m'intéresse. Vous trouverez à nouveau mon CV en pièce jointe.\n\nJe reste disponible pour un échange.",
+    R.ETUDE: "Bonjour,\n\nMerci pour votre réponse au sujet de ma candidature pour {demande}.\n\nAvez-vous pu avancer "
+             "sur votre décision ? Je suis toujours disponible et peux vous transmettre tout document utile.",
+    R.PLUS_TARD: "Bonjour,\n\nVous m'aviez proposé de vous recontacter à cette période au sujet de ma candidature "
+                 "pour {demande}.\n\nMa recherche est toujours en cours. Auriez-vous désormais une possibilité ? "
+                 "Vous trouverez à nouveau mon CV en pièce jointe.",
+}
 
 
-@pytest.mark.parametrize("cas, phrase", [
-    (R.SILENCE, "Je me permets de revenir vers vous au sujet de ma candidature spontanée pour"),
-    (R.ETUDE, "Merci encore pour votre réponse"),
-    (R.PLUS_TARD, "Vous m'aviez proposé de revenir vers vous plus tard"),
-])
-def test_trois_textes_fixes(cas, phrase):
+def _lu(texte):
+    return texte.replace("\u202f", " ").replace("\u00a0", " ").replace("’", "'")
+
+
+@pytest.mark.parametrize("cas", [R.SILENCE, R.ETUDE, R.PLUS_TARD])
+def test_trois_textes_fixes(cas):
     envoye = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
-    stage = relances.texte_relance(cas, "stage", PROFIL, envoye)
-    lu = stage.replace(" ", " ").replace("’", "'")
-    assert lu.startswith("Bonjour,") and phrase in lu and lu.rstrip().endswith("alice@exemple.fr")
-    assert "un stage de 10 semaines, du 6 avril 2027 au 12 juin 2027" in lu
-    assert "un contrat en alternance" in relances.texte_relance(cas, "alternance", PROFIL, envoye)
-    assert "un emploi" in relances.texte_relance(cas, "job", PROFIL, envoye)
-    assert ("envoyée le 1er décembre 2026" in lu) is (cas == R.SILENCE)
-    assert "{" not in stage and len(stage.split()) < 90                 # court, sans balise restée
+    for mode, demande in (("stage", "un stage du 8 février au 18 avril 2027"),
+                          ("alternance", "un contrat en alternance"), ("job", "un emploi")):
+        texte = _lu(relances.texte_relance(cas, mode, PROFIL, envoye))
+        assert texte == ATTENDUS[cas].replace("{demande}", demande) + SIGNATURE, (cas, mode)
+
+
+def test_stage_sur_deux_annees():
+    texte = relances.texte_relance(R.ETUDE, "stage", {**PROFIL, "date_debut": "2026-12-14"}, None)
+    assert "un stage du 14 décembre 2026 au 18 avril 2027." in _lu(texte)
 
 
 def test_stage_sans_dates_dans_le_profil():
@@ -162,3 +174,36 @@ def test_brouillon_de_l_ia_refait_quand_il_est_propose(suivi):  # noqa: F811
         rel = db.get(Relance, n["id"])
         assert "WEBALLWIN" not in rel.brouillon.upper() and "CONTENT" not in rel.brouillon.upper()
         assert rel.brouillon.startswith("Bonjour,") and rel.brouillon_note == ""
+
+
+def test_script_contactees_ou_pretes_seulement_au_rythme_de_sirene(utilisateur, monkeypatch, capsys):
+    """D288 : --contactees ne demande l'historique que des entreprises
+    contactées (un envoi) ou prêtes à envoyer ; une requête toutes les 2 s
+    (30 par minute) ; lecture seule sans --appliquer."""
+    import scripts.anciens_noms as script
+    from database.entreprises_db import ajouter_entreprises
+    from spontanees import envoi, parametres_sirene as P, recuperation
+    _, uid = utilisateur("a@test.fr")
+    contactee, _ = entreprise(uid, "WEBALLWIN", ["rh@cs.fr"])
+    ajouter_entreprises(uid, [{"siret": f"S{i}", "nom": "GROUPE", "nom_commercial": f"MARQUE{i}"} for i in (1, 2)],
+                        mode="stage")
+    with SessionLocal() as db:
+        ids = {e.nom_commercial: e.id for e in db.query(Entreprise)}
+        for e in db.query(Entreprise):
+            e.siren = {"WEBALLWIN": "503916033", "MARQUE1": "111111111", "MARQUE2": "222222222"}[e.nom_commercial]
+            e.extra = {**(e.extra or {}), "nom": "CONTENT SQUARE" if e.id == contactee else "GROUPE"}
+        db.commit()
+    monkeypatch.setattr(envoi, "pretes", lambda u, m: [{"id": ids["MARQUE1"]}] if m == "stage" else [])
+    monkeypatch.setattr(recuperation, "_cle", lambda: "cle")
+    demandes, pauses = [], []
+    monkeypatch.setattr(N, "anciens_noms_sirene",
+                        lambda siren, cle: demandes.append(siren) or (["WEBALLWIN"] if siren == "503916033" else []))
+    monkeypatch.setattr(script.time, "sleep", pauses.append)
+    assert script.main(["--contactees"]) == 0
+    assert sorted(demandes) == ["111111111", "503916033"] and pauses == [2.0]     # MARQUE2 : ni contactée ni prête
+    sortie = capsys.readouterr().out
+    assert "WEBALLWIN → CONTENT SQUARE" in sortie and "MARQUE1 (raison sociale GROUPE)" in sortie
+    assert "contactées ou prêtes" in sortie and "Lecture seule" in sortie
+    assert P.REQUETES_PAR_MINUTE == 30 and P.PAUSE_UNE_A_UNE_S == 2
+    with SessionLocal() as db:
+        assert all("anciens_noms" not in (e.extra or {}) for e in db.query(Entreprise))   # rien d'écrit
