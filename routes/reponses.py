@@ -112,6 +112,18 @@ def _apres(user_id: int, range_: bool, quoi: str) -> dict:
             "message": quoi + (" Gmail est à jour." if range_ else " Gmail sera rangé au prochain relevé.")}
 
 
+@router.get("/api/actions/{reponse_id}/texte")
+def api_action_texte(reponse_id: int, user: User = Depends(utilisateur_requis), _mode: str = Depends(mode_requis)):
+    """« Lire le mail » (D288) : texte en base, sinon lu dans Gmail à la demande
+    (lecture seule, jamais marqué lu, jamais enregistré)."""
+    from boite.lire_mail import texte_du_mail
+    from shared.erreurs import ErreurUtilisateur
+    try:
+        return texte_du_mail(user.id, reponse_id)
+    except ErreurUtilisateur as e:
+        return JSONResponse({"erreur": str(e)}, status_code=404 if "introuvable" in str(e) else 502)
+
+
 @router.post("/api/actions/postule")
 async def api_actions_postule(body: ReponseId, user: User = Depends(utilisateur_requis),
                               _mode: str = Depends(mode_requis)):

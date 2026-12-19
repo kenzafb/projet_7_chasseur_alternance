@@ -180,7 +180,29 @@ function agir(a) {
 }
 
 /* Le mail reçu (D287) : expéditeur, objet (à copier), date ; son texte gardé,
-   replié, en texte brut échappé : ni image, ni contenu distant, liens non cliquables */
+   replié, en texte brut échappé : ni image, ni contenu distant, liens non
+   cliquables. Pas gardé en base : lu dans Gmail à l'ouverture (D288,
+   lecture seule, jamais marqué lu ni enregistré), affiché par textContent */
+async function lireDansGmail(details) {
+  if (details.dataset.lu) return;
+  details.dataset.lu = "1";
+  const corps = details.querySelector(".replie__corps");
+  try {
+    const { texte } = await api.texteMail(details.dataset.lireGmail);
+    const p = document.createElement("p");
+    p.className = "suivi-mail__texte";
+    p.textContent = texte;
+    corps.replaceChildren(p);
+  } catch (err) {
+    delete details.dataset.lu;                      // nouvel essai à la prochaine ouverture
+    const p = document.createElement("p");
+    p.className = "suivi__aide";
+    p.setAttribute("role", "alert");
+    p.textContent = err.message;
+    corps.replaceChildren(p);
+  }
+}
+
 function mailRecu(a) {
   return `<div class="suivi-mail">
     <h3 class="suivi-detail__h">Le mail</h3>
@@ -190,9 +212,9 @@ function mailRecu(a) {
       <div><dt>Reçu</dt><dd>${esc(dateLisible(a.recu_le, { heure: true }))}</dd></div>
     </dl>
     <p class="suivi__aide">Dans Gmail, ouvre le libellé Chasseur/À faire.</p>
-    <details class="replie"><summary>Lire le mail</summary>
+    <details class="replie"${a.texte ? "" : ` data-lire-gmail="${esc(a.id)}"`}><summary>Lire le mail</summary>
       <div class="replie__corps">${a.texte ? `<p class="suivi-mail__texte">${esc(a.texte)}</p>`
-        : `<p class="suivi__aide">Le texte de ce mail n'est pas gardé dans l'application : lis-le dans Gmail.</p>`}</div>
+        : `<p class="suivi__aide" role="status">Lecture dans Gmail…</p>`}</div>
     </details>
   </div>`;
 }
@@ -406,6 +428,7 @@ export const Candidatures = {
     window.addEventListener("popstate", () => { if (_choisi && !history.state?.suiviDetail) fermer(); });
     page.addEventListener("toggle", e => {
       if (e.target.matches?.("[data-ailleurs]") && e.target.open) chargerNonContactees().catch(err => message(err.message));
+      if (e.target.matches?.("[data-lire-gmail]") && e.target.open) lireDansGmail(e.target);
       const k = e.target.dataset?.groupe;
       if (k) { if (e.target.open) _ouverts.add(k); else _ouverts.delete(k); }
     }, true);

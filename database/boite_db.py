@@ -517,6 +517,13 @@ def annuler_postule(user_id: int, reponse_id: int) -> bool:
         return True
 
 
+def ligne_reponse(user_id: int, reponse_id: int) -> dict | None:
+    """{"message_id", "texte"} d'une réponse de cet utilisateur (« Lire le mail », D288)."""
+    with SessionLocal() as db:
+        r = db.query(ReponseMail).filter_by(user_id=user_id, id=reponse_id).first()
+        return {"message_id": r.message_id or "", "texte": r.texte or ""} if r else None
+
+
 def remis_en_reception(user_id: int, reponse_id: int) -> None:
     """Mail revenu dans la boîte de réception après « Annuler » (D288) : demande effacée."""
     with SessionLocal() as db:

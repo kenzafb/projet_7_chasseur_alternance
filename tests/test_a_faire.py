@@ -369,7 +369,9 @@ def test_page_jai_postule_et_lire_le_mail():
     assert "data-jai-postule=" in c and ">J'ai postulé</button>" in c and "data-annuler-postule=" in c
     assert "Dans Gmail, ouvre le libellé Chasseur/À faire." in c and "Copier l'objet" in c
     assert "<summary>Lire le mail</summary>" in c and "${esc(a.texte)}" in c
-    assert "Le texte de ce mail n'est pas gardé dans l'application" in c
+    # D288 : pas en base, lu dans Gmail à l'ouverture, affiché par textContent (jamais en HTML)
+    assert 'data-lire-gmail="${esc(a.id)}"' in c and "api.texteMail(details.dataset.lireGmail)" in c
+    assert "p.textContent = texte;" in c and "Le texte de ce mail n'est pas gardé" not in c
 
 
 # ─── Archive de l'alternance (D232) : jamais d'action (D288) ─────────────────
