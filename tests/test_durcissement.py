@@ -86,6 +86,62 @@ def test_essais_limites_puis_debloques(utilisateur, monkeypatch):
     assert _connexion(_client(), "mauvais").status_code == 200
 
 
+def _client_ip(ip):
+    import main
+    return ClientDeMode(main.app, client=(ip, 50000))
+
+
+def test_plafond_par_compte_toutes_adresses_ip(utilisateur, monkeypatch):
+    """D291 : 20 échecs sur le compte, de 4 adresses IP différentes (5
+    chacune, sous le plafond par adresse), bloquent le compte partout... sauf
+    sur un appareil déjà connecté, et seulement jusqu'à la fin de la fenêtre :
+    l'attaquant ne peut pas le bloquer durablement."""
+    utilisateur("a@test.fr")
+    horloge = [1000.0]
+    monkeypatch.setattr(securite.time, "monotonic", lambda: horloge[0])
+    habituel = _client_ip("10.0.0.1")
+    assert _connexion(habituel, MOT_DE_PASSE).status_code == 303           # appareil connu : cookie posé
+    assert securite.COOKIE_APPAREIL in habituel.cookies
+    habituel.post("/logout")
+    for i in range(securite.ESSAIS_MAX_COMPTE // securite.ESSAIS_MAX):
+        attaquant = _client_ip(f"203.0.113.{i}")
+        for _ in range(securite.ESSAIS_MAX):
+            assert _connexion(attaquant, "mauvais").status_code == 200
+    r = _connexion(_client_ip("198.51.100.7"), MOT_DE_PASSE)                # appareil neuf : bloqué
+    assert r.status_code == 429 and "sur ce compte" in r.text and "appareil déjà utilisé" in r.text
+    assert _connexion(habituel, MOT_DE_PASSE).status_code == 303           # appareil connu : jamais bloqué
+    assert _connexion(_client_ip("198.51.100.8"), MOT_DE_PASSE, email="autre@test.fr").status_code == 200
+    horloge[0] += securite.FENETRE_S                                        # le blocage tombe de lui-même
+    assert _connexion(_client_ip("198.51.100.9"), MOT_DE_PASSE).status_code == 303
+
+
+def test_plafond_par_compte_aussi_pour_un_email_inconnu(monkeypatch):
+    """Même réponse qu'un compte existant : le plafond ne dit pas si le compte existe."""
+    horloge = [1000.0]
+    monkeypatch.setattr(securite.time, "monotonic", lambda: horloge[0])
+    for i in range(securite.ESSAIS_MAX_COMPTE // securite.ESSAIS_MAX):
+        for _ in range(securite.ESSAIS_MAX):
+            _connexion(_client_ip(f"203.0.113.{i}"), "mauvais", email="personne@test.fr")
+    r = _connexion(_client_ip("198.51.100.7"), "mauvais", email="personne@test.fr")
+    assert r.status_code == 429 and "sur ce compte" in r.text
+
+
+def test_cookie_d_appareil_signe_et_propre_au_compte():
+    jeton = securite.jeton_appareil("a@test.fr")
+    assert securite.appareil_connu(jeton, "A@test.fr ")
+    assert not securite.appareil_connu(jeton, "b@test.fr")
+    alea, _, signature = jeton.partition(".")
+    assert not securite.appareil_connu(f"{alea}x.{signature}", "a@test.fr")
+    assert not securite.appareil_connu("", "a@test.fr") and not securite.appareil_connu("n'importe quoi", "a@test.fr")
+
+
+def test_compteurs_bornes_en_memoire(monkeypatch):
+    monkeypatch.setattr(securite, "MAX_CLES", 50)
+    for i in range(200):
+        securite.noter_echec(f"x{i}@test.fr|ip", maintenant=1000.0 + i * securite.FENETRE_S)
+    assert len(securite._echecs) <= 51
+
+
 def test_email_inconnu_verifie_un_hash(monkeypatch):
     appels = []
     vrai = securite.verifier_mot_de_passe

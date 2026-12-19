@@ -40,6 +40,13 @@ TYPES = {REPONDRE: "Répondre", ECRIRE: "Écrire à une autre adresse", POSTULER
 DETAILS = {REPONDRE: "brouillon prêt dans Gmail", ECRIRE: "brouillon prêt dans Gmail",
            POSTULER: "", VERIFIER: "l'IA n'est pas sûre"}
 AVEC_BROUILLON = (REPONDRE, ECRIRE)     # brouillon déposé dans Gmail au relevé (D280), jamais envoyé
+# Brouillon de réponse refusé (contenu interdit, invention, D291) ou IA en panne : l'action reste
+SANS_BROUILLON = "Pas de brouillon : réponds toi-même"
+
+
+def sans_brouillon(type_: str, brouillon: str) -> bool:
+    """Action « répondre » sans brouillon proposé (refusé ou non rédigé)."""
+    return type_ == REPONDRE and not (brouillon or "").strip()
 OUVERTE, FERMEE = "ouverte", "fermee"
 PAR_REPONSE, PAR_ADRESSE, PAR_ACCUSE, PAR_ARCHIVE, PAR_MAIN = "reponse", "adresse", "accuse", "archive", "main"
 PAR_SANS_OBJET = "sans_objet"     # jugée sans objet au passage des libellés (D280)

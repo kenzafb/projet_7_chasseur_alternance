@@ -2121,3 +2121,66 @@ l'IA). Exception au gel du code d'envoi.
   alternance (archive). `scripts/repasser_adresses.py` liste et, avec
   `--appliquer` seulement, repasse ces adresses « à valider ».
 - Aucune migration.
+
+## D291 : durcissement (branche durcissement)
+
+Suite de l'audit (D271, rapport du 19 décembre 2026), après D290.
+
+- **Scraper** (`shared/requete_sure.py`) : chaque lecture d'un site passe par
+  une session dont la connexion résout le nom une fois, refuse toute
+  réponse non publique (privée, bouclage, locale de lien, 100.64.0.0/10 et
+  donc Tailscale, multidiffusion, réservée, IPv4 dans une IPv6) et se
+  connecte à l'adresse contrôlée (le nom reste pour TLS et Host : pas de
+  rebinding DNS). Redirections suivies à la main (5 au plus), chacune
+  recontrôlée, http et https seulement ; aucun proxy de l'environnement ;
+  2 Mo au plus par page, décompressés, au-delà la page est coupée ; 20 s au
+  plus par page, redirections comprises, contrôlées à chaque morceau reçu.
+  Essais contre de vrais serveurs locaux (`tests/test_requete_sure.py`).
+- **Brouillons** (`boite/tri.py`) : refus sans second essai d'un brouillon
+  qui contient un lien (y compris un domaine écrit nu, sauf terme du
+  profil comme ASP.NET), un montant, des coordonnées bancaires, un numéro
+  de sécurité sociale, un mot de passe, ou un nombre absent du profil. Le
+  mail reçu ne compte plus comme source des liens et des nombres. Les
+  marques « [À COMPLÉTER] » sont retirées avant le contrôle (faux positif
+  « COMPL »). Action « répondre » sans brouillon : affichée « Pas de
+  brouillon : réponds toi-même ».
+- **Tri** : suites de « = » réduites à une dans le texte reçu (un faux
+  « === FIN === » ne ferme plus le cadre) ; un mail qui refuse et propose à
+  la fois va dans « Vérifier », quelle que soit la catégorie de l'IA.
+- **Isolation** : nouveau test, une ligne de A dans chaque table d'un compte
+  (le test échoue si une table nouvelle n'en a pas), chaque paramètre de
+  chemin, de requête et de corps rempli tour à tour avec chaque identifiant
+  de A, et chaque route essayée au-delà de la validation. Vérifié en
+  cassant un filtre : l'ancien test passait, le nouveau échoue.
+  `database/boite_db.py` : les quatre fonctions citées par l'audit
+  cherchent l'entreprise avec le compte (`_entreprise`).
+- **Connexion** : plafond de 20 échecs par compte en 15 min, toutes adresses
+  IP confondues, en plus des 5 par email et adresse IP. Il ne bloque jamais
+  un appareil où le compte s'est déjà connecté (cookie signé, réservé à
+  /login, posé à chaque connexion réussie), et tombe de lui-même avec la
+  fenêtre : personne ne peut bloquer durablement le compte d'un autre.
+  Même réponse pour un email inconnu. Compteurs bornés en mémoire.
+- **Fichiers** : `UMask=0077` dans les deux services. L'aperçu de la lettre
+  était déjà dans un bac à sable sans scripts (`sandbox="allow-same-origin"`,
+  depuis D149 : l'audit s'était trompé) ; un test le garde. HEBERGEMENT.md :
+  jamais le `.env` avec les sauvegardes.
+- **Adresses d'exemple** (`shared/adresses_fictives.py`) : johnedoe@gmail.com,
+  lue sur un site et validée par l'IA, avait reçu une vraie candidature
+  (Vinci Construction SI). Certaines (john doe et variantes, jean dupont,
+  mots de gabarit seuls, exemple, test, domaines d'exemple) : écartées, même
+  sur le domaine du site. Dans le doute (« rh.test@ », « doe@ ») : à valider
+  à la main, jamais soumises à l'IA. Jamais un nom de famille seul
+  (dupont@, claire.dupont@) ni test-entreprise.fr. Elles ne partent jamais
+  sans validation à la main et passent après toutes les autres au choix
+  du destinataire.
+- **Envoi annulé** : `scripts/annuler_envoi_fictif.py` (lecture seule par
+  défaut, services arrêtés pour --appliquer) note l'adresse invalide,
+  remet la candidature « non contactée » (plus comptée, aucune relance,
+  recontactable), écarte les relances proposées ; garde la ligne d'envoi,
+  une ligne d'historique « correction » et `extra.envois_annules`.
+- **Base** (lecture seule, 20 décembre 2026) : 117 candidatures de stage
+  envoyées (compte 1). Une seule adresse d'exemple (Vinci, n° 118) ; les 180
+  autres adresses sont toutes du domaine du site vérifié. Sites partagés par
+  deux entreprises d'un même groupe (Talan, Fiducial, Ingenico et
+  Worldline, Rothschild) : pas une autre société.
+- Aucune migration.

@@ -232,8 +232,16 @@ _CHAMPS_REPONSE = ("message_id", "expediteur", "objet", "type", "categorie", "ju
                    "code_bounce", "raison_bounce")
 
 
+def _entreprise(db, user_id: int, entreprise_id: int | None) -> Entreprise | None:
+    """L'entreprise de CE compte seulement (D291, défense en profondeur :
+    un identifiant d'un autre compte ne donne rien)."""
+    if not entreprise_id:
+        return None
+    return db.query(Entreprise).filter_by(id=entreprise_id, user_id=user_id).first()
+
+
 def _adresses_restantes(db, user_id: int, entreprise_id: int) -> list[str]:
-    e = db.get(Entreprise, entreprise_id)
+    e = _entreprise(db, user_id, entreprise_id)
     invalides = {x for (x,) in db.query(EtatAdresse.email).filter_by(user_id=user_id, etat=INVALIDE)}
     return [a for a in {normaliser_email(x) for x in (e.emails_trouves or []) if x} if a not in invalides] if e else []
 
@@ -261,7 +269,7 @@ def invalider_adresse(db, user_id: int, adresse: str, code: str, raison: str, re
         etat.etat, etat.code, etat.raison, etat.reponse_id = INVALIDE, code or "", raison or "", reponse_id
         change = True
     if entreprise_id:
-        e = db.get(Entreprise, entreprise_id)
+        e = _entreprise(db, user_id, entreprise_id)
         validation = _validation(e) if e else {}
         if e and validation.get(adresse) in ("confirmee", "donnee"):
             validation.pop(adresse)
@@ -281,7 +289,7 @@ def confirmer_adresse(db, user_id: int, entreprise_id: int, adresse: str, repons
     if nouveau:
         db.add(EtatAdresse(user_id=user_id, email=adresse, etat=VALIDE_CONFIRMEE, reponse_id=reponse_id,
                            note_le=maintenant_utc()))
-    e = db.get(Entreprise, entreprise_id)
+    e = _entreprise(db, user_id, entreprise_id)
     if e is not None and adresse in {normaliser_email(a) for a in e.emails_trouves or []}:
         validation = _validation(e)
         if validation.get(adresse) not in (CONFIRMEE, DONNEE):
@@ -295,7 +303,7 @@ def noter_adresses_donnees(db, user_id: int, entreprise_id: int, actions: list[d
     ses adresses, validées « donnée », donc la prochaine adresse visée
     (D228). Rien n'est envoyé. Jamais une adresse invalide."""
     from shared.validation_emails import DONNEE
-    e = db.get(Entreprise, entreprise_id)
+    e = _entreprise(db, user_id, entreprise_id)
     if e is None:
         return 0
     invalides = {x for (x,) in db.query(EtatAdresse.email).filter_by(user_id=user_id, etat=INVALIDE)}
@@ -660,8 +668,10 @@ def actions_ouvertes(user_id: int, mode: str | None = None) -> list[dict]:
         for r in lignes:
             a = a_faire.action(r)
             out.append({"id": r.id, "type": a["type"], "libelle": a_faire.TYPES[a["type"]],
-                        "detail": (a_faire.DETAILS[a["type"]] if r.brouillon_gmail_le or a["type"]
+                        "detail": (a_faire.SANS_BROUILLON if a_faire.sans_brouillon(a["type"], r.brouillon)
+                                   else a_faire.DETAILS[a["type"]] if r.brouillon_gmail_le or a["type"]
                                    not in a_faire.AVEC_BROUILLON else ""), "valeur": a.get("valeur", ""),
+                        "sans_brouillon": a_faire.sans_brouillon(a["type"], r.brouillon),
                         "entreprise": noms.get(r.entreprise_id, "") or r.expediteur, "mode": r.mode,
                         "recu_le": _iso(r.recu_le), "objet": r.objet, "message_id": r.message_id,
                         # D287 : expéditeur et texte gardé (sans la citation, coupé à 4000 caractères ;

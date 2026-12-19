@@ -232,6 +232,11 @@ Lister :
 docker compose exec app ls -l /sauvegardes
 ```
 
+Ne jamais ranger le `.env` avec les sauvegardes (D291) : il contient
+`CLE_CHIFFREMENT`, qui déchiffre les mots de passe des boîtes mail gardés
+dans la base. Une sauvegarde et le `.env` réunis donnent accès aux boîtes :
+garder le `.env` à part, sur un autre support.
+
 Copier hors de la tour (à faire régulièrement : le volume est sur le même
 disque que les données) :
 
