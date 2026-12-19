@@ -61,6 +61,14 @@ def api_reponses_rattacher(body: Rattachement, user: User = Depends(utilisateur_
 
 
 # ─── Liste « À faire » (D280) ─────────────────────────────────────────────────
+def nombre_a_faire(user_id: int, mode: str) -> int:
+    """Nombre de l'onglet « À faire » du suivi (candidatures.js, nombreAFaire) :
+    actions ouvertes du mode et candidatures faites ailleurs à traiter."""
+    from database.boite_db import actions_ouvertes
+    from database.externes_db import lire_propositions
+    return len(actions_ouvertes(user_id, mode)) + len(lire_propositions(user_id)["propositions"])
+
+
 @router.get("/api/actions")
 def api_actions(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis),
                 tous_modes: bool = Query(False)):

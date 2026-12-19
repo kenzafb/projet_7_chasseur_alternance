@@ -122,6 +122,13 @@ export const ImportCV = {
     this._branche = true;
     $("[data-cv-lire]")?.addEventListener("click", lire);
     $("[data-cv-appliquer]")?.addEventListener("click", appliquer);
-    $("[data-cv-annuler]")?.addEventListener("click", () => { vider(); statut(""); });
+    $("[data-cv-annuler]")?.addEventListener("click", () => { vider(); statut(""); const p = $("[data-cv]"); if (p) p.hidden = true; });
+    // Menu « Remplir plus vite » : ouvre le panneau du CV, et se referme après chaque choix
+    $("[data-cv-ouvrir]")?.addEventListener("click", () => {
+      const p = $("[data-cv]"); if (!p) return;
+      p.hidden = false; $("[data-cv-fichier]")?.focus();
+    });
+    document.querySelectorAll("[data-menu-remplir] button").forEach(b =>
+      b.addEventListener("click", () => b.closest("details")?.removeAttribute("open")));
   },
 };

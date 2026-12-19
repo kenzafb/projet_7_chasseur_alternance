@@ -30,8 +30,6 @@
 .profil-intro__txt:empty { display: none; }
 /* Import d'un CV (D255) */
 .import-cv { margin-top: 10px; }
-.import-cv > summary { display: inline-flex; list-style: none; cursor: pointer; }
-.import-cv > summary::-webkit-details-marker { display: none; }
 .import-cv__corps { margin-top: 10px; padding: 14px; border: 1px solid var(--bordure); border-radius: 10px; }
 .import-cv__choix, .import-cv__radios, .import-cv__actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
 .import-cv__statut:empty { display: none; }
@@ -51,15 +49,6 @@
   box-shadow: none;
 }
 .profil-card__head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 20px; }
-.profil-card__num {
-  font-family: var(--police);
-  font-size: 13px;
-  color: var(--accent);
-  background: var(--accent-doux);
-  border-radius: var(--r-champ);
-  padding: 4px 9px;
-  flex-shrink: 0;
-}
 .profil-card__title { font-family: var(--police); font-size: 17px; }
 .profil-card__sub { font-size: 12.5px; color: var(--texte-2); margin-top: 2px; }
 
@@ -71,7 +60,6 @@
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field--full { grid-column: 1 / -1; }
 .field__label { font-size: 14px; font-weight: 600; color: var(--texte); }
-.field__facultatif { font-weight: 400; color: var(--texte-2); }
 .field__input, .field__area {
   font-family: var(--police);
   font-size: 15px;
@@ -277,7 +265,6 @@
 /* ── Copie de profil depuis un autre mode (D119) ─────────────────────────── */
 .profil-intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .profil-intro__txt { flex: 1 1 320px; }
-.profil-intro__copie { flex: 0 0 auto; }
 .copie__garde { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 8px 12px; border-radius: var(--r-champ); background: var(--attention-fond); border: 1px solid var(--attention);
   font-size: 13px; }
@@ -335,12 +322,12 @@
   background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
 .accueil__h2 { margin: 16px 0 4px; font-size: 18px; font-weight: 700; }
-.accueil__cote { flex: 1 1 280px; display: flex; flex-direction: column; gap: 16px; }
+.accueil__profil { flex: 1 1 280px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.accueil__profil .accueil__texte, .accueil__profil .accueil__lien { margin-top: 0; }
 .accueil__carte {
   padding: 20px 22px; background: var(--surface);
   border: 1px solid var(--bordure); border-radius: var(--r-panneau);
 }
-.accueil__h3 { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
 .accueil__texte { margin-top: 12px; color: var(--texte-2); font-size: 14px; }
 .accueil__lien { display: inline-block; margin-top: 10px; font-weight: 700; font-size: 14px; text-decoration: underline; }
 
@@ -357,19 +344,11 @@
 .afaire__icone svg { width: 20px; height: 20px; }
 .afaire__icone--offre { background: var(--accent-doux); color: var(--accent-survol); }
 .afaire__icone--relance { background: var(--attention-fond); color: var(--attention); }
+.afaire__icone--candidatures { background: var(--accent-doux); color: var(--accent-survol); }
 .afaire__txt { flex: 1 1 260px; display: flex; flex-direction: column; }
 .afaire__txt span { color: var(--texte-2); font-size: 14px; }
 .afaire__vide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 18px 0; color: var(--texte-2); }
-
-.bref { display: flex; flex-direction: column; gap: 4px; }
-.bref__ligne { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 15px; }
-.bref__ligne dd { font-weight: 700; font-variant-numeric: tabular-nums; }
-
-.avancement { height: 8px; border-radius: var(--r-pill); background: var(--fond-neutre); overflow: hidden; }
-.avancement__rempli { display: block; height: 100%; width: 0; background: var(--accent); border-radius: var(--r-pill); }
-.parties-manquantes { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--texte-2); }
-.parties-manquantes strong { color: var(--texte); font-weight: 600; }
 
 @media (max-width: 720px) {
   .accueil.is-active { gap: 24px; margin-top: 0; }
@@ -414,7 +393,7 @@
 .onglet[aria-pressed="true"] { border-color: var(--texte); background: var(--texte); color: #FFFFFF; }
 
 .offres__filtres { font-size: 14px; }
-.offres__filtres summary { cursor: pointer; padding: 6px 4px; font-weight: 600; color: var(--texte-3); width: max-content; }
+.offres__filtres > summary { padding: 0 4px; }
 .offres__filtres-corps { display: flex; flex-wrap: wrap; gap: 8px 12px; padding: 6px 4px 4px; }
 .filtre { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--texte-2); }
 .filtre-menu {
@@ -434,7 +413,6 @@
 .offre-ligne__titre { font-size: 15px; line-height: 1.3; font-weight: 500; }
 .offre-ligne--nouvelle .offre-ligne__titre { font-weight: 700; }
 .offre-ligne__lieu { font-size: 13px; color: var(--texte-2); }
-.offre-ligne__point { flex: none; width: 9px; height: 9px; margin-top: 6px; border-radius: 50%; background: var(--accent); }
 
 /* Note : carré coloré, toujours accompagné d'un mot dans le volet */
 .note {
@@ -647,11 +625,42 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
   .suivi-detail__plus > summary, .suivi-plus > summary { min-height: 44px; display: flex; align-items: center; }
 }
 
+/* ════════════ PARAMÈTRES : quatre groupes (D286) ════════════ */
+.parametres-groupe { display: flex; flex-direction: column; gap: 16px; margin-bottom: 28px; }
+.parametres-groupe__titre { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.parametres-avance > summary { color: var(--texte); }
+.parametres-avance > summary .parametres-groupe__titre { display: inline; }
+.parametres-avance > .replie__corps { gap: 16px; }
+
+/* ════════════ Replié : même flèche que Candidatures (D286) ════════════ */
+details.replie > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px;
+  width: max-content; max-width: 100%; font-size: 14px; font-weight: 600; color: var(--texte-3); }
+details.replie > summary::-webkit-details-marker { display: none; }
+details.replie > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -3px 0 0 2px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+details.replie[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+.replie__corps { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; min-width: 0; }
+.profil-grid.replie__corps { display: grid; }
+
+/* Menu « Remplir plus vite » (profil) */
+.menu-remplir { position: relative; }
+.menu-remplir > summary { list-style: none; cursor: pointer; }
+.menu-remplir > summary::-webkit-details-marker { display: none; }
+.menu-remplir__liste { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); min-width: 240px; padding: 6px;
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--bordure);
+  border-radius: var(--r-carte); box-shadow: var(--ombre-menu); }
+.menu-remplir__choix { min-height: 44px; padding: 8px 12px; border-radius: var(--r-liste); text-align: left; font-size: 14px; font-weight: 600; color: var(--texte); }
+.menu-remplir__choix:hover { background: var(--fond-neutre); }
+.import-cv { flex-basis: 100%; padding: 16px; border: 1px solid var(--bordure); border-radius: var(--r-carte); background: var(--surface); }
+.import-cv__titre { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+
 /* ════════════ MON PROFIL : cinq parties (D147) ════════════ */
 .profil.is-active { max-width: 1120px; margin: 0 auto; }
 .profil__corps { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
-.parties { flex: 1 1 240px; max-width: 280px; }
-.parties__liste { display: flex; flex-direction: column; gap: 4px; }
+.parties { flex: 1 1 240px; max-width: 280px; min-width: 0; }
+.parties__liste { display: flex; flex-direction: column; gap: 4px; list-style: none; counter-reset: partie; }
+.parties__liste > li { counter-increment: partie; }
+.partie-lien__titre::before { content: counter(partie) ". "; }   /* 1. Toi … 5. Tes documents, partout */
 .partie-lien {
   display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%;
   padding: 12px 14px; border-radius: var(--r-liste); border-left: 3px solid transparent; text-align: left;
@@ -687,7 +696,10 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
   .partie-lien[aria-current] { border-bottom-color: var(--accent); }
   .profil__panneau { padding: 20px 16px; }
   .profil-save .btn { flex: 1 1 100%; min-height: 44px; }
+  .profil-save .profil-save__suivante { flex: 0 1 auto; }
   .profil-save { position: static; }
+  .parties__liste { scroll-snap-type: x proximity; }
+  .parties__liste > li { scroll-snap-align: start; }
 }
 
 /* ════════════ ENTREPRISES À CONTACTER (D148) ════════════ */
@@ -744,7 +756,17 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
 .ent__lien { font-size: 14px; font-weight: 600; }
 .ent__adresses summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--texte-3); }
 .ent-chiffres { padding: 14px 18px; background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--r-carte); }
-.ent-chiffres summary { cursor: pointer; font-weight: 700; }
+.ent-liste > .ent-liste__aide { flex: none; padding: 0 4px; }   /* hors de la barre (D286) : pas de base de 280 px en hauteur */
+.ent-liste__contactees { align-self: flex-start; padding: 0 4px; font-size: 14px; font-weight: 600; }
+.ent-liste__filtres { padding: 0 4px; }
+.ent-liste__barre.replie__corps { flex-direction: row; justify-content: flex-start; padding: 6px 0 0; }
+.ent-liste__barre .filtre { max-width: 100%; min-width: 0; }
+.ent-liste__barre .filtre-menu { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+.etapes.replie__corps { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 8px; }
+.ent__deja::first-letter { text-transform: uppercase; }
+.etape--envoi .etape__titre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.etape--envoi .etape__badge { font-size: 13px; color: var(--accent-survol); }
+.suivi-ailleurs { border-top: 1px solid var(--fond-neutre); padding: 2px 4px 0; }
 .ent-chiffres .sp-taux { margin: 12px 0; }
 .ent-table { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 8px; }
 .ent-table th, .ent-table td { padding: 8px; text-align: left; border-bottom: 1px solid var(--fond-neutre); }
@@ -753,9 +775,12 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
 .campagne__journal { max-height: 320px; overflow: auto; padding: 12px; border-radius: var(--r-champ); background: var(--fond);
   font-family: var(--police); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--texte-3); }
 .reglages__sous-titre { margin: 18px 0 10px; font-size: 15px; font-weight: 700; }
-@media (max-width: 900px) { .etapes { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .etapes, .etapes.replie__corps { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {
-  .ent-table { display: block; overflow-x: auto; }
+  /* Six colonnes dans la largeur du téléphone (D286) : plus de tableau qui dépasse */
+  .ent-table { table-layout: fixed; font-size: 13px; }
+  .ent-table th, .ent-table td { padding: 6px 3px; overflow-wrap: anywhere; hyphens: auto; }
+  .ent-table thead th { font-size: 11px; }
   .etape__actions .btn, .ent__actions .btn { min-height: 44px; }
 }
 
@@ -800,8 +825,6 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
 .rep-externe label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--texte-2); }
 .rep-externe label[hidden] { display: none; }
 .rep-externe input[type="text"] { min-width: 14em; max-width: 100%; }
-.ent__postule { margin-top: 6px; }
-.ent__postule summary { cursor: pointer; font-size: .9em; }
 .rep-bloc { margin: 0; }
 .rep-stats { border-collapse: collapse; width: 100%; font-size: .92rem; margin-top: 8px; }
 .rep-stats th, .rep-stats td { border-bottom: 1px solid var(--bordure-champ); padding: 4px 6px; text-align: right; }

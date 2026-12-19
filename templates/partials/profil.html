@@ -8,8 +8,14 @@
   <div class="profil-intro" data-profil-intro>
     <!-- Message de bienvenue après l'inscription (app.js) ; vide sinon -->
     <p class="profil-intro__txt"></p>
-    <!-- Copie de sections depuis le profil d'un autre mode (D117 à D119) -->
-    <button class="btn btn--sm profil-intro__copie" type="button" data-copie-ouvrir>Copier depuis mon profil {{ "alternance ou job" if mode == "stage" else ("stage ou job" if mode == "alternance" else "alternance ou stage") }}</button>
+    <!-- Remplir plus vite : copie depuis un autre mode (D117 à D119) ou import d'un CV (D255), dans un menu -->
+    <details class="menu-remplir" data-menu-remplir>
+      <summary class="btn btn--sm">Remplir plus vite</summary>
+      <div class="menu-remplir__liste">
+        <button class="menu-remplir__choix" type="button" data-copie-ouvrir>Depuis mon profil {{ "alternance ou job" if mode == "stage" else ("stage ou job" if mode == "alternance" else "alternance ou stage") }}</button>
+        <button class="menu-remplir__choix" type="button" data-cv-ouvrir>Depuis mon CV</button>
+      </div>
+    </details>
     <!-- Modifications non enregistrées : la copie attend l'enregistrement (D121) -->
     <div class="copie__garde" data-copie-garde role="alert" hidden>
       <span data-copie-garde-texte>Enregistre d'abord tes modifications : la copie recharge le profil enregistré.</span>
@@ -17,9 +23,9 @@
       <button class="btn btn--sm btn--ghost" type="button" data-copie-garde-annuler>Annuler</button>
     </div>
     <!-- Import d'un CV (D255) : propositions champ par champ, rien d'enregistré sans validation -->
-    <details class="import-cv" data-cv>
-      <summary class="btn btn--sm">Pré-remplir depuis mon CV</summary>
+    <div class="import-cv" data-cv hidden>
       <div class="import-cv__corps">
+        <h2 class="import-cv__titre">Remplir depuis mon CV</h2>
         <p class="field__hint">PDF ou Word (.docx), 5 Mo au plus. Le texte est lu sur cette machine et rangé par
           l'IA locale ; le fichier n'est pas gardé. Chaque champ t'est proposé : rien n'est enregistré sans ton choix,
           et ce qui n'est pas écrit dans ton CV est écarté.</p>
@@ -35,7 +41,7 @@
           <button class="btn btn--sm btn--ghost" type="button" data-cv-annuler>Annuler</button>
         </div>
       </div>
-    </details>
+    </div>
   </div>
 
   <!-- Champs dont l'IA a besoin pour juger : avertissement s'ils sont vides -->
@@ -84,19 +90,24 @@
             <span class="field__label">Ville</span>
             <input class="field__input" type="text" data-profil="ville" placeholder="Ville ou arrondissement">
           </label>
+        </div>
+        <details class="replie" data-facultatifs>
+          <summary>Liens (facultatif)</summary>
+          <div class="profil-grid replie__corps">
           <label class="field">
-            <span class="field__label">Portfolio <span class="field__facultatif">(facultatif)</span></span>
+            <span class="field__label">Portfolio</span>
             <input class="field__input" type="url" data-profil="portfolio" maxlength="255" placeholder="https://…">
           </label>
           <label class="field">
-            <span class="field__label">LinkedIn <span class="field__facultatif">(facultatif)</span></span>
+            <span class="field__label">LinkedIn</span>
             <input class="field__input" type="url" data-profil="linkedin" placeholder="https://linkedin.com/in/...">
           </label>
           <label class="field">
-            <span class="field__label">GitHub <span class="field__facultatif">(facultatif)</span></span>
+            <span class="field__label">GitHub</span>
             <input class="field__input" type="url" data-profil="github" placeholder="https://github.com/...">
           </label>
-        </div>
+          </div>
+        </details>
       </section>
 
       <!-- ═══ 2. La partie propre au mode ═══ -->
@@ -184,10 +195,13 @@
               <span class="field__hint">Beaucoup de jobs d'été sont en horaires décalés (resto, événementiel…).</span>
               <input class="field__input" type="text" data-profil="dispo_horaires" placeholder="Ex. journée, soir et week-end OK">
             </label>
-            <label class="field field--full">
-              <span class="field__label">Mobilité <span class="field__facultatif">(facultatif)</span></span>
+            <details class="replie field--full">
+              <summary>Mobilité (facultatif)</summary>
+              <label class="field replie__corps">
+              <span class="field__label visuellement-cache">Mobilité</span>
               <input class="field__input" type="text" data-profil="mobilite" placeholder="Ex. permis B, mobile sur Paris et petite couronne">
-            </label>
+              </label>
+            </details>
           </div>
         </div>
       </section>
@@ -339,11 +353,14 @@
               <span class="field__hint">Pour l'instant, en Île-de-France seulement.</span>
               <input class="field__input" type="text" data-rech="localisation" value="Île-de-France" readonly>
             </label>
-            <label class="field field--full">
-              <span class="field__label">Ce que tu préfères éviter <span class="field__facultatif">(facultatif)</span></span>
+            <details class="replie field--full">
+              <summary>Ce que tu préfères éviter (facultatif)</summary>
+              <label class="field replie__corps">
+              <span class="field__label visuellement-cache">Ce que tu préfères éviter</span>
               <textarea class="field__area" data-profil="criteres_eviter" rows="2"
                 placeholder="Ex. déplacements fréquents, horaires de nuit…"></textarea>
-            </label>
+              </label>
+            </details>
           </div>
           <div class="profil-bloc">
             <span class="field__label">Domaines</span>
@@ -365,17 +382,23 @@
               <textarea class="field__area" data-profil="types_jobs_ok" rows="2"
                 placeholder="Ex. vente, accueil, restauration, manutention, saisie…"></textarea>
             </label>
-            <label class="field field--full">
-              <span class="field__label">Types de jobs à éviter <span class="field__facultatif">(facultatif)</span></span>
+            <details class="replie field--full">
+              <summary>Types de jobs à éviter (facultatif)</summary>
+              <label class="field replie__corps">
+              <span class="field__label visuellement-cache">Types de jobs à éviter</span>
               <textarea class="field__area" data-profil="types_jobs_eviter" rows="2"
                 placeholder="Ex. garde d'enfants, démarchage téléphonique…"></textarea>
-            </label>
-            <label class="field field--full">
-              <span class="field__label">Où de préférence <span class="field__facultatif">(facultatif)</span></span>
+              </label>
+            </details>
+            <details class="replie field--full">
+              <summary>Où de préférence (facultatif)</summary>
+              <label class="field replie__corps">
+              <span class="field__label visuellement-cache">Où de préférence</span>
               <span class="field__hint">La recherche reste en Île-de-France : ceci change seulement le tri des offres.</span>
               <input class="field__input" type="text" data-profil="localisation_pref"
                 placeholder="Ex. près de chez moi de préférence">
-            </label>
+              </label>
+            </details>
           </div>
           <div class="profil-bloc">
             <span class="field__label">Domaines</span>
@@ -391,11 +414,14 @@
 
         <div data-mode-section="stage">
           <div class="profil-grid">
-            <label class="field field--full">
-              <span class="field__label">Ce que tu préfères éviter <span class="field__facultatif">(facultatif)</span></span>
+            <details class="replie field--full">
+              <summary>Ce que tu préfères éviter (facultatif)</summary>
+              <label class="field replie__corps">
+              <span class="field__label visuellement-cache">Ce que tu préfères éviter</span>
               <textarea class="field__area" data-profil="criteres_eviter" rows="2"
                 placeholder="Ex. ressources humaines, marketing, commerce…"></textarea>
-            </label>
+              </label>
+            </details>
           </div>
           <div class="profil-bloc">
             <span class="field__label">Domaines</span>
@@ -410,33 +436,36 @@
         </div>
 
         <!-- Sources en plus de France Travail (D223, D224), propres au mode -->
-        <div class="profil-bloc" data-mode-section="commun">
-          <span class="field__label">Autres sources d'offres <span class="field__facultatif">(facultatif)</span></span>
+        <details class="profil-bloc replie" data-mode-section="commun">
+          <summary>Autres sources d'offres (facultatif)</summary>
+          <div class="replie__corps">
           <p class="field__hint">En plus de France Travail (et de La Bonne Alternance en alternance), cherchées à chaque recherche d'offres de ce mode. Les doublons d'une offre France Travail sont écartés.</p>
           <label class="case"><input type="checkbox" data-source-opt value="jooble">
-            <span><strong>Jooble</strong> : moteur d'offres, par son API officielle (clé JOOBLE_API_KEY). Seul un extrait de chaque annonce est reçu : l'offre porte la marque « Description partielle », lis-la en entier avant de postuler.</span></label>
+            <span><strong>Jooble</strong> : moteur d'offres, par son API officielle . Seul un extrait de chaque annonce est reçu : l'offre porte la marque « Description partielle », lis-la en entier avant de postuler.</span></label>
           <label class="case"><input type="checkbox" data-source-opt value="ats">
             <span><strong>Sites carrières des entreprises</strong> : les offres publiées par les entreprises de ta liste sur Lever, Greenhouse, SmartRecruiters, Ashby, Workable ou Recruitee, repérés pendant la recherche de leurs emails. Texte complet.</span></label>
           <label class="field field--full">
-            <span class="field__label">Mots-clés pour Jooble <span class="field__facultatif">(facultatif)</span></span>
+            <span class="field__label">Mots-clés pour Jooble</span>
             <span class="field__hint">Séparés par des virgules, 5 au plus. Vide : ceux du mode (stage : « stage informatique, stage développeur… »).</span>
             <input class="field__input" type="text" data-rech="mots_cles_sources" maxlength="400">
           </label>
-        </div>
+          </div>
+        </details>
 
         <!-- Distance (D220) : points de départ et rayon, propres au mode -->
-        <div class="profil-bloc" data-mode-section="commun">
-          <span class="field__label">Distance</span>
+        <details class="profil-bloc replie" data-mode-section="commun">
+          <summary>Distance (facultatif)</summary>
+          <div class="replie__corps">
           <p class="field__hint">Pour afficher la distance de chaque offre et de chaque entreprise, et les trier par proximité. Chaque adresse est située une seule fois, quand tu l'enregistres, par le service d'adresses de l'État (api-adresse.data.gouv.fr). Ça ne change pas quelles offres sont gardées.</p>
           <div class="profil-grid">
             <label class="field">
-              <span class="field__label">Ton adresse <span class="field__facultatif">(facultatif)</span></span>
+              <span class="field__label">Ton adresse</span>
               <input class="field__input" type="text" data-rech="adresse_domicile" maxlength="200"
                 placeholder="Ex. 12 rue de la Paix, 75002 Paris" autocomplete="street-address">
               <span class="field__hint" data-point-depart="domicile"></span>
             </label>
             <label class="field">
-              <span class="field__label">Adresse de ton école <span class="field__facultatif">(facultatif)</span></span>
+              <span class="field__label">Adresse de ton école</span>
               <input class="field__input" type="text" data-rech="adresse_ecole" maxlength="200"
                 placeholder="Ex. IUT, 143 avenue de Versailles, 75016 Paris">
               <span class="field__hint" data-point-depart="ecole"></span>
@@ -455,7 +484,8 @@
               </select>
             </label>
           </div>
-        </div>
+          </div>
+        </details>
       </section>
 
       <!-- ═══ 5. Tes documents ═══ -->
@@ -519,7 +549,7 @@
       <!-- Partie suivante et enregistrement -->
       <div class="profil-save">
         <span class="profil-save__status" data-profil-status role="status"></span>
-        <button class="btn" type="button" data-partie-suivante>Partie suivante</button>
+        <button class="btn btn--ghost profil-save__suivante" type="button" data-partie-suivante>Partie suivante</button>
         <button class="btn btn--primary" type="button" data-profil-save>Enregistrer</button>
       </div>
     </div>

@@ -118,6 +118,21 @@ def api_spontanees_postule(body: dict = Body(...), user: User = Depends(utilisat
     return {"ok": True, "date": jour.isoformat()}
 
 
+@router.get("/api/spontanees/non_contactees")
+def api_spontanees_non_contactees(user: User = Depends(utilisateur_requis), mode: str = Depends(mode_requis)):
+    """Entreprises du mode pas encore contactées, pour « J'ai postulé
+    ailleurs » dans Candidatures (D286) : [{id, nom, ville}], par nom."""
+    from database.connexion import SessionLocal
+    from database.models import Entreprise, EntrepriseMode
+    with SessionLocal() as db:
+        lignes = (db.query(Entreprise.id, Entreprise.nom_commercial, Entreprise.extra, Entreprise.ville)
+                    .join(EntrepriseMode, EntrepriseMode.entreprise_id == Entreprise.id)
+                    .filter(EntrepriseMode.user_id == user.id, EntrepriseMode.mode == mode,
+                            EntrepriseMode.mail_envoye.is_(False)).all())
+    out = [{"id": i, "nom": (n or (x or {}).get("nom") or "?").strip()[:80], "ville": v or ""} for i, n, x, v in lignes]
+    return {"entreprises": sorted(out, key=lambda e: e["nom"].lower())}
+
+
 def _adresses_invalides(stats: dict, user_id: int, mode: str):
     """Adresse retenue invalidée par un bounce définitif (D229) : l'interface
     montre l'adresse réellement visée (le secours) et sa raison, comme

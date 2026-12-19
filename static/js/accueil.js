@@ -1,11 +1,12 @@
 /* ============================================================================
    accueil.js — page d'arrivée du mode (D144)
-   Salutation, ce qui attend, la recherche en bref, l'avancement du profil :
+   Salutation, ce qui attend, l'avancement du profil en une phrase (D286) :
    tout vient de /api/accueil, en une requête.
    ============================================================================ */
 import { api, esc } from "./api.js";
 
 const ICONES = {
+  candidatures: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   offre:    '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
   relance:  '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   a_noter:  '<path d="M4 6h16M4 12h10M4 18h7"/>',
@@ -48,24 +49,12 @@ function rendre(d) {
     : `<li class="afaire__vide">Tout est à jour. Cherche de nouvelles offres quand tu veux.
          <a class="btn btn--primary" href="#offres">Voir les offres</a></li>`;
 
-  Object.entries(d.en_bref).forEach(([cle, n]) => {
-    const el = document.querySelector(`[data-accueil-bref="${cle}"]`);
-    if (el) el.textContent = n;
-  });
-
+  // Profil : une phrase et un lien (D286)
   const p = d.profil;
-  const barre = document.querySelector("[data-accueil-avancement]");
-  barre.setAttribute("aria-valuenow", p.completes);
-  barre.setAttribute("aria-valuetext", `${p.completes} parties complètes sur ${p.total}`);
-  document.querySelector("[data-accueil-avancement-barre]").style.width = `${Math.round(100 * p.completes / p.total)}%`;
-  const manques = p.parties.filter(x => !x.complet);
-  document.querySelector("[data-accueil-profil-texte]").textContent = !manques.length
-    ? "Complet. Plus il est précis, mieux le Chasseur note les offres."
-    : manques.length === 1 ? "Presque complet. Plus il est précis, mieux le Chasseur note les offres."
-    : `${p.completes} parties complètes sur ${p.total}.`;
-  document.querySelector("[data-accueil-manques]").innerHTML = manques
-    .map(x => `<li><strong>${esc(x.titre)}</strong> : ${esc(x.manque)}</li>`).join("");
-  document.querySelector("[data-accueil-profil-lien]").textContent = manques.length ? "Compléter mon profil" : "Voir mon profil";
+  const n = p.completes;
+  document.querySelector("[data-accueil-profil-texte]").textContent = n >= p.total ? "Ton profil est complet."
+    : `Ton profil : ${n} partie${n > 1 ? "s" : ""} complète${n > 1 ? "s" : ""} sur ${p.total}.`;
+  document.querySelector("[data-accueil-profil-lien]").textContent = n >= p.total ? "Voir mon profil" : "Compléter mon profil";
 }
 
 export const Accueil = {

@@ -217,3 +217,19 @@ def test_pages_liees_au_manifeste_et_a_l_icone_apple(client, utilisateur):
         assert '<link rel="manifest" href="/manifest.webmanifest">' in page.text
         assert 'rel="apple-touch-icon"' in page.text and 'apple-mobile-web-app-capable' in page.text
     assert "data-notifs-activer" in connecte.get("/alternance").text
+
+
+def test_compte_ordinaire_sans_nom_de_variable(utilisateur, monkeypatch):
+    """D286 : l'administratrice (premier compte) voit la cause technique ; un
+    compte ordinaire voit ce qui ne marche pas et quoi faire."""
+    admin, _ = utilisateur("a@test.fr")
+    ordinaire, _ = utilisateur("b@test.fr")
+    assert "VAPID" in admin.get("/api/notifications").json()["indisponible"]
+    texte = ordinaire.get("/api/notifications").json()["indisponible"]
+    assert "VAPID" not in texte and ".env" not in texte and "scripts/" not in texte and "administratrice" in texte
+    erreur = ordinaire.post("/api/notifications/essai").json()["erreur"]
+    assert "VAPID" not in erreur and "administratrice" in erreur
+    monkeypatch.delenv("CLE_CHIFFREMENT", raising=False)
+    assert "CLE_CHIFFREMENT" in admin.get("/api/compte_envoi").json()["raison"]
+    raison = ordinaire.get("/api/compte_envoi").json()["raison"]
+    assert "CLE_" not in raison and "pas encore réglé" in raison and "administratrice" in raison

@@ -10,10 +10,11 @@
   <!-- Ce que « Trouver des entreprises » ne cherchera pas (aucun domaine, secteur ni « tous les secteurs ») -->
   <p class="bandeau-attention" data-sp-avertissement hidden></p>
 
-  <!-- Lancer une recherche (D266) : la campagne, en arrière-plan, sans envoi ; elle remplit « Prêtes » -->
+  <!-- Trouver des entreprises (D266, D286) : un seul bouton, la campagne en arrière-plan, sans envoi ;
+       les étapes une par une restent possibles, repliées -->
   <section class="recherche-auto" data-campagne-bloc aria-labelledby="recherche-auto-titre">
-    <h2 class="etape__titre" id="recherche-auto-titre">Lancer une recherche</h2>
-    <p class="etape__aide">Trouve des entreprises et leurs emails jusqu'à la cible, mode par mode, en arrière-plan : tu peux fermer la page. Rien n'est envoyé : elles arrivent dans « Prêtes à envoyer », où tu coches celles qui partent.</p>
+    <h2 class="etape__titre" id="recherche-auto-titre">Trouver des entreprises</h2>
+    <p class="etape__aide">En arrière-plan, sans rien envoyer : elles arrivent dans « Prêtes à envoyer ».</p>
     <div class="recherche-auto__reglages">
       <fieldset class="recherche-auto__modes"><legend>Modes</legend>
         {% for cle, nom in (("alternance", "Alternance"), ("job", "Job"), ("stage", "Stage")) %}
@@ -28,77 +29,77 @@
     <pre class="campagne__journal" data-campagne-avancement hidden tabindex="0" aria-label="Avancement de la recherche" aria-live="polite"></pre>
     <p class="carte-verif__aide" data-campagne-derniere hidden></p>
     <ul class="campagne__bilan" data-campagne-resultat></ul>
+    <details class="replie" data-etapes-replie>
+      <summary>Étape par étape</summary>
+      <ol class="etapes replie__corps" data-pipe>
+        <li class="etape" data-step="fetch">
+          <p class="etape__num">Étape 1 <span class="etape__badge" data-step-badge>En cours…</span></p>
+          <h3 class="etape__titre">Trouver des entreprises</h3>
+          <p class="etape__etat" data-sp-etat="fetch">—</p>
+          {% if "lba" in sources|default(["lba"]) %}
+          <p class="etape__aide">Dans tes domaines en Île-de-France : Sirene et La Bonne Alternance (entreprises qui recrutent beaucoup d'alternants).</p>
+          {% else %}
+          <p class="etape__aide">Dans tes domaines ou secteurs en Île-de-France, d'après le répertoire Sirene de l'INSEE.</p>
+          {% endif %}
+          <p class="etape__msg" data-step-msg aria-live="polite"></p>
+          <div class="pipe__progress" data-step-progress>
+            <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>
+            <span class="pipe__progress-pct" data-step-progress-pct></span>
+          </div>
+          <div class="etape__actions">
+            <button type="button" class="btn" data-action="fetch" data-sp-bouton="fetch">Trouver des entreprises</button>
+            <button type="button" class="btn btn--ghost pipe__stop" data-stop>Arrêter</button>
+          </div>
+        </li>
+        <li class="etape" data-step="scraper">
+          <p class="etape__num">Étape 2 <span class="etape__badge" data-step-badge>En cours…</span></p>
+          <h3 class="etape__titre">Trouver leurs emails</h3>
+          <p class="etape__etat" data-sp-etat="scraper">—</p>
+          <p class="etape__aide">Le Chasseur cherche le site de chaque entreprise et y lit les adresses de contact.</p>
+          <p class="etape__msg" data-step-msg aria-live="polite"></p>
+          <div class="pipe__progress" data-step-progress>
+            <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>
+            <span class="pipe__progress-pct" data-step-progress-pct></span>
+          </div>
+          <div class="etape__actions">
+            <button type="button" class="btn" data-action="scraper">Chercher les emails</button>
+            <button type="button" class="btn btn--ghost pipe__stop" data-stop>Arrêter</button>
+          </div>
+        </li>
+      </ol>
+    </details>
   </section>
 
-  <!-- Trois étapes : trouver, chercher les emails, envoyer -->
-  <ol class="etapes" data-pipe>
-    <li class="etape" data-step="fetch">
-      <p class="etape__num">Étape 1 <span class="etape__badge" data-step-badge>En cours…</span></p>
-      <h2 class="etape__titre">Trouver des entreprises</h2>
-      <p class="etape__etat" data-sp-etat="fetch">—</p>
-      {% if "lba" in sources|default(["lba"]) %}
-      <p class="etape__aide">Dans tes domaines en Île-de-France : Sirene et La Bonne Alternance (entreprises qui recrutent beaucoup d'alternants).</p>
-      {% else %}
-      <p class="etape__aide">Dans tes domaines ou secteurs en Île-de-France, d'après le répertoire Sirene de l'INSEE.</p>
-      {% endif %}
-      <p class="etape__msg" data-step-msg aria-live="polite"></p>
-      <div class="pipe__progress" data-step-progress>
-        <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>
-        <span class="pipe__progress-pct" data-step-progress-pct></span>
+  <section class="etape etape--envoi" data-step="envoyer" aria-labelledby="envoi-titre">
+    <h2 class="etape__titre" id="envoi-titre">Envoyer ta candidature <span class="etape__badge" data-step-badge>En cours…</span></h2>
+    <p class="etape__etat" data-sp-etat="envoyer">—</p>
+    <div class="prog-jour" data-prog-jour hidden>
+      <p class="prog-jour__texte" data-prog-jour-texte></p>
+      <!-- Relances (D280) : jamais cochées d'avance, 10 par jour au plus, une par entreprise, jamais après une réponse -->
+      <div class="prog-jour__relances" data-prog-relances hidden>
+        <p class="prog-jour__texte">Relances à cocher pour qu'elles partent avec la liste (<span data-prog-relances-max></span> au plus aujourd'hui, comptées dans le plafond) :</p>
+        <ul data-prog-relances-liste></ul>
       </div>
       <div class="etape__actions">
-        <button type="button" class="btn" data-action="fetch" data-sp-bouton="fetch">Trouver des entreprises</button>
-        <button type="button" class="btn btn--ghost pipe__stop" data-stop>Arrêter</button>
+        <button type="button" class="btn btn--primary" data-prog-valider hidden>Valider la liste du jour</button>
+        <button type="button" class="btn btn--ghost" data-prog-annuler hidden>Ne rien envoyer aujourd'hui</button>
       </div>
-    </li>
-    <li class="etape" data-step="scraper">
-      <p class="etape__num">Étape 2 <span class="etape__badge" data-step-badge>En cours…</span></p>
-      <h2 class="etape__titre">Trouver leurs emails</h2>
-      <p class="etape__etat" data-sp-etat="scraper">—</p>
-      <p class="etape__aide">Le Chasseur cherche le site de chaque entreprise et y lit les adresses de contact.</p>
-      <p class="etape__msg" data-step-msg aria-live="polite"></p>
-      <div class="pipe__progress" data-step-progress>
-        <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>
-        <span class="pipe__progress-pct" data-step-progress-pct></span>
-      </div>
-      <div class="etape__actions">
-        <button type="button" class="btn" data-action="scraper">Chercher les emails</button>
-        <button type="button" class="btn btn--ghost pipe__stop" data-stop>Arrêter</button>
-      </div>
-    </li>
-    <li class="etape" data-step="envoyer">
-      <p class="etape__num">Étape 3 <span class="etape__badge" data-step-badge>En cours…</span></p>
-      <h2 class="etape__titre">Envoyer ta candidature</h2>
-      <p class="etape__etat" data-sp-etat="envoyer">—</p>
-      <p class="etape__aide">Coche les entreprises dans « Prêtes à envoyer ». Le mail part depuis ton compte d'envoi (Paramètres), avec ta lettre et tes pièces jointes.</p>
-      <div class="prog-jour" data-prog-jour hidden>
-        <p class="prog-jour__texte" data-prog-jour-texte></p>
-        <!-- Relances (D280) : jamais cochées d'avance, 10 par jour au plus, une par entreprise, jamais après une réponse -->
-        <div class="prog-jour__relances" data-prog-relances hidden>
-          <p class="prog-jour__texte">Relances à cocher pour qu'elles partent avec la liste (<span data-prog-relances-max></span> au plus aujourd'hui, comptées dans le plafond) :</p>
-          <ul data-prog-relances-liste></ul>
-        </div>
-        <div class="etape__actions">
-          <button type="button" class="btn btn--primary" data-prog-valider hidden>Valider la liste du jour</button>
-          <button type="button" class="btn btn--ghost" data-prog-annuler hidden>Ne rien envoyer aujourd'hui</button>
-        </div>
-      </div>
-      <div class="incertains" data-incertains hidden>
-        <p class="incertains__titre">Mails qui ont pu partir pendant une coupure</p>
-        <p class="incertains__aide">Ils sont cherchés tout seuls dans tes messages envoyés : retrouvés, ils sont notés envoyés ; absents, ils repartent. Tu peux aussi trancher.</p>
-        <ul class="incertains__liste" data-incertains-liste></ul>
-      </div>
-      <p class="etape__msg" data-step-msg aria-live="polite"></p>
-      <div class="pipe__progress" data-step-progress>
-        <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>
-        <span class="pipe__progress-pct" data-step-progress-pct></span>
-      </div>
-      <div class="etape__actions">
-        <button type="button" class="btn btn--primary" data-action="envoyer" data-sp-bouton="envoyer">Envoyer la sélection</button>
-        <button type="button" class="btn btn--ghost pipe__stop" data-stop>Arrêter</button>
-      </div>
-    </li>
-  </ol>
+    </div>
+    <div class="incertains" data-incertains hidden>
+      <p class="incertains__titre">Mails qui ont pu partir pendant une coupure</p>
+      <p class="incertains__aide">Ils sont cherchés tout seuls dans tes messages envoyés : retrouvés, ils sont notés envoyés ; absents, ils repartent. Tu peux aussi trancher.</p>
+      <ul class="incertains__liste" data-incertains-liste></ul>
+    </div>
+    <p class="etape__msg" data-step-msg aria-live="polite"></p>
+    <div class="pipe__progress" data-step-progress>
+      <div class="pipe__progress-track"><div class="pipe__progress-bar" data-step-progress-bar></div></div>
+      <span class="pipe__progress-pct" data-step-progress-pct></span>
+    </div>
+    <div class="etape__actions">
+      <button type="button" class="btn btn--primary" data-action="envoyer" data-sp-bouton="envoyer">Envoyer la sélection</button>
+      <button type="button" class="btn btn--ghost pipe__stop" data-stop>Arrêter</button>
+    </div>
+  </section>
 
   <!-- Les entreprises, rangées par moyen de contact -->
   <section class="ent-liste" aria-label="Entreprises">
@@ -108,10 +109,12 @@
       <button type="button" class="onglet" data-filter="lba" aria-pressed="false">Via La Bonne Alternance · <span data-sp-nombre="lba">0</span></button>
       <button type="button" class="onglet" data-filter="carrieres" aria-pressed="false">Sur leur site carrières · <span data-sp-nombre="carrieres">0</span></button>
       <button type="button" class="onglet" data-filter="aucun" aria-pressed="false">Sans contact · <span data-sp-nombre="aucun">0</span></button>
-      <button type="button" class="onglet" data-filter="faites" aria-pressed="false">Déjà contactées · <span data-sp-nombre="faites">0</span></button>
     </div>
-    <div class="ent-liste__barre">
-      <p class="ent-liste__aide" data-sp-aide></p>
+    <a class="ent-liste__contactees" href="#candidatures"><span data-sp-nombre="faites">0</span> déjà contactées : voir dans Candidatures</a>
+    <p class="ent-liste__aide" data-sp-aide></p>
+    <details class="replie ent-liste__filtres">
+      <summary>Filtrer et trier</summary>
+      <div class="ent-liste__barre replie__corps">
       <label class="filtre filtre--ligne" data-sp-origine><span>Origine</span>
         <select class="filtre-menu" data-sp-source>
           <option value="all">Toutes</option>
@@ -148,7 +151,8 @@
           <option value="proches">Plus proches</option>
           <option value="trajet">Trajet le plus court</option>
         </select></label>
-    </div>
+      </div>
+    </details>
     <!-- Onglet « Prêtes » : sélection de ce qui part (D266) -->
     <div class="selection" data-selection hidden>
       <button type="button" class="btn btn--sm" data-tout-cocher>Tout cocher</button>
@@ -170,7 +174,7 @@
   </section>
 
   <!-- Chiffres : taux d'envoi (ancien pied de la barre latérale, D143) et répartition par source -->
-  <details class="ent-chiffres" data-par-source>
+  <details class="ent-chiffres replie" data-par-source>
     <summary>Tes chiffres</summary>
     <p class="sp-taux">
       <span><span data-sp="raw">0</span> entreprises</span> ·

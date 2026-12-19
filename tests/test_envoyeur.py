@@ -113,7 +113,7 @@ def test_refus_sans_cle_de_chiffrement(a_et_b, smtp_simule, monkeypatch, pipelin
     entreprises(id_a, 1)
     monkeypatch.delenv("CLE_CHIFFREMENT")
     r = client_a.post("/api/spontanees/envoyer", json={"limite": 1})
-    assert r.status_code == 503 and "CLE_CHIFFREMENT" in r.json()["erreur"]
+    assert r.status_code == 503 and "pas encore réglé" in r.json()["erreur"]
     assert pipelines_neufs.etat("spontanees", id_a)["en_cours"] is False
     with pytest.raises(envoyeur.ChiffrementIndisponible):
         envoyeur.main(id_a, limite=1)

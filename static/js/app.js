@@ -338,6 +338,7 @@ function brancher() {
   document.addEventListener("candidatures:maj", () => Candidatures.charger());
   // « Annuler la candidature » depuis le tableau : l'offre revient dans la page Offres
   document.addEventListener("offres:maj", () => Offres.charger());
+  document.addEventListener("spontanees:maj", () => Spontanees.charger());
   Candidatures.onOuvrir(id => Lettre.ouvrir(Offres.data().find(o => o.id === id), "candidatures"));
 }
 

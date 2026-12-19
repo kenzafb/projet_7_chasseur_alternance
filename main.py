@@ -107,8 +107,10 @@ def erreur_utilisateur(request: Request, exc: ErreurUtilisateur):
 @app.exception_handler(ChiffrementIndisponible)
 def chiffrement_indisponible(request: Request, exc: ChiffrementIndisponible):
     """CLE_CHIFFREMENT absente ou invalide : l'app tourne, mais configuration
-    et envoi de mails sont désactivés (503, message lisible)."""
-    return JSONResponse({"erreur": str(exc)}, status_code=503)
+    et envoi de mails sont désactivés (503). Message sans nom de variable
+    (D286) : la cause technique est dite à l'administratrice dans Paramètres."""
+    from shared.messages_serveur import ENVOI_INDISPONIBLE
+    return JSONResponse({"erreur": ENVOI_INDISPONIBLE}, status_code=503)
 
 
 # Pages de l'interface : l'IA tenue par un autre processus (recherche de la

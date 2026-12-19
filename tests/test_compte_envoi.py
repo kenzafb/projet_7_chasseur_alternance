@@ -68,7 +68,7 @@ def test_sans_cle_valide_l_app_tourne_mais_les_mails_sont_desactives(ada, monkey
                        ("/api/compte_envoi/mail_test", None)]:
         r = client.post(url, json=corps or {})
         assert r.status_code == 503, url
-        assert "CLE_CHIFFREMENT" in r.json()["erreur"]
+        assert "pas encore réglé" in r.json()["erreur"] and "CLE_" not in r.json()["erreur"]   # D286
         if cle:
             assert cle not in r.text
     assert client.post("/api/compte_envoi/supprimer").status_code == 200

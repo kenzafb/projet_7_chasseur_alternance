@@ -254,6 +254,7 @@ export const api = {
   // Spontanées
   postuleLba:      (id, date) => post("/api/spontanees/postule_lba", { id, date }),
   postule:         (id, date, lien) => post("/api/spontanees/postule", { id, date, lien }),
+  nonContactees:   () => get("/api/spontanees/non_contactees"),
   // Suivi unique des candidatures (offres postulées et spontanées, D107)
   suivi:         ()           => get("/api/suivi"),
   accueil:       ()           => get("/api/accueil"),
