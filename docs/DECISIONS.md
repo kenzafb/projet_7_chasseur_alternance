@@ -1942,6 +1942,15 @@ Reporté : une seule offre postulée, ce qui ne justifie ni migration ni nouvell
 - **Risques** : homonymes, alertes qui ressemblent à des réponses, mail personnel d'une personne de l'entreprise, intitulés génériques, offres anonymes, même employeur en spontanée et sur offre.
 - **Migration probable** : `reponses.candidature_id` (facultative, indexée), et la même possibilité pour les propositions à rattacher.
 
+## D285 : nom de l'entreprise montré et écrit (en attente de validation)
+
+L'application montrait WEBALLWIN pour CONTENT SQUARE : le nom commercial vient de Sirene (enseigne ou dénomination usuelle), qui ne date pas ces noms et en garde d'anciens.
+- **Où part le nom** : ni dans les mails de candidature spontanée (objet et trame viennent du profil, sans balise d'entreprise), ni dans les pièces jointes (fichiers fixes) ; les lettres PDF ne servent qu'aux offres, avec le nom donné par l'offre. Il part dans les **relances** : l'IA rédige le brouillon avec le nom de l'entreprise.
+- **Règle** (`spontanees/noms_entreprise.nom_retenu`) : la marque du site vérifié (parmi les noms connus, celui qui s'accorde avec le domaine du site vérifié, ou le nom lu dans son titre ; à accord égal le plus court, jamais une forme juridique ajoutée), sinon l'enseigne actuelle, sinon la raison sociale. Un ancien nom n'est reconnu que s'il est contredit par le site vérifié : sans site vérifié, l'enseigne Sirene reste.
+- **Relances** : rédigées avec le nom retenu ; un brouillon pas encore parti qui cite un nom écarté n'est jamais proposé à l'envoi et se rédige à nouveau au prochain passage (comme un brouillon rédigé avant leur réponse, D283).
+- **Mesure** (copie de la base, 19/12) : 61 entreprises prêtes, 10 avec un nom montré différent de la raison sociale, 6 dont le nom changerait ; 13 entreprises déjà contactées changeraient ; 2 relances rédigées citent un nom écarté (HOSPITALIS, WEBALLWIN). `scripts/comparer_noms.py` (lecture seule) refait la mesure.
+- **Après validation** : le même nom dans l'affichage (listes, suivi, notifications), à la place du nom commercial.
+
 ## D286 : revue de cinq écrans, téléphone d'abord (branche interface)
 
 Mêmes composants que la page Candidatures : un bloc replié (`details.replie`,

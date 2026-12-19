@@ -93,3 +93,82 @@ def completer(entreprise: dict) -> list[str]:
         if fiche["siege"].get("code_postal"):
             entreprise["adresse_siege"] = fiche["siege"]      # preuve par l'adresse (D173)
     return entreprise.get("autres_noms") or []
+
+
+# ─── Nom à montrer et à écrire (D285) ─────────────────────────────────────────
+# Formes juridiques et mots vides retirés pour comparer un nom à un domaine
+_VIDES = {"SA", "SAS", "SASU", "SARL", "EURL", "SNC", "SCOP", "SE", "GIE", "ET", "DE", "DU", "DES", "LA", "LE",
+          "LES", "L", "D", "GROUPE", "GROUP", "FRANCE"}
+
+
+def _plat(texte: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode().upper()
+    return re.sub(r"[^A-Z0-9]+", " ", t).strip()
+
+
+def _compact(nom: str) -> str:
+    return "".join(m for m in _plat(nom).split() if m not in _VIDES)
+
+
+def _libelle_domaine(domaine: str) -> str:
+    hote = re.sub(r"^(www\d?|fr|en)\.", "", (domaine or "").lower().split("://")[-1].split("/")[0])
+    parties = hote.split(".")
+    return _compact(parties[-2] if len(parties) >= 2 else parties[0])
+
+
+def _accord(nom: str, libelle: str) -> int:
+    """Accord d'un nom avec le libellé du domaine : 3 identique, 2 le nom
+    commence par le libellé, 1 le libellé commence par le nom, 0 sinon."""
+    c = _compact(nom)
+    if len(c) < 3 or len(libelle) < 3:
+        return 0
+    if c == libelle:
+        return 3
+    if c.startswith(libelle):
+        return 2
+    return 1 if libelle.startswith(c) else 0
+
+
+def _champs(entreprise) -> tuple[str, dict, list]:
+    if isinstance(entreprise, dict):
+        extra = entreprise.get("_extra") or entreprise.get("extra") or {}
+        return entreprise.get("nom_commercial") or "", extra, entreprise.get("sources") or []
+    return entreprise.nom_commercial or "", entreprise.extra or {}, entreprise.sources or []
+
+
+def raison_sociale(entreprise) -> str:
+    """Raison sociale actuelle (dénomination de l'unité légale) si connue."""
+    _, extra, _ = _champs(entreprise)
+    return (extra.get("denomination") or extra.get("nom") or "").strip()
+
+
+def nom_retenu(entreprise) -> tuple[str, str]:
+    """(nom, d'où il vient) : le nom à montrer et à écrire dans un mail (D285).
+    1. la marque du site vérifié : parmi les noms connus (raison sociale,
+       enseigne, dénominations usuelles, sigle), celui qui s'accorde avec le
+       domaine du site vérifié (contentsquare.com : CONTENT SQUARE, jamais
+       WEBALLWIN), ou qui reprend le nom lu dans son titre ;
+    2. sinon l'enseigne actuelle (nom commercial de l'établissement) ;
+    3. sinon la raison sociale.
+    Sirene ne date pas les dénominations usuelles : un ancien nom n'est
+    reconnu que s'il est contredit par le site vérifié."""
+    commercial, extra, _ = _champs(entreprise)
+    sociale = raison_sociale(entreprise)
+    connus = list(dict.fromkeys(n.strip() for n in (sociale, commercial, *(extra.get("autres_noms") or []))
+                                if n and n.strip()))
+    site = extra.get("site_verifie") or {}
+    if site.get("verifie") and connus:
+        libelle = _libelle_domaine(site.get("domaine") or site.get("url") or "")
+        # À accord égal, le plus court (BULL plutôt que BULL SAS), puis l'ordre : raison sociale, enseigne
+        notes = [(_accord(n, libelle), -len(_plat(n)), -i, n) for i, n in enumerate(connus)]
+        meilleur = max(notes)
+        if meilleur[0]:
+            return meilleur[3], "site"
+        lu = _compact(" ".join(re.findall(r"«\s*([^»]+?)\s*»", site.get("detail") or "")))
+        for n in connus:
+            if lu and len(_compact(n)) >= 3 and (_compact(n) in lu or lu in _compact(n)):
+                return n, "site"
+    if commercial.strip():
+        return commercial.strip(), "enseigne"
+    return (sociale or "?"), "raison_sociale"

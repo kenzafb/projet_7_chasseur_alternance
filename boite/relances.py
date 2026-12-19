@@ -31,6 +31,7 @@ from database.models import Entreprise, EntrepriseMode, EtatAdresse, Envoi, Hist
 from boite import regle_relance as regle
 from shared import config
 from shared.erreurs import ErreurUtilisateur
+from spontanees.noms_entreprise import nom_retenu
 
 STATUTS_RELANCABLES = regle.STATUTS_RELANCABLES
 PROPOSEE, ENVOYEE, IGNOREE = "proposee", "envoyee", "ignoree"
@@ -71,6 +72,31 @@ def cas_de(db, user_id: int, e: Entreprise, m: EntrepriseMode, invalides: set[st
     return regle.calculer(m.statut_suivi or "envoye", reponses, invalide, _jour_local)
 
 
+REDIGE_AVANT = "brouillon rédigé avant leur réponse"
+NOM_ECARTE = "brouillon avec un nom écarté"
+A_REDIGER = (REDIGE_AVANT, NOM_ECARTE)
+
+
+def nom_ecarte_cite(e: Entreprise | None, brouillon: str) -> str:
+    """Nom connu de l'entreprise, écarté par la règle D285 (ancien nom,
+    enseigne contredite par le site vérifié), que le brouillon cite ; "" sinon.
+    Une forme plus longue ou plus courte du nom retenu n'est pas écartée
+    (KONICA MINOLTA BUSINESS SOLUTIONS FRANCE pour KONICA MINOLTA)."""
+    from spontanees.noms_entreprise import _champs, _compact, _plat, nom_retenu, raison_sociale
+    if e is None or not (brouillon or "").strip():
+        return ""
+    retenu = _compact(nom_retenu(e)[0])
+    commercial, extra, _ = _champs(e)
+    texte = f" {_plat(brouillon)} "
+    for n in dict.fromkeys(x.strip() for x in (commercial, raison_sociale(e), *(extra.get("autres_noms") or [])) if x):
+        c = _compact(n)
+        if len(c) < 3 or c in retenu or retenu in c:
+            continue
+        if f" {_plat(n)} " in texte:
+            return n
+    return ""
+
+
 def motif(db, user_id: int, e: Entreprise, m: EntrepriseMode, aujourd_hui, jours: int | None = None,
           rel: Relance | None = None, c: regle.Cas | None = None) -> str:
     """"" si la candidature est à relancer aujourd'hui, sinon pourquoi.
@@ -89,7 +115,9 @@ def motif(db, user_id: int, e: Entreprise, m: EntrepriseMode, aujourd_hui, jours
     if quand > aujourd_hui:
         return "pas encore le moment"
     if rel is not None and c.recu is not None and depuis_base(rel.propose_le) < depuis_base(c.recu):
-        return "brouillon rédigé avant leur réponse"
+        return REDIGE_AVANT
+    if rel is not None and nom_ecarte_cite(e, rel.brouillon):
+        return NOM_ECARTE          # ancien nom dans le brouillon : rédigé à nouveau avant l'envoi (D285)
     return ""
 
 
@@ -116,7 +144,7 @@ def eligibles(user_id: int, maintenant: datetime | None = None, jours: int | Non
                 continue
             c = cas_de(db, user_id, e, m, invalides)
             raison = motif(db, user_id, e, m, aujourd_hui, jours, rel, c)
-            if rel is not None and raison != "brouillon rédigé avant leur réponse":
+            if rel is not None and raison not in A_REDIGER:
                 continue          # déjà proposée, toujours valable (ou plus relançable : a_programmer l'écarte)
             if rel is None and raison:
                 continue
@@ -124,7 +152,7 @@ def eligibles(user_id: int, maintenant: datetime | None = None, jours: int | Non
             envoi = (db.query(Envoi).filter_by(user_id=user_id, entreprise_id=e.id, mode=m.mode)
                        .order_by(Envoi.envoye_le.desc()).first())
             vues.add(e.id)
-            out.append({"entreprise_id": e.id, "mode": m.mode, "nom": (e.nom_commercial or "?")[:80],
+            out.append({"entreprise_id": e.id, "mode": m.mode, "nom": nom_retenu(e)[0][:80],
                         "destinataire": dest, "envoye_le": depuis_base(m.mail_envoye_le),
                         "message_id": envoi.message_id if envoi else "", "cas": c.cas,
                         "reponse_le": c.reponse_le, "extrait": c.extrait, "periode": c.periode,
@@ -262,7 +290,7 @@ def proposer(user_id: int, maintenant: datetime | None = None, avec_ia: bool = T
             if existante is not None:
                 if existante.id != c["relance_id"] or existante.etat != PROPOSEE:
                     continue   # proposée entre-temps
-                # rédigée avant leur réponse : rédigée à nouveau pour le nouveau cas (D283)
+                # rédigée avant leur réponse (D283) ou avec un nom écarté (D285) : rédigée à nouveau
                 existante.mode, existante.destinataire = c["mode"], c["destinataire"]
                 existante.objet = objet_relance(profil, c["mode"])[:300]
                 existante.brouillon, existante.brouillon_note = b["brouillon"], b["note"]
