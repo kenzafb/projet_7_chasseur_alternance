@@ -304,7 +304,6 @@
 
 /* ── Page Paramètres (D122) ──────────────────────────────────────────────── */
 
-.parametres-actuel { font-size: 13.5px; margin: 0 0 12px; }
 .parametres-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 /* Taux d'envoi des entreprises à contacter (ancien pied de barre latérale, D143) */
@@ -631,6 +630,15 @@ details[open] > summary.suivi-groupe__titre::after, .suivi-plus[open] > summary:
 .parametres-avance > summary { color: var(--texte); }
 .parametres-avance > summary .parametres-groupe__titre { display: inline; }
 .parametres-avance > .replie__corps { gap: 16px; }
+/* Email et mot de passe en une ligne chacun (D287) */
+.parametres-lignes { padding: 4px 20px; }
+.parametres-ligne { padding: 12px 0; }
+.parametres-ligne + .parametres-ligne { border-top: 1px solid var(--fond-neutre); }
+details.replie.parametres-ligne > summary { width: auto; gap: 12px; font-size: 15px; }
+.parametres-ligne__nom { font-weight: 700; color: var(--texte); }
+.parametres-ligne__valeur { flex: 1; min-width: 0; text-align: right; font-weight: 400; color: var(--texte-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parametres-ligne > .replie__corps { gap: 12px; padding-top: 12px; }
 
 /* ════════════ Replié : même flèche que Candidatures (D286) ════════════ */
 details.replie > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 44px;
