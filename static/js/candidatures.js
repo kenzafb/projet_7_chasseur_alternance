@@ -138,7 +138,7 @@ function agir(a) {
   return `<div class="suivi-detail__agir">
     ${a.justification ? `<h3 class="suivi-detail__h">Ce qu'ils ont dit</h3><blockquote class="suivi-citation">${esc(a.justification)}</blockquote>` : ""}
     <p class="suivi-detail__phrase">${esc(phrase)}</p>
-    <p class="suivi-detail__boutons">${site ? boutonSite(site, `Ouvrir ${site.domaine}`, "btn btn--primary") : ""}
+    <p class="suivi-detail__boutons">${site ? boutonSite(site, "Ouvrir le site", "btn btn--primary") : ""}
       ${boutonsGmail(a.gmail, { principal: !site })}</p>
     <p class="suivi__aide">Une fois fait, l'action se ferme toute seule au prochain relevé de la boîte.</p>
   </div>`;
