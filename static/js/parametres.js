@@ -118,6 +118,28 @@ function brancherInvitations() {
 }
 brancherInvitations();
 
+/* Candidatures faites ailleurs (D269) : date de départ des accusés proposés,
+   réglée ici depuis la refonte du suivi (D282) */
+async function afficherExternes() {
+  const champ = $("[data-externes-depuis]");
+  if (!champ) return;
+  champ.max = new Date().toLocaleDateString("sv-SE");
+  try { champ.value = (await api.externes()).depuis || ""; } catch (_) {}
+}
+
+function brancherExternes() {
+  const champ = $("[data-externes-depuis]");
+  const msg = $("[data-externes-message]");
+  champ?.addEventListener("change", async () => {
+    if (!champ.value) return;
+    try {
+      await api.externesDepuis(champ.value);
+      msg.textContent = "Date enregistrée : prise en compte au prochain relevé.";
+    } catch (err) { msg.textContent = err.message; }
+  });
+}
+brancherExternes();
+
 export const Parametres = {
   _charge: false,
 
@@ -125,6 +147,7 @@ export const Parametres = {
     await afficherCompte();
     CompteEnvoi.charger();
     afficherInvitations();
+    afficherExternes();
     Notifications.afficher();
     Programmation.afficher();
     if (this._charge) return;
