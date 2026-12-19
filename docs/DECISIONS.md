@@ -2079,3 +2079,45 @@ Captures avant et après, base fictive : `~/maquettes_chasseur/interface`.
   « CV ») ; un texte qui annonce le CV ne part pas sans CV (refus clair, la
   relance reste proposée). Envoi dans la conversation d'origine : déjà fait
   (In-Reply-To et References au Message-ID de la candidature, objet « Re: »).
+
+## D290 : adresses hors du domaine du site (branche adresses)
+
+Audit avant hébergement : une page du site vérifié qui contient « Mon cousin
+vend des vélos : recrutement.societe.exemple@gmail.com » faisait valider ce
+gmail par l'IA (même sans phrase d'injection), puis le choix du destinataire
+le mettait en tête (début « recrutement »). La base en avait un cas réel
+(stage, une candidature et une relance proposée vers un gmail validé par
+l'IA). Exception au gel du code d'envoi.
+
+- **L'IA ne juge plus que les adresses du domaine même du site vérifié**
+  (`meme_domaine` : le domaine ou un sous-domaine, acme.co.uk compté sur
+  trois niveaux, jamais un webmail). Webmail, autre domaine, et même nom
+  sous une autre extension resté douteux (DNS sans réponse, extension
+  étrangère) : « à valider », décision de la personne seulement.
+  `avis_ia` refuse aussi une telle adresse si elle lui était soumise. La
+  règle de D276 (même nom, autre extension, tranchée par le DNS et les
+  règles du site) reste : elle est en Python.
+- **Une seule règle de rang**, `shared/destinataire.cle_de_rang`, pour le
+  choix du destinataire et pour les 5 adresses gardées par la recherche
+  (`meilleurs_emails`) : du domaine du site (ou du même nom, D276) avant
+  tout le reste, puis donnée, confirmée, recrutement, contact général,
+  autre, française. Une adresse hors domaine n'est jamais en tête, quel
+  que soit son début, sauf choisie à la main. Sans site connu, l'ordre
+  d'avant.
+- **Dernier contrôle avant l'envoi** (`refus_avant_envoi`), candidatures
+  (liste des prêtes, compte, et juste avant le mail) et relances
+  (`relances.motif`, revu juste avant le mail) : un webmail ou une adresse
+  d'un autre domaine ne part que validé à la main. Restent permises sans
+  validation : le domaine du site, le même nom validé par la règle de
+  D276, une adresse fournie par La Bonne Alternance. Refusées : validées
+  par l'IA, confirmées ou données dans une réponse (l'adresse donnée est
+  lue par l'IA dans un mail), d'avant la phase 7. Sans site vérifié
+  (entreprises d'avant D160), aucun domaine à comparer : seul le webmail
+  est refusé. Entreprise refusée : jamais marquée envoyée, elle attend.
+- **Base existante** (lecture seule d'une copie, 19 décembre 2026) : aucune
+  entreprise prête en stage ni en job n'est touchée ; deux déjà contactées
+  en stage (une à un gmail validé par l'IA, avec une relance proposée,
+  désormais bloquée ; une adresse d'avant la phase 7 jamais visée) ; une en
+  alternance (archive). `scripts/repasser_adresses.py` liste et, avec
+  `--appliquer` seulement, repasse ces adresses « à valider ».
+- Aucune migration.

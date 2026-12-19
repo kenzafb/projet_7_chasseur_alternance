@@ -564,14 +564,14 @@ def urls_recherche(entreprise, echeance=None):
 # ─── Lecture du site vérifié ──────────────────────────────────────────────────
 
 def meilleurs_emails(emails, domaine=None):
-    """Emails valides et utiles au recrutement, les 5 meilleurs : ceux du
-    domaine du site d'abord, puis par préfixe (recrutement, contact...)."""
+    """Emails valides et utiles au recrutement, les 5 meilleurs, dans l'ordre
+    du choix du destinataire (shared/destinataire.cle_de_rang, D290) : ceux
+    du domaine du site d'abord, puis recrutement, contact général, autre."""
+    from shared.destinataire import cle_de_rang
     valides = [e for e in emails if est_email_valide(e)]
     # FIX 10 — exclure les emails scorés à 0 (inutiles pour le recrutement)
-    valides = [e for e in valides if scorer_email(e) > 0]
-    parent = domaine_parent(domaine) if domaine else None
-    return sorted(dict.fromkeys(valides),
-                  key=lambda e: (domaine_parent(e.split("@")[-1]) == parent, scorer_email(e)), reverse=True)[:5]
+    valides = list(dict.fromkeys(e for e in valides if scorer_email(e) > 0))
+    return sorted(valides, key=lambda e: (*cle_de_rang(e, domaine), valides.index(e)))[:5]
 
 
 ORDRE_PAGES = ("contact", "recrutement", "mentions", "a_propos")

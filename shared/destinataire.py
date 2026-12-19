@@ -10,7 +10,10 @@ adresses validées (shared/validation_emails.emails_valides), sans IA :
 
 Une adresse « donnée » par l'entreprise dans une réponse (D236) passe
 avant tout le reste, puis une adresse « confirmée » (elle a reçu une
-réponse humaine, D232), puis les rangs. Dans un rang, une adresse française (mot « fr », « france » ou « paris »
+réponse humaine, D232), puis les rangs. Une adresse hors du domaine du site
+vérifié (webmail compris, D290) passe toujours après celles du domaine,
+quel que soit son début : une seule règle de rang, cle_de_rang, partagée
+avec la recherche d'adresses (spontanees/recherche_emails.py). Dans un rang, une adresse française (mot « fr », « france » ou « paris »
 dans la partie avant @, ou domaine en .fr) d'abord, puis l'ordre trouvé.
 Une variante d'un autre pays, d'une autre région ou d'une autre langue
 (« contact-uk@ », « jobs.zambia@ », « careersanz@ », « kontakt@ »,
@@ -26,7 +29,7 @@ Listes : sections [destinataire_recrutement], [destinataire_generique] et
 
 import re
 
-from shared.validation_emails import _mots, contient_mot, regles
+from shared.validation_emails import _mots, contient_mot, du_site, regles
 
 RECRUTEMENT, GENERIQUE, AUTRE, MAIN, CONFIRMEE, DONNEE = ("recrutement", "generique", "autre", "manuel",
                                                       "confirmee", "donnee")
@@ -108,19 +111,33 @@ def donnees_de(extra: dict | None) -> set[str]:
     return {a.lower() for a, v in ((extra or {}).get("validation_emails") or {}).items() if v == DONNEE}
 
 
-def choisir(valides, choisie: str | None = None, confirmees=(), donnees=()) -> dict:
+_ORDRE = {RECRUTEMENT: 0, GENERIQUE: 1, AUTRE: 2}
+
+
+def cle_de_rang(adresse: str, domaine_site: str | None = None, donnees=(), confirmees=()) -> tuple:
+    """Clé de tri des adresses d'une entreprise, la meilleure d'abord (D290) :
+    du domaine du site vérifié avant tout le reste (sans site connu, rien
+    n'est relégué), puis donnée dans une réponse, confirmée, rang
+    (recrutement, contact général, autre), française."""
+    a = (adresse or "").strip().lower()
+    hors = bool(domaine_site) and not du_site(a, domaine_site)
+    return hors, a not in donnees, a not in confirmees, _ORDRE[rang(a)], not francaise(a)
+
+
+def choisir(valides, choisie: str | None = None, confirmees=(), donnees=(), domaine_site: str | None = None) -> dict:
     """{"adresse", "rang", "raison", "secours" [adresses, dans l'ordre],
     "ecartees" [(adresse, raison)]} ; adresse None sans adresse validée.
     donnees : adresses données par l'entreprise dans une réponse, d'abord ;
-    confirmees : adresses qui ont reçu une réponse humaine, ensuite."""
+    confirmees : adresses qui ont reçu une réponse humaine, ensuite ;
+    domaine_site : site vérifié, une adresse hors de son domaine passe après
+    toutes les autres (D290)."""
     confirmees = {a.strip().lower() for a in confirmees or ()}
     donnees = {a.strip().lower() for a in donnees or ()}
     valides = list(dict.fromkeys(a.strip().lower() for a in valides or [] if a and a.strip()))
     # Jamais retenue, même seule (D261) ; le choix à la main reste possible
     ecartees = [(a, RAISON_ETRANGERE) for a in valides if etrangere(a) and a not in confirmees | donnees]
     candidates = [a for a in valides if a not in dict(ecartees)]
-    ordre = {RECRUTEMENT: 0, GENERIQUE: 1, AUTRE: 2}
-    classees = sorted(candidates, key=lambda a: (a not in donnees, a not in confirmees, ordre[rang(a)], not francaise(a),
+    classees = sorted(candidates, key=lambda a: (*cle_de_rang(a, domaine_site, donnees, confirmees),
                                                  candidates.index(a)))
     choisie = (choisie or "").strip().lower()
     if choisie and choisie in valides:

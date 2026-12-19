@@ -35,6 +35,7 @@ from database.models import Entreprise, EntrepriseMode, EtatAdresse, Envoi, Hist
 from boite import regle_relance as regle
 from shared import config
 from shared.erreurs import ErreurUtilisateur
+from shared.validation_emails import refus_avant_envoi
 from spontanees.noms_entreprise import nom_montre
 
 STATUTS_RELANCABLES = regle.STATUTS_RELANCABLES
@@ -76,6 +77,10 @@ def cas_de(db, user_id: int, e: Entreprise, m: EntrepriseMode, invalides: set[st
     return regle.calculer(m.statut_suivi or "envoye", reponses, invalide, _jour_local)
 
 
+RAISON_ADRESSE_A_LA_MAIN = ("adresse hors du domaine du site de l'entreprise, jamais validée à la main : "
+                            "relance à faire toi-même depuis Gmail si tu la juges sûre")
+
+
 def motif(db, user_id: int, e: Entreprise, m: EntrepriseMode, aujourd_hui, jours: int | None = None,
           rel: Relance | None = None, c: regle.Cas | None = None) -> str:
     """"" si la candidature est à relancer aujourd'hui, sinon pourquoi.
@@ -95,6 +100,12 @@ def motif(db, user_id: int, e: Entreprise, m: EntrepriseMode, aujourd_hui, jours
         return "pas encore le moment"
     if rel is not None and c.recu is not None and depuis_base(rel.propose_le) < depuis_base(c.recu):
         return "brouillon rédigé avant leur réponse"
+    # Dernier contrôle (D290), revu aussi juste avant le mail (envoyer) : un webmail ou une
+    # adresse hors du domaine du site vérifié ne reçoit une relance que validé à la main
+    dest = rel.destinataire if rel is not None else _destinataire(db, user_id, e, m, _invalides(db, user_id))
+    if dest and refus_avant_envoi(dest, {k: (e.extra or {}).get(k) for k in
+                                         ("validation_emails", "emails_lba", "site_verifie")}):
+        return RAISON_ADRESSE_A_LA_MAIN
     return ""
 
 

@@ -528,7 +528,9 @@ def _destinataire(e: Entreprise) -> dict:
     douteux = set(_douteux(e))
     from shared.validation_emails import mot_ecarte
     valides = [a for a in e.emails_trouves or [] if a not in douteux and not mot_ecarte(a)]
-    choix = choisir(valides, (e.extra or {}).get("destinataire_choisi"), confirmees_de(e.extra), donnees_de(e.extra))
+    from shared.validation_emails import site_verifie
+    choix = choisir(valides, (e.extra or {}).get("destinataire_choisi"), confirmees_de(e.extra), donnees_de(e.extra),
+                    domaine_site=site_verifie({"site_verifie": (e.extra or {}).get("site_verifie")}))
     return {"adresse": choix["adresse"] or "", "raison": choix["raison"], "manuel": choix["rang"] == "manuel",
             "secours": choix["secours"], "choix_possibles": [a.lower() for a in valides],
             "ecartees": [{"adresse": a, "raison": r} for a, r in choix["ecartees"]]}
