@@ -1,17 +1,32 @@
 """Faux web pour le scraper (phase 15) : pages par URL, robots.txt par site,
-redirections ; chaque demande est notée."""
+redirections (rendues comme un vrai serveur, suivies par
+shared/requete_sure.obtenir, D291) ; chaque demande est notée."""
 
-from types import SimpleNamespace
+import io
 
 import requests
 
 import spontanees.lecture_site as L
 
 
+class _Flux(io.BytesIO):
+    def read1(self, n=-1, decode_content=True):
+        return super().read1(n)
+
+
 class Reponse:
-    def __init__(self, statut=200, texte="", url="", type_="text/html; charset=utf-8"):
-        self.status_code, self.text, self.url = statut, texte, url
-        self.headers = {"content-type": type_}
+    def __init__(self, statut=200, texte="", url="", type_="text/html; charset=utf-8", location=""):
+        self.status_code, self.url = statut, url
+        self.headers = {"content-type": type_, **({"location": location} if location else {})}
+        self.raw = _Flux((texte or "").encode("utf-8"))
+        self._content = None
+
+    @property
+    def text(self):
+        return (self._content or b"").decode("utf-8")
+
+    def close(self):
+        pass
 
 
 class FauxWeb:
@@ -39,6 +54,8 @@ class FauxWeb:
             return Reponse(404, "introuvable", url)
         if isinstance(page, tuple) and page[0] == "redirection":
             cible = page[1]
+            if not allow_redirects:
+                return Reponse(302, "", url, location=cible)
             return Reponse(200, self.pages[cible.rstrip("/")], cible)
         if isinstance(page, tuple):
             return Reponse(page[0], page[1], url)
@@ -50,7 +67,7 @@ class FauxWeb:
 
 
 def brancher(monkeypatch, web: FauxWeb) -> FauxWeb:
-    monkeypatch.setattr(L, "requests", SimpleNamespace(get=web.get, RequestException=requests.RequestException))
+    monkeypatch.setattr(L, "_session_par_defaut", lambda: web)
     monkeypatch.setattr(L, "PAUSE_S", (0, 0))
     return web
 

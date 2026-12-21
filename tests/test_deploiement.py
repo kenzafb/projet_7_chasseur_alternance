@@ -34,3 +34,19 @@ def test_application_un_processus_sans_rechargement_sur_127():
 def test_planificateur_demarre_aussi_avec_la_session():
     u = _unite("chasseur-planificateur.service")
     assert u["WantedBy"] == ["default.target"] and u["MemoryMax"] == ["2G"]
+
+
+def test_fichiers_crees_pour_ce_compte_seul():
+    """D291 : base, journaux, sauvegardes et PDF créés en 600 (umask 077)."""
+    for nom in ("chasseur-app.service", "chasseur-planificateur.service"):
+        assert _unite(nom)["UMask"] == ["0077"], nom
+
+
+def test_apercu_de_lettre_sans_scripts():
+    """L'aperçu (srcdoc) reste dans un bac à sable : jamais allow-scripts
+    (allow-same-origin seul sert à mesurer sa hauteur, sans script possible)."""
+    import re
+    gabarit = (Path(config.BASE_DIR) / "templates" / "partials" / "lettre.html").read_text(encoding="utf-8")
+    (iframe,) = re.findall(r"<iframe[^>]*data-lettre-apercu[^>]*>", gabarit)
+    (bac,) = re.findall(r'sandbox="([^"]*)"', iframe)
+    assert set(bac.split()) <= {"allow-same-origin"}

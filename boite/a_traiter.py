@@ -30,6 +30,7 @@ def categorie_et_actions(r) -> tuple[str, list[str]]:
         categorie = "réponse automatique" if r.type == "automatique" else LIBELLES.get(r.categorie, "autre")
     quoi = []
     for a in _actions_restantes(r):
-        detail = a.get("valeur") or a_faire.DETAILS.get(a["type"], "")
+        detail = a.get("valeur") or (a_faire.SANS_BROUILLON if a_faire.sans_brouillon(a["type"], r.brouillon)
+                                     else a_faire.DETAILS.get(a["type"], ""))
         quoi.append(a_faire.TYPES[a["type"]] + (f" : {detail}" if detail else ""))
     return categorie, quoi

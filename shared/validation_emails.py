@@ -35,6 +35,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from shared.adresses_fictives import CERTAINE, fictive
 from shared.emails_exclus import email_exclu
 from shared.liens import est_preproduction
 
@@ -102,6 +103,9 @@ def mot_ecarte(email: str) -> bool:
 
 
 RAISON_NOMINATIVE = "adresse de forme prénom.nom : à valider à la main"
+# Adresses d'exemple (D291, shared/adresses_fictives.py)
+RAISON_FICTIVE = "adresse d'exemple (john.doe, votre.nom...)"
+RAISON_FICTIVE_DOUTE = "ressemble à une adresse d'exemple : à valider à la main"
 
 # Même nom que le site vérifié, autre extension (D276 : advens.com et
 # jobs@advens.fr) : l'adresse a été lue sur le site vérifié ; gardée si son
@@ -232,6 +236,8 @@ def classer(email: str, domaine_site: str | None, verifie: bool = False) -> tupl
     r = regles()
     if not local or not domaine or email_exclu(email):
         return ECARTE, "liste d'exclusion"
+    if (sorte := fictive(email)) == CERTAINE:       # même sur le domaine du site (D291)
+        return ECARTE, RAISON_FICTIVE
     if mal_formee(email):
         return ECARTE, "adresse mal formée"
     if est_preproduction(domaine):
@@ -240,6 +246,8 @@ def classer(email: str, domaine_site: str | None, verifie: bool = False) -> tupl
         return ECARTE, "adresse qui ne sert pas à candidater"
     if not domaine_site or not verifie:
         return ECARTE, "site de l'entreprise non vérifié"
+    if sorte:
+        return DOUTEUX, RAISON_FICTIVE_DOUTE
     if generique(domaine):
         return DOUTEUX, "messagerie grand public trouvée sur le site vérifié"
     if not meme_domaine(domaine, domaine_site):
@@ -277,6 +285,8 @@ def du_site(adresse: str, domaine_site: str | None) -> bool:
 
 RAISON_WEBMAIL_AVANT_ENVOI = "messagerie grand public"
 RAISON_HORS_DOMAINE_AVANT_ENVOI = "hors du domaine du site vérifié"
+RAISON_FICTIVE_AVANT_ENVOI = "adresse d'exemple"
+RAISON_FICTIVE_DOUTE_AVANT_ENVOI = "ressemble à une adresse d'exemple"
 
 
 def refus_avant_envoi(adresse: str, entreprise: dict) -> str | None:
@@ -287,21 +297,28 @@ def refus_avant_envoi(adresse: str, entreprise: dict) -> str | None:
     D276, ou une adresse fournie par La Bonne Alternance. Un webmail ou une
     adresse d'un autre domaine validés par l'IA, confirmés, donnés dans une
     réponse ou d'avant la phase 7 ne partent pas. Sans site vérifié (avant
-    D160), aucun domaine à comparer : seul le webmail est refusé.
+    D160), aucun domaine à comparer : seul le webmail est refusé. Une
+    adresse d'exemple (D291, shared/adresses_fictives.py) ne part jamais sans
+    validation à la main, ni dans le doute.
     entreprise : format de lire_entreprises (validation_emails, emails_lba,
     site_verifie)."""
     adresse = (adresse or "").strip().lower()
     provenance = {a.lower(): v for a, v in (entreprise.get("validation_emails") or {}).items()}.get(adresse)
     if provenance == MANUELLE:
         return None
+    sorte = fictive(adresse)
+    if sorte == CERTAINE:           # adresse d'exemple, quelle que soit sa provenance (D291)
+        return f"{adresse} : {RAISON_FICTIVE_AVANT_ENVOI}, non validée à la main"
     site = site_verifie(entreprise)
     domaine = adresse.rpartition("@")[2]
-    if meme_domaine(domaine, site):
-        return None
     if provenance != IA and adresse in {a.lower() for a in entreprise.get("emails_lba") or []}:
         return None
     if generique(domaine):
         return f"{adresse} : {RAISON_WEBMAIL_AVANT_ENVOI}, non validée à la main"
+    if sorte:                       # ressemble à une adresse d'exemple : à valider à la main (D291)
+        return f"{adresse} : {RAISON_FICTIVE_DOUTE_AVANT_ENVOI}, non validée à la main"
+    if meme_domaine(domaine, site):
+        return None
     if not site:            # aucun domaine à comparer (entreprise d'avant D160) : seul le webmail est refusé
         return None
     if meme_nom(domaine, site) and provenance == REGLE:
@@ -359,8 +376,9 @@ def avis_ia(nom: str, domaine_site: str | None, douteuses: list[str], trouvees: 
                              essais=essais, temperature=0.1)
     # Jamais une adresse hors du domaine du site, même si elle a été soumise (D290)
     valides = [a for a in dict.fromkeys(avis.valides)
-               if a in douteuses and meme_domaine(a.rpartition("@")[2], domaine_site)]
-    meilleur = avis.meilleur_contact if avis.meilleur_contact in trouvees else None
+               if a in douteuses and meme_domaine(a.rpartition("@")[2], domaine_site) and not fictive(a)]
+    meilleur = avis.meilleur_contact if avis.meilleur_contact in trouvees and not fictive(avis.meilleur_contact) \
+        else None
     return valides, meilleur
 
 
@@ -411,7 +429,7 @@ def trier(emails, domaine_site: str | None, nom: str = "", texte: str = "", ia: 
     # Nominatives : jamais jugées par l'IA, qui en gardait une et l'écartait
     # ailleurs (alain.broustail@talan.com, D227) ; webmail et autre domaine
     # non plus (D290) : à valider à la main
-    douteuses = [a for a in raisons if raisons[a] != RAISON_NOMINATIVE
+    douteuses = [a for a in raisons if raisons[a] not in (RAISON_NOMINATIVE, RAISON_FICTIVE_DOUTE)
                  and meme_domaine(a.rpartition("@")[2], domaine_site)]
     nominatives = [a for a in raisons if a not in douteuses]
     if ia and douteuses and not a_la_main:

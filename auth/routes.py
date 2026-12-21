@@ -23,9 +23,11 @@ from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from auth import invitations
-from shared.config import TEMPLATES_DIR
+from shared.config import COOKIE_SECURE, TEMPLATES_DIR
 from database.connexion import SessionLocal
 from database.models import User, Profil
+from auth.securite import (APPAREIL_JOURS, COOKIE_APPAREIL, ESSAIS_MAX_COMPTE, appareil_connu, cle_compte,
+                           jeton_appareil)
 from auth.securite import (attente_connexion, authentifier, effacer_echecs, hacher_mot_de_passe,
                            LONGUEUR_MIN_MOT_DE_PASSE, noter_echec, ouvrir_session, utilisateur_courant,
                            verifier_nouveau_mot_de_passe)
@@ -49,17 +51,30 @@ def page_login(request: Request):
     return templates.TemplateResponse(request, "login.html", {"erreur": None, "info": info})
 
 
+def _minutes(secondes: int) -> int:
+    return max(1, -(-secondes // 60))
+
+
 @router.post("/login")
 def traiter_login(request: Request, email: str = Form(...), mot_de_passe: str = Form(...)):
-    # Échecs comptés par email et adresse IP (D134)
+    # Échecs comptés par email et adresse IP (D134), et par compte toutes adresses
+    # confondues (D291), sauf depuis un appareil déjà connecté à ce compte
     cle = f"{email.lower().strip()}|{request.client.host if request.client else ''}"
+    connu = appareil_connu(request.cookies.get(COOKIE_APPAREIL, ""), email)
     if attente := attente_connexion(cle):
         return templates.TemplateResponse(
+            request, "login.html", {"erreur": f"Trop d'essais : réessaie dans {_minutes(attente)} min."},
+            status_code=429)
+    if not connu and (attente := attente_connexion(cle_compte(email), essais_max=ESSAIS_MAX_COMPTE)):
+        return templates.TemplateResponse(
             request, "login.html",
-            {"erreur": f"Trop d'essais : réessaie dans {max(1, -(-attente // 60))} min."}, status_code=429)
+            {"erreur": f"Trop d'essais sur ce compte : réessaie dans {_minutes(attente)} min, ou depuis un "
+                       "appareil déjà utilisé pour te connecter."}, status_code=429)
     user = authentifier(email, mot_de_passe)
     if not user:
         noter_echec(cle)
+        if not connu:
+            noter_echec(cle_compte(email))
         return templates.TemplateResponse(
             request, "login.html",
             {"erreur": "Email ou mot de passe incorrect."},
@@ -69,8 +84,13 @@ def traiter_login(request: Request, email: str = Form(...), mot_de_passe: str = 
     request.session.clear()
     ouvrir_session(request, user)
     if user.mot_de_passe_temporaire:          # D123 : à changer avant tout le reste
-        return RedirectResponse(url="/mot-de-passe-temporaire", status_code=303)
-    return RedirectResponse(url="/", status_code=303)
+        reponse = RedirectResponse(url="/mot-de-passe-temporaire", status_code=303)
+    else:
+        reponse = RedirectResponse(url="/", status_code=303)
+    # Appareil reconnu aux prochaines connexions, même si le compte est visé ailleurs (D291)
+    reponse.set_cookie(COOKIE_APPAREIL, jeton_appareil(user.email), max_age=APPAREIL_JOURS * 86400,
+                       httponly=True, samesite="lax", secure=COOKIE_SECURE, path="/login")
+    return reponse
 
 
 # ─── Mot de passe temporaire (D123) ───────────────────────────────────────────

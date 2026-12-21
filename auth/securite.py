@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import math
 import re
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -100,35 +101,71 @@ def authentifier(email: str, mot_de_passe: str):
         db.close()
 
 
-# ─── Échecs de connexion (D134) ───────────────────────────────────────────────
+# ─── Échecs de connexion (D134, D291) ─────────────────────────────────────────
 # Au plus ESSAIS_MAX échecs par email et adresse IP sur FENETRE_S secondes ;
 # au-delà, la connexion est refusée jusqu'à ce que le plus ancien échec sorte
 # de la fenêtre. En mémoire : un redémarrage remet les compteurs à zéro.
+# Plafond par compte (D291), toutes adresses IP confondues : ESSAIS_MAX_COMPTE
+# échecs sur la même fenêtre. Personne ne peut s'en servir pour bloquer
+# durablement le compte d'un autre : le blocage tombe de lui-même avec la
+# fenêtre, et ne vaut jamais pour un appareil où le compte s'est déjà
+# connecté (cookie d'appareil signé, posé à chaque connexion réussie).
 ESSAIS_MAX = 5
+ESSAIS_MAX_COMPTE = 20
 FENETRE_S = 15 * 60
+MAX_CLES = 10_000                  # au-delà, les compteurs sans échec récent sont oubliés
+COOKIE_APPAREIL = "chasseur_appareil"
+APPAREIL_JOURS = 365
 _echecs: dict[str, list[float]] = {}
 _verrou_echecs = threading.Lock()
+
+
+def cle_compte(email: str) -> str:
+    return "compte|" + (email or "").lower().strip()
 
 
 def _recents(cle: str, maintenant: float) -> list[float]:
     return [t for t in _echecs.get(cle, []) if maintenant - t < FENETRE_S]
 
 
-def attente_connexion(cle: str, maintenant: float | None = None) -> int:
+def attente_connexion(cle: str, maintenant: float | None = None, essais_max: int = ESSAIS_MAX) -> int:
     """Secondes à attendre avant un nouvel essai (0 : essai permis)."""
     maintenant = time.monotonic() if maintenant is None else maintenant
     with _verrou_echecs:
         recents = _recents(cle, maintenant)
-        _echecs[cle] = recents
-        if len(recents) < ESSAIS_MAX:
+        if recents:
+            _echecs[cle] = recents
+        else:
+            _echecs.pop(cle, None)
+        if len(recents) < essais_max:
             return 0
-        return math.ceil(FENETRE_S - (maintenant - recents[0]))
+        return math.ceil(FENETRE_S - (maintenant - recents[-essais_max]))
 
 
 def noter_echec(cle: str, maintenant: float | None = None):
     maintenant = time.monotonic() if maintenant is None else maintenant
     with _verrou_echecs:
+        if len(_echecs) >= MAX_CLES:          # emails au hasard : la mémoire ne grossit pas sans fin
+            for k in [k for k in _echecs if not _recents(k, maintenant)]:
+                del _echecs[k]
         _echecs[cle] = _recents(cle, maintenant) + [maintenant]
+
+
+def _signature_appareil(email: str, alea: str) -> str:
+    return hmac.new(secret_key().encode(), f"appareil|{(email or '').lower().strip()}|{alea}".encode(),
+                    hashlib.sha256).hexdigest()[:32]
+
+
+def jeton_appareil(email: str) -> str:
+    """Valeur du cookie d'appareil : un aléa et sa signature pour ce compte."""
+    alea = secrets.token_urlsafe(12)
+    return f"{alea}.{_signature_appareil(email, alea)}"
+
+
+def appareil_connu(jeton: str, email: str) -> bool:
+    """Cet appareil s'est-il déjà connecté à ce compte (cookie signé) ?"""
+    alea, _, signature = (jeton or "").partition(".")
+    return bool(alea and signature) and hmac.compare_digest(signature, _signature_appareil(email, alea))
 
 
 def effacer_echecs(cle: str):

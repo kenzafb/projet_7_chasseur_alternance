@@ -14,7 +14,11 @@ Lecture d'un site d'entreprise par le scraper (phase 15, D161) :
   - au plus MAX_PAGES pages HTML par site, accueil compris ;
   - formulaires de contact relevés (moyen de candidature à montrer) ;
   - jamais une page d'un sous-domaine de préproduction ou de test (preprod,
-    staging, recette...) : la même page sur le domaine principal (D165).
+    staging, recette...) : la même page sur le domaine principal (D165) ;
+  - chaque lecture passe par shared/requete_sure.py (D291) : adresses
+    privées, locales et de bouclage refusées à chaque redirection, à
+    l'adresse même de la connexion ; 2 Mo au plus par page, durée totale
+    bornée.
 
 Rien ici ne décide de l'identité du site (spontanees/site_officiel.py) ni de
 la validité des adresses (shared/validation_emails.py).
@@ -30,6 +34,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from shared.liens import est_preproduction, sans_preproduction
+from shared.requete_sure import obtenir, session_sure
 
 MAX_PAGES = 8                  # pages HTML lues par site, accueil compris
 MAX_LIENS_SITEMAP = 200        # adresses du sitemap examinées
@@ -59,6 +64,16 @@ _EXT_NON_HTML = re.compile(r"\.(pdf|docx?|xlsx?|pptx?|odt|zip|rar|jpe?g|png|gif|
 # Dernière adresse demandée par un lecteur (D265) : dite dans le journal si
 # la recherche d'une entreprise s'arrête sur une erreur
 _derniere = {"url": ""}
+
+
+_session = {"http": None}
+
+
+def _session_par_defaut():
+    """Session partagée du scraper, connexions contrôlées (D291)."""
+    if _session["http"] is None:
+        _session["http"] = session_sure()
+    return _session["http"]
 
 
 def derniere_page() -> str:
@@ -101,7 +116,7 @@ class LecteurSite:
         p = urlparse(url if "://" in url else "https://" + url)
         self.racine = f"{p.scheme}://{p.netloc}"
         self.max_pages = MAX_PAGES if max_pages is None else max_pages
-        self.http = session or requests
+        self.http = session or _session_par_defaut()
         self.pause = PAUSE_S if pause is None else pause
         self.dormir = dormir or time.sleep
         self.lues, self.interdites, self.erreurs = [], [], []
@@ -114,8 +129,7 @@ class LecteurSite:
         rp = RobotFileParser()
         _derniere["url"] = urljoin(self.racine, "/robots.txt")
         try:
-            r = self.http.get(urljoin(self.racine, "/robots.txt"), headers=HEADERS, timeout=DELAI_S,
-                              allow_redirects=True)
+            r = obtenir(urljoin(self.racine, "/robots.txt"), http=self.http, headers=HEADERS, delai=DELAI_S)
         except requests.RequestException as e:
             self.robots = f"injoignable ({type(e).__name__}) : aucune page"
             rp.parse(["User-agent: *", "Disallow: /"])
@@ -161,7 +175,7 @@ class LecteurSite:
             self.dormir(random.uniform(*self.pause))
         _derniere["url"] = url
         try:
-            r = self.http.get(url, headers=HEADERS, timeout=DELAI_S, allow_redirects=True)
+            r = obtenir(url, http=self.http, headers=HEADERS, delai=DELAI_S)
         except requests.RequestException as e:
             self.erreurs.append((url, type(e).__name__))
             self.lues.append((url, type(e).__name__))
@@ -172,6 +186,8 @@ class LecteurSite:
         if est_preproduction(domaine(r.url or url)):        # redirigée vers une préproduction
             self.erreurs.append((url, "redirigée vers une préproduction"))
             return None, None
+        if getattr(r, "coupee", False):
+            self.erreurs.append((url, "page coupée à 2 Mo"))
         return r.text, r.url
 
     def lire_brut(self, url: str) -> str | None:
@@ -180,7 +196,7 @@ class LecteurSite:
             return None
         _derniere["url"] = url
         try:
-            r = self.http.get(url, headers=HEADERS, timeout=DELAI_S, allow_redirects=True)
+            r = obtenir(url, http=self.http, headers=HEADERS, delai=DELAI_S)
         except requests.RequestException:
             return None
         return r.text if r.status_code == 200 else None

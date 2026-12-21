@@ -118,10 +118,12 @@ def cle_de_rang(adresse: str, domaine_site: str | None = None, donnees=(), confi
     """Clé de tri des adresses d'une entreprise, la meilleure d'abord (D290) :
     du domaine du site vérifié avant tout le reste (sans site connu, rien
     n'est relégué), puis donnée dans une réponse, confirmée, rang
-    (recrutement, contact général, autre), française."""
+    (recrutement, contact général, autre), française. Une adresse d'exemple
+    certaine (D291) passe après toutes les autres, même validée."""
+    from shared.adresses_fictives import CERTAINE, fictive
     a = (adresse or "").strip().lower()
     hors = bool(domaine_site) and not du_site(a, domaine_site)
-    return hors, a not in donnees, a not in confirmees, _ORDRE[rang(a)], not francaise(a)
+    return fictive(a) == CERTAINE, hors, a not in donnees, a not in confirmees, _ORDRE[rang(a)], not francaise(a)
 
 
 def choisir(valides, choisie: str | None = None, confirmees=(), donnees=(), domaine_site: str | None = None) -> dict:

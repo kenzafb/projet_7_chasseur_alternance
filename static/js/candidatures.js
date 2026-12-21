@@ -162,7 +162,8 @@ function rendreListe() {
 /* ─── Détail ────────────────────────────────────────────────────────────── */
 function agir(a) {
   const site = a.type === "postuler" ? lienHttps(a.valeur) : null;
-  const phrase = { repondre: "Réponds depuis Gmail : un brouillon t'attend dans la conversation.",
+  const phrase = { repondre: a.sans_brouillon ? "Pas de brouillon : réponds toi-même depuis Gmail."
+      : "Réponds depuis Gmail : un brouillon t'attend dans la conversation.",
     ecrire: `Écris à ${a.valeur || "l'adresse donnée"} depuis Gmail : le brouillon est prêt.`,
     postuler: site ? `Postule sur ${site.domaine}.` : "Postule sur leur site : le lien est dans le mail.",
     verifier: "L'IA n'est pas sûre de ce que dit ce mail : lis-le." }[a.type] || "Lis le mail.";

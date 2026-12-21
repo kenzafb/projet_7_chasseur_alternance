@@ -80,7 +80,7 @@ def api_actions(user: User = Depends(utilisateur_requis), mode: str = Depends(mo
     lignes = actions_ouvertes(user.id, None if tous_modes else mode)
     return {"actions": [{**{k: a[k] for k in ("id", "type", "libelle", "detail", "valeur", "entreprise", "mode",
                                                "entreprise_id", "recu_le", "objet", "justification", "candidats",
-                                               "categorie", "raison", "expediteur", "texte")},
+                                               "categorie", "raison", "expediteur", "texte", "sans_brouillon")},
                          "gmail": liens_gmail(adresse, a["fil"], a["message_id"])} for a in lignes]}
 
 
