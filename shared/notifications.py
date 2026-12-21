@@ -50,6 +50,12 @@ class Bilan:
     envoyees: int = 0
     echecs: list[str] = field(default_factory=list)
     retires: int = 0          # abonnements expirés supprimés
+    sans_reponse: int = 0     # service de push jamais joint (connexion coupée, D292)
+
+    @property
+    def sans_reseau(self) -> bool:
+        """Rien n'est parti, et au moins un appareil n'a pas pu être joint."""
+        return not self.envoyees and self.sans_reponse > 0
 
 
 class CanalPush:
@@ -77,6 +83,7 @@ class CanalPush:
                     a.utilise_le = datetime.now(timezone.utc)
                     bilan.envoyees += 1
                 else:
+                    bilan.sans_reponse += not r.code
                     bilan.echecs.append(f"{a.appareil or 'appareil'} : {r.code or 'pas de réponse'} {r.detail}".strip())
             db.commit()
         finally:

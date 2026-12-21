@@ -171,6 +171,7 @@ class Planificateur:
         self.dernier_tour: datetime | None = None
         self.matin_fait = None
         self.rappel_fait = None
+        self.rappels_restants: set[int] = set()       # comptes à qui le rappel du soir n'est pas encore parti (D292)
         self._base_signalee = False
         self.programmes = programmation_active()
 
@@ -296,14 +297,29 @@ class Planificateur:
 
     def _rappel_du_soir(self, maintenant: datetime):
         """Rappel des actions encore ouvertes (D280), une fois par jour, au
-        premier tour à partir de HEURE_RAPPEL et avant les heures calmes."""
+        premier tour à partir de HEURE_RAPPEL et avant les heures calmes. Sans
+        réseau, il attend : il part au premier tour où la connexion est
+        revenue, avant les heures calmes ; après, il est abandonné (D292)."""
+        from shared.evenements import RappelNonParti
         local = maintenant.astimezone(ZoneInfo(config.FUSEAU_AFFICHAGE))
-        if local.hour < HEURE_RAPPEL or self._calme(maintenant) or self.rappel_fait == local.date():
+        if local.hour < HEURE_RAPPEL or self._calme(maintenant):
+            self.rappels_restants.clear()
             return
-        self.rappel_fait = local.date()
-        for uid in sorted(set(self.comptes())):
+        reprise = self.rappel_fait == local.date()
+        if not reprise:
+            self.rappel_fait = local.date()
+            self.rappels_restants = set(self.comptes())
+        if not self.rappels_restants or (reprise and not self.programmation.en_ligne()):
+            return
+        for uid in sorted(self.rappels_restants):
+            self.rappels_restants.discard(uid)
             try:
                 self.rappel(uid)
+            except RappelNonParti:
+                self.rappels_restants.add(uid)
+                if not reprise:
+                    self.journal(f"Rappel des actions, compte {uid} : pas de connexion, il partira à son retour "
+                                 "(avant 22 h).")
             except Exception as e:   # une notification ratée n'arrête jamais le planificateur
                 self.journal(f"Rappel des actions, compte {uid} : {type(e).__name__} : {e}")
 

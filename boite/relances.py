@@ -54,13 +54,28 @@ def _jour_local(instant) -> "datetime.date":
 
 def _destinataire(db, user_id: int, e: Entreprise, m: EntrepriseMode, invalides: set[str]) -> str:
     """Adresse donnée par l'entreprise dans une réponse (D236) s'il y en a
-    une, sinon celle à qui la candidature est partie ; "" si invalide."""
+    une, sinon la meilleure de celles à qui la candidature est partie, selon
+    la règle de rang du choix du destinataire (cle_de_rang, D292), jamais la
+    dernière de la liste. "" s'il n'en reste aucune à viser d'office :
+    invalides, régionales, étrangères ou techniques non validées à la main."""
+    from shared.destinataire import choisir, confirmees_de, donnees_de, permises_de
+    from shared.validation_emails import mot_ecarte, site_verifie
+    extra = e.extra or {}
+    donnees, permises = donnees_de(extra), permises_de(extra)
+    envoyees = [a for a in _envoyees(m) if a in permises or not mot_ecarte(a)]
+    candidates = [a for a in [*sorted(donnees), *envoyees] if a not in invalides]
+    return choisir(candidates, extra.get("destinataire_choisi"), confirmees_de(extra), donnees,
+                   domaine_site=site_verifie({"site_verifie": extra.get("site_verifie")}), permises=permises)["adresse"] or ""
+
+
+def _envoyees(m: EntrepriseMode) -> list[str]:
+    return [a.strip().lower() for a in m.mail_destinataires or [] if a and a.strip()]
+
+
+def _toutes_invalides(e: Entreprise, m: EntrepriseMode, invalides: set[str]) -> bool:
+    """Plus aucune adresse qui reçoive : ni une envoyée, ni une donnée."""
     from shared.destinataire import donnees_de
-    donnees = [a for a in sorted(donnees_de(e.extra)) if a not in invalides]
-    if donnees:
-        return donnees[0]
-    envoyees = [a.strip().lower() for a in m.mail_destinataires or [] if a]
-    return envoyees[-1] if envoyees and envoyees[-1] not in invalides else ""
+    return all(a in invalides for a in {*_envoyees(m), *donnees_de(e.extra)})
 
 
 def _invalides(db, user_id: int) -> set[str]:
@@ -73,12 +88,14 @@ def cas_de(db, user_id: int, e: Entreprise, m: EntrepriseMode, invalides: set[st
     if reponses is None:
         reponses = db.query(ReponseMail).filter_by(user_id=user_id, entreprise_id=e.id).all()
     invalides = _invalides(db, user_id) if invalides is None else invalides
-    invalide = not _destinataire(db, user_id, e, m, invalides)
+    invalide = _toutes_invalides(e, m, invalides)
     return regle.calculer(m.statut_suivi or "envoye", reponses, invalide, _jour_local)
 
 
 RAISON_ADRESSE_A_LA_MAIN = ("adresse hors du domaine du site de l'entreprise, jamais validée à la main : "
                             "relance à faire toi-même depuis Gmail si tu la juges sûre")
+RAISON_ADRESSE_RESERVEE = ("adresse d'une autre région, d'un autre pays ou d'un autre service, jamais validée à la "
+                           "main : relance à faire toi-même depuis Gmail si tu la juges sûre")
 
 
 def motif(db, user_id: int, e: Entreprise, m: EntrepriseMode, aujourd_hui, jours: int | None = None,
@@ -102,8 +119,10 @@ def motif(db, user_id: int, e: Entreprise, m: EntrepriseMode, aujourd_hui, jours
         return "brouillon rédigé avant leur réponse"
     # Dernier contrôle (D290), revu aussi juste avant le mail (envoyer) : un webmail ou une
     # adresse hors du domaine du site vérifié ne reçoit une relance que validé à la main
-    dest = rel.destinataire if rel is not None else _destinataire(db, user_id, e, m, _invalides(db, user_id))
-    if dest and refus_avant_envoi(dest, {k: (e.extra or {}).get(k) for k in
+    dest = _destinataire(db, user_id, e, m, _invalides(db, user_id))
+    if not dest:
+        return RAISON_ADRESSE_RESERVEE
+    if refus_avant_envoi(dest, {k: (e.extra or {}).get(k) for k in
                                          ("validation_emails", "emails_lba", "site_verifie")}):
         return RAISON_ADRESSE_A_LA_MAIN
     return ""
@@ -330,6 +349,7 @@ def a_programmer(user_id: int, mode: str, maintenant: datetime | None = None) ->
                 continue
             profil = profil if profil is not None else lire_profil(user_id, mode=mode)
             _au_texte(rel, c.cas, m, profil)
+            _a_la_bonne_adresse(db, rel, e, m)
             out.append(({regle.ETUDE: 0, regle.PLUS_TARD: 1}.get(c.cas, 2), str(m.mail_envoye_le or ""), rel.id,
                         {"id": f"r{rel.id}", "relance": rel.id, "entreprise_id": e.id, "cas": c.cas,
                          "nom": (nom_montre(e) or "?")[:50], "adresses": [rel.destinataire]}))
@@ -344,6 +364,14 @@ def _au_texte(rel: Relance, cas: str, m: EntrepriseMode, profil: dict) -> None:
     texte, objet = texte_relance(cas, rel.mode, profil, depuis_base(m.mail_envoye_le)), objet_relance(profil, rel.mode)[:300]
     if (rel.brouillon, rel.objet, rel.brouillon_note) != (texte, objet, ""):
         rel.brouillon, rel.objet, rel.brouillon_note = texte, objet, ""
+
+
+def _a_la_bonne_adresse(db, rel: Relance, e: Entreprise, m: EntrepriseMode) -> None:
+    """Relance proposée avant D292, vers la dernière adresse de la liste :
+    remise à la meilleure, au moment où elle est proposée ou envoyée."""
+    dest = _destinataire(db, rel.user_id, e, m, _invalides(db, rel.user_id))
+    if dest and dest != rel.destinataire:
+        rel.destinataire = dest
 
 
 def envoyer_programmee(user_id: int, relance_id: int) -> str:
@@ -366,6 +394,7 @@ def envoyer_programmee(user_id: int, relance_id: int) -> str:
         e = rel and db.get(Entreprise, rel.entreprise_id)
         if rel is not None and rel.etat == PROPOSEE and m is not None and e is not None:
             _au_texte(rel, cas_de(db, user_id, e, m).cas, m, lire_profil(user_id, mode=rel.mode))   # D285
+            _a_la_bonne_adresse(db, rel, e, m)
             db.commit()
         texte = rel.brouillon if rel is not None else ""
     try:

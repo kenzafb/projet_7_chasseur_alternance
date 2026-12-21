@@ -519,18 +519,20 @@ def _douteux(e: Entreprise) -> list[str]:
     extra = e.extra or {}
     return emails_douteux({"emails_trouves": e.emails_trouves or [],
                            **{c: extra.get(c) for c in ("emails_douteux", "emails_non_valides", "site_verifie",
-                                                        "validation_emails")}})
+                                                        "validation_emails", "emails_lba",
+                                                        "destinataire_choisi")}})
 
 
 def _destinataire(e: Entreprise) -> dict:
     """Adresse retenue pour l'envoi, pourquoi, et les secours (D228)."""
-    from shared.destinataire import choisir, confirmees_de, donnees_de
+    from shared.destinataire import choisir, confirmees_de, donnees_de, permises_de
     douteux = set(_douteux(e))
     from shared.validation_emails import mot_ecarte
     valides = [a for a in e.emails_trouves or [] if a not in douteux and not mot_ecarte(a)]
     from shared.validation_emails import site_verifie
     choix = choisir(valides, (e.extra or {}).get("destinataire_choisi"), confirmees_de(e.extra), donnees_de(e.extra),
-                    domaine_site=site_verifie({"site_verifie": (e.extra or {}).get("site_verifie")}))
+                    domaine_site=site_verifie({"site_verifie": (e.extra or {}).get("site_verifie")}),
+                    permises=permises_de(e.extra))
     return {"adresse": choix["adresse"] or "", "raison": choix["raison"], "manuel": choix["rang"] == "manuel",
             "secours": choix["secours"], "choix_possibles": [a.lower() for a in valides],
             "ecartees": [{"adresse": a, "raison": r} for a, r in choix["ecartees"]]}

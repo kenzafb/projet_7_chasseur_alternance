@@ -44,7 +44,7 @@ FICHIER = Path(__file__).resolve().parent / "referentiels" / "validation_emails.
 VALIDE, ECARTE, DOUTEUX = "valide", "ecarte", "douteux"
 SECTIONS = ("prefixes_contact", "prefixes_ecartes", "mots_ecartes", "fournisseurs_generiques", "hebergeurs",
             "extensions", "destinataire_recrutement", "destinataire_generique", "pays_etrangers",
-            "extensions_etrangeres")
+            "extensions_etrangeres", "lieux", "mots_techniques")
 # Comment une adresse a été validée (extra.validation_emails), affiché dans l'interface
 REGLE, IA, MANUELLE = "regle", "ia", "manuelle"
 # Adresse qui a reçu une réponse humaine (boîte, D232) : validée, préférée par le choix du destinataire
@@ -473,6 +473,13 @@ def emails_douteux(entreprise: dict) -> list[str]:
         douteux |= {a for a in trouves if provenance.get(a) in (REGLE, IA)}
     # Nominatives validées par l'IA avant D227 : à valider aussi, sans migration
     douteux |= {a for a in trouves if provenance.get(a) == IA and nominative(a)}
+    # Régionale, étrangère ou technique (D292) : à valider si l'entreprise n'a aucune autre adresse à viser
+    from shared.destinataire import permises_de, reservee
+    choisie = ((entreprise.get("_extra") or entreprise).get("destinataire_choisi") or "").lower()
+    permises = permises_de(entreprise) | {choisie}
+    restent = [a for a in trouves if a not in douteux and not mot_ecarte(a)]
+    if restent and all(reservee(a) and a.lower() not in permises for a in restent):
+        douteux |= set(restent)
     return [e for e in trouves if e in douteux]
 
 

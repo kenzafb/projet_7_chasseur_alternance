@@ -77,8 +77,8 @@ def test_adresses_utiles_non_ecartees(email):
 
 
 def test_mot_ecarte_ne_part_jamais_meme_valide_avant():
-    e = {"emails_trouves": ["kontakt@doctolib.de", "datenschutz@doctolib.de"], "emails_douteux": []}
-    assert ve.emails_valides(e) == ["kontakt@doctolib.de"]
+    e = {"emails_trouves": ["contact@doctolib.fr", "datenschutz@doctolib.de"], "emails_douteux": []}
+    assert ve.emails_valides(e) == ["contact@doctolib.fr"]
 
 
 def test_echappement_json_decode():
