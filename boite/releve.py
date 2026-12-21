@@ -205,6 +205,8 @@ def relever(user_id: int, *, compte: dict | None = None, fabrique=None, depuis_j
         d["texte"] = mail.texte(msg)
         if avec_ia:
             t = tri.trier(d["texte"])
+            if t["categorie"] == "redirection" and tri.accuse_par_objet(d.get("objet", ""), d["texte"]):
+                t = {"categorie": "accuse", "justification": (d.get("objet") or "")[:300], "a_trier": ""}   # D292
             d.update(categorie=t["categorie"], justification=t["justification"])
             if t["a_trier"]:
                 d.update(etat="a_trier", raison_a_trier=t["a_trier"])

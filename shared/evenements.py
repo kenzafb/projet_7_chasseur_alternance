@@ -33,7 +33,11 @@ def _utc(d: datetime | None) -> datetime | None:
 
 def _notifier(user_id, notif):
     from shared.notifications import notifier
-    notifier(user_id, notif)
+    return notifier(user_id, notif)
+
+
+class RappelNonParti(Exception):
+    """Aucun appareil joint, faute de réseau : à refaire (D292)."""
 
 
 A_FAIRE = "a-faire"           # ancre de la liste « À faire » (D280)
@@ -86,16 +90,20 @@ reponses = actions        # ancien nom, appelé par le planificateur
 
 
 def rappel(user_id: int, notifier=_notifier) -> int:
-    """Rappel de 18 h (D280) : les actions encore ouvertes, s'il en reste."""
+    """Rappel de 18 h (D280) : les actions encore ouvertes, s'il en reste.
+    Lève RappelNonParti si aucun appareil n'a pu être joint faute de réseau :
+    le planificateur le refait quand la connexion revient (D292)."""
     from database import boite_db
     from shared.notifications import Notification
     ouvertes = boite_db.actions_ouvertes(user_id)
     if not ouvertes:
         return 0
     n = len(ouvertes)
-    notifier(user_id, Notification("reponse_action", "Encore 1 action à faire" if n == 1
-                                   else f"Encore {n} actions à faire", _texte_actions(ouvertes), _page(ouvertes),
-                                   etiquette="rappel_actions"))
+    bilan = notifier(user_id, Notification("reponse_action", "Encore 1 action à faire" if n == 1
+                                           else f"Encore {n} actions à faire", _texte_actions(ouvertes),
+                                           _page(ouvertes), etiquette="rappel_actions"))
+    if getattr(bilan, "sans_reseau", False):
+        raise RappelNonParti
     return n
 
 

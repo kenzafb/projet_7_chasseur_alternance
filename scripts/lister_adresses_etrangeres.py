@@ -47,7 +47,7 @@ def ancien_choix(valides, extra) -> str | None:
     autre adresse existe."""
     args = (valides, extra.get("destinataire_choisi"), D.confirmees_de(extra), D.donnees_de(extra))
     regle = ancienne_etrangere if any(not ancienne_etrangere(a) for a in valides) else (lambda a: False)
-    with mock.patch.object(D, "etrangere", regle):
+    with mock.patch.object(D, "reservee", lambda a: D.RAISON_ETRANGERE if regle(a) else ""):
         return D.choisir(*args)["adresse"]
 
 
@@ -97,7 +97,9 @@ def main(argv=None) -> int:
     for e in liste:
         if not e["modes"] or any(e["modes"].values()):
             continue
-        valides = emails_valides(e)
+        # Une adresse étrangère seule est « à valider » depuis D292 : comptée ici comme avant
+        a_valider = set(e["_extra"].get("emails_douteux") or [])
+        valides = emails_valides(e) or [a for a in e["emails_trouves"] if D.reservee(a) and a not in a_valider]
         avant, apres = ancien_choix(valides, e["_extra"]), D.choisir(
             valides, e["_extra"].get("destinataire_choisi"), D.confirmees_de(e["_extra"]),
             D.donnees_de(e["_extra"]))["adresse"]

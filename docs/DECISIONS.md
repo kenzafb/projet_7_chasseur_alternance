@@ -2216,3 +2216,35 @@ Suite de l'audit (D271, rapport du 19 décembre 2026), après D290.
   deux entreprises d'un même groupe (Talan, Fiducial, Ingenico et
   Worldline, Rothschild) : pas une autre société.
 - Aucune migration.
+
+## D292 : ciblage (21 décembre 2026)
+
+- **Adresses régionales, étrangères ou techniques** (`strasbourg@`,
+  `benelux@acme.fr`, `contactasia@`, `infofi@`, `compta@`) : jamais visées
+  d'office, même en secours, et après toutes les autres. Seule adresse de
+  l'entreprise : « à valider » (Spontanées), y compris une adresse
+  étrangère, jusque-là simplement écartée (D261). Elle part une fois validée
+  à la main, confirmée ou donnée par une réponse. Listes : `[lieux]` et
+  `[mots_techniques]` du référentiel. Paris et l'Île-de-France ne sont pas
+  des régions à part. Une adresse de La Bonne Alternance est celle de
+  l'établissement : gardée, sauf autre pays. Calcul à la lecture, aucune
+  migration.
+- **Relances** : la meilleure des adresses à qui la candidature est partie,
+  par la même règle de rang que l'envoi, jamais la dernière de la liste ;
+  une adresse donnée dans une réponse d'abord. Les relances déjà proposées
+  sont remises à la bonne adresse au moment de partir. S'il ne reste qu'une
+  adresse réservée ou écartée : aucune relance automatique.
+- **Accusés des plateformes** (Devoteam, SmartRecruiters) : les liens et
+  adresses du pied de page ne comptent plus dans la règle
+  (`contactsupport@` la bloquait) ; un accusé reconnu à son objet, sans
+  invitation à candidater ailleurs, n'est plus une redirection.
+  `scripts/reclasser_accuses.py` corrige les réponses déjà enregistrées.
+- **Rappel de 18 h** : sans réseau, il part au premier tour où la connexion
+  est revenue, avant 22 h ; après, il est abandonné. Jamais deux fois.
+- **Mails reportés** : `scripts/retirer_de_la_liste.py` retire des
+  entreprises nommées des mails validés qui attendent. Elles ne sont pas
+  marquées contactées et leurs adresses repassent « à valider ».
+- **Vinci (n° 118)** : la candidature est aussi partie à une vraie adresse,
+  contact@vinci-construction.com. `annuler_envoi_fictif.py` (D291) refuse
+  donc de l'annuler, à raison ; sa relance vise désormais cette adresse.
+- Aucune migration.

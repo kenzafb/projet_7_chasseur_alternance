@@ -120,7 +120,7 @@ _ACCUSE = re.compile(
     r"(votre|ta) (candidature|dossier|profil)|"
     r"nous ne manquerons pas de (vous contacter|revenir vers vous|vous recontacter)|"
     r"(vous|te) contacter(a|ons)? (prochainement|rapidement)|"
-    r"thank you for (applying|your application)|we (have )?received your application|"
+    r"thank you for (applying|(submitting |sending (us )?)?your application)|we (have )?received your application|"
     r"(we will|we'll|our team will) (review|be reviewing) your application|is (currently )?(under|being) review)")
 # Ce qui décide, demande, propose, ou vient d'un service client : plus un simple accusé
 _PAS_ACCUSE = re.compile(
@@ -139,10 +139,33 @@ _SUJET_CANDIDATURE = re.compile(r"\b(candidatures?|cv|applications?|postes?)\b")
 _PHRASES = re.compile(r"(?<=[.!?])\s+|\n{2,}")
 
 
+# Liens et adresses d'une plateforme (« contactsupport@smartrecruiters.com », jeton de suivi) : jamais des mots
+_LIENS_ET_ADRESSES = re.compile(r"<?https?://\S+>?|[\w.+-]+@[\w-]+(?:\.[\w-]+)+", re.I)
+# Le mail demande vraiment de candidater ailleurs
+_POSTULER_AILLEURS = re.compile(
+    r"(\bpostule[rz]\b|(deposer|deposez|adresser|adressez|envoyer|envoyez|transmettre|soumettre) (votre|ta) (candidature|cv)|"
+    r"\bapply (on|via|at|through|directly|online)|submit your (application|resume|cv) (on|via|at|through))")
+
+
+def _sans_liens(texte: str) -> str:
+    return _LIENS_ET_ADRESSES.sub(" ", texte or "")
+
+
+def accuse_par_objet(objet: str, texte: str) -> bool:
+    """Accusé d'une plateforme de recrutement (D292, cas Devoteam) : l'objet
+    est celui d'un accusé (« Thank you for applying... »), et le mail ne
+    décide rien, ne demande rien et n'invite pas à candidater ailleurs. Son
+    lien mène au suivi de la candidature : ce n'est pas une redirection."""
+    from boite.confirmations import ressemble_a_un_accuse
+    n = _norm(_sans_liens(texte))
+    return ressemble_a_un_accuse(objet) and not _PAS_ACCUSE.search(n) and not _POSTULER_AILLEURS.search(n)
+
+
 def regle_accuse(texte: str) -> str:
     """Phrase d'accusé de réception du mail (telle qu'écrite), si le mail
-    n'est qu'un accusé ; "" sinon."""
-    if not texte or _PAS_ACCUSE.search(_norm(texte)):
+    n'est qu'un accusé ; "" sinon. Les liens et les adresses du mail ne
+    comptent pas (D292)."""
+    if not texte or _PAS_ACCUSE.search(_norm(_sans_liens(texte))):
         return ""
     # Lignes d'un même paragraphe recollées : une phrase entière, pas un morceau de ligne
     for phrase in _PHRASES.split(re.sub(r"(?<!\n)\n(?!\n)", " ", texte)):
