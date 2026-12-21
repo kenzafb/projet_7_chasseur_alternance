@@ -149,7 +149,7 @@ def _ecarts_au_bord_droit(offre):
     from weasyprint import HTML
     lettre = generateur.contact_entreprise(offre) + "\n\nMadame, Monsieur,\n\nP."
     page = HTML(string=pdf.construire_html(offre, lettre, PROFIL), base_url=None,
-                url_fetcher=pdf.refuser_ressource).render().pages[0]
+                url_fetcher=pdf.RefusDeRessource()).render().pages[0]
     corps = next(b for b in _boites(page._page_box) if getattr(b, "element_tag", "") == "body")
     bord = corps.content_box_x() + corps.width
     dest = next(b for b in _boites(page._page_box) if getattr(b, "element_tag", "") == "p"

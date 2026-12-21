@@ -2080,6 +2080,38 @@ Captures avant et après, base fictive : `~/maquettes_chasseur/interface`.
   relance reste proposée). Envoi dans la conversation d'origine : déjà fait
   (In-Reply-To et References au Message-ID de la candidature, objet « Re: »).
 
+## D289 : dépendances à jour des failles connues (branche dependances)
+
+pip-audit (lancé à la main, il interroge un service extérieur) signalait
+trois paquets. Montés seuls, sans autre changement de version :
+
+- **cryptography 46.0.6 → 50.0.2** (PYSEC-2026-36, 3552, 3553, 3554,
+  GHSA-537c-gmf6-5ccf). Le Chasseur n'utilise que Fernet (mots de passe des
+  boîtes) et, pour les notifications, ECDSA, ECDH, HKDF et AES-GCM sur des
+  `bytes` : ni PKCS#7, ni vérification de certificats X.509. Le seul point
+  qui le touche est l'OpenSSL livré dans la roue (avis du 9 juin 2026),
+  corrigé depuis 48.0.1. 50.0.2 plutôt que 51 : la 51.0.0 a cassé Fernet
+  sur des clés valides (corrigé en 51.0.1), sans correctif de sécurité de
+  plus pour nous. Un jeton chiffré en 46.0.6 se relit en 50.0.2.
+- **dnspython 2.9.0 → 2.9.2** (CVE-2026-128089) : la faille est dans la
+  lecture de fichiers de zone (enregistrements WKS) ; le Chasseur ne fait
+  que des requêtes MX et A/AAAA (`shared/verif_mx.py`).
+- **WeasyPrint 68.1 → 70.0** (PYSEC-2026-3412 corrigée en 69.0, 3940 et
+  4311 en 70.0). Le Chasseur ne passe ni `presentational_hints`, ni
+  `stylesheets`, ni `xmp_metadata`, et son chargeur refuse tout, URI data:
+  comprises (image EPS, que Ghostscript du portable aurait lue). Changement
+  incompatible : en 70, le chargeur doit être une sous-classe de
+  `URLFetcher` (une fonction fait planter le rendu dès qu'une ressource est
+  demandée). `lettres/pdf.py` : `RefusDeRessource`, aucun protocole permis,
+  aucune redirection, chaque demande passe par `refuser_ressource`.
+  Test : un vrai serveur local ne reçoit aucune requête et le chargeur par
+  défaut ne sert jamais, quelle que soit la façon de demander une
+  ressource. Lettres courte, longue et accentuée : même texte, mêmes
+  polices, mêmes pages, mêmes pixels qu'en 68.1.
+- Les dépendances indirectes ne sont pas épinglées : une installation neuve
+  (l'image) prend des versions plus récentes que le venv du portable.
+  Laissé tel quel ici ; à trancher à part (fichier de contraintes).
+
 ## D290 : adresses hors du domaine du site (branche adresses)
 
 Audit avant hébergement : une page du site vérifié qui contient « Mon cousin

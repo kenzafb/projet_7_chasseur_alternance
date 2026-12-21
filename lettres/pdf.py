@@ -29,6 +29,7 @@ import uuid
 from pathlib import Path
 
 from weasyprint import HTML as WeasyHTML
+from weasyprint.urls import URLFetcher
 
 from lettres.redaction import contact_entreprise, date_du_jour
 from shared import config
@@ -49,10 +50,23 @@ def refuser_ressource(url, *args, **kwargs):
     raise RessourceInterdite(f"ressource externe refusée : {url[:200]}")
 
 
+class RefusDeRessource(URLFetcher):
+    """Chargeur de WeasyPrint qui refuse tout (D289) : WeasyPrint 70 attend
+    une sous-classe de URLFetcher (il lit ses réglages, une simple fonction le
+    fait planter dès qu'une ressource est demandée). Aucun protocole permis,
+    aucune redirection, et chaque demande passe par refuser_ressource."""
+
+    def __init__(self):
+        super().__init__(allowed_protocols=(), allow_redirects=False, fail_on_errors=False)
+
+    def fetch(self, url, headers=None):
+        return refuser_ressource(url)
+
+
 def rendre_pdf(document_html: str, chemin_pdf) -> None:
     """Rend du HTML en PDF sans aucun accès aux fichiers ni au réseau."""
     WeasyHTML(string=document_html, base_url=None,
-              url_fetcher=refuser_ressource).write_pdf(chemin_pdf)
+              url_fetcher=RefusDeRessource()).write_pdf(chemin_pdf)
 
 
 def _e(valeur) -> str:
